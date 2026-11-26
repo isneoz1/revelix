@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-label="Revelix — reverse engineer anything, natively, with AI">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1020"/>
+      <stop offset="0.55" stop-color="#171236"/>
+      <stop offset="1" stop-color="#2a1430"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.18" cy="0.5" r="0.45">
+      <stop offset="0" stop-color="#e0703a" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#e0703a" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#ffffff" stroke-opacity="0.035"/>
+    </pattern>
+  </defs>
+  <rect width="1280" height="400" fill="url(#bg)"/>
+  <rect width="1280" height="400" fill="url(#grid)"/>
+  <rect width="1280" height="400" fill="url(#glow)"/>
+  <g transform="translate(120 104) scale(3)">
+    <rect width="64" height="64" rx="14" fill="#1b1512" stroke="#e0703a" stroke-opacity="0.35"/>
+    <path d="M14 20 26 12v10l-6 4 6 4v10L14 32z" fill="#e0703a"/>
+    <path d="M50 20 38 12v10l6 4-6 4v10l12-8z" fill="#f2b27a"/>
+    <path d="M28 52 34 12h5l-6 40z" fill="#fff3e6"/>
+  </g>
+  <g font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+    <text x="372" y="178" font-size="92" font-weight="800" fill="#ffffff" letter-spacing="1">Revelix</text>
+    <text x="376" y="226" font-size="30" fill="#c8d3ff">Reverse engineer anything — natively, with AI.</text>
+    <g font-size="18" fill="#ffd9c2">
+      <rect x="376" y="258" rx="15" width="248" height="34" fill="#e0703a" fill-opacity="0.16" stroke="#e0703a" stroke-opacity="0.5"/>
+      <text x="394" y="281">120 tools · MCP · CLI · Web</text>
+      <rect x="636" y="258" rx="15" width="292" height="34" fill="#e0703a" fill-opacity="0.16" stroke="#e0703a" stroke-opacity="0.5"/>
+      <text x="654" y="281">Ghidra decompiler · 180 CPUs</text>
+      <rect x="940" y="258" rx="15" width="230" height="34" fill="#e0703a" fill-opacity="0.16" stroke="#e0703a" stroke-opacity="0.5"/>
+      <text x="958" y="281">No Java · No Python</text>
+    </g>
+    <text x="376" y="338" font-size="19" fill="#8fa0d8">Native · Rust · .NET · Java/Android · iOS · Python · Wasm · Go · Lua · Firmware · 300+ formats</text>
+  </g>
+</svg>

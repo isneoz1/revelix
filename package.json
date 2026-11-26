@@ -1,17 +1,27 @@
 {
-  "name": "rea-v2",
-  "version": "2.0.0",
-  "description": "REA V2.0 — plateforme de rétro-ingénierie : serveur MCP, ligne de commande et interface web, avec moteurs embarqués (décompilateur Ghidra, SLEIGH 137 spécifications, décompilateur Rust, émulateur, solveur Z3, YARA-X).",
+  "name": "revelix",
+  "version": "2.1.0",
+  "description": "Revelix — plateforme de rétro-ingénierie universelle : serveur MCP pour IA, ligne de commande et interface web. Décompilateur Ghidra embarqué (180 processeurs), décompilateur Rust, .NET, Java/Android, Python, WebAssembly, micrologiciels et des centaines de formats, sans Java ni Python.",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/isneoz1/rea-v2.git"
+    "url": "git+https://github.com/isneoz1/revelix.git"
   },
-  "homepage": "https://github.com/isneoz1/rea-v2#readme",
-  "bugs": "https://github.com/isneoz1/rea-v2/issues",
-  "keywords": ["reverse-engineering", "decompiler", "mcp", "ghidra", "sleigh", "rust", "android", "firmware"],
+  "homepage": "https://github.com/isneoz1/revelix#readme",
+  "bugs": "https://github.com/isneoz1/revelix/issues",
+  "keywords": [
+    "reverse-engineering",
+    "decompiler",
+    "mcp",
+    "ghidra",
+    "sleigh",
+    "rust",
+    "android",
+    "firmware"
+  ],
   "bin": {
+    "revelix": "bin/revelix.mjs",
     "rea2": "bin/rea2.mjs"
   },
   "engines": {
@@ -20,6 +30,7 @@
   "files": [
     "bin",
     "dist",
+    "src",
     "engines",
     "docs",
     "README.md",
@@ -27,14 +38,16 @@
     "THIRD_PARTY_NOTICES.md"
   ],
   "scripts": {
-    "start": "node bin/rea2.mjs",
-    "mcp": "node bin/rea2.mjs mcp",
-    "ui": "node bin/rea2.mjs ui",
+    "start": "node bin/revelix.mjs",
+    "mcp": "node bin/revelix.mjs mcp",
+    "ui": "node bin/revelix.mjs ui",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-timeout=600000 tests/*.test.ts",
     "build": "node scripts/build.mjs",
     "prepack": "node scripts/build.mjs",
-    "parity": "node scripts/parity.mjs"
+    "parity": "node scripts/parity.mjs",
+    "docs": "node scripts/reference.mjs && node scripts/parity.mjs",
+    "media": "node scripts/media.ts"
   },
   "dependencies": {
     "@run-slicer/vf": "0.7.0-1.12.0",

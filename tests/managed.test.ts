@@ -75,7 +75,7 @@ test('EVM : sélecteur et pseudo-code', async () => {
   assert.match(await text('evm', { target: f }), /a9059cbb/);
   assert.match(await text('evm', { target: f, view: 'disassemble' }), /PUSH1/);
 });
-test('LLVM, PDB portable, Hermes, .NET : vrais fichiers (REA2_SAMPLES)', { skip: !sample('rlib') && 'échantillons absents' }, () => {
+test('LLVM, PDB portable, Hermes, .NET : vrais fichiers (REVELIX_SAMPLES)', { skip: !sample('rlib') && 'échantillons absents' }, () => {
   const dir = sample('rlib', 'aarch64-apple-darwin')!, f = readdirSync(dir, { recursive: true }).map(String).find((x) => /liballoc.*\.rlib$/.test(x))!, m = new LlvmModule(findBitcode(readFileSync(join(dir, f)))[0].data);
   let bad = 0; for (const fn of m.funcs) if (/; enregistrement|illisible/.test(m.func(fn))) bad++;
   assert.ok(m.funcs.length > 50); assert.equal(bad, 0);

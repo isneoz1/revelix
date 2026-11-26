@@ -8,13 +8,13 @@ import { after } from 'node:test';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** Dossier de vrais échantillons (facultatif) : les essais qui en ont besoin sont sautés sans lui. */
-export const SAMPLES = process.env.REA2_SAMPLES ?? '';
+export const SAMPLES = process.env.REVELIX_SAMPLES ?? '';
 export const sample = (...p: string[]): string | null => { const f = SAMPLES ? join(SAMPLES, ...p) : ''; return f && existsSync(f) ? f : null; };
 
-export const home = mkdtempSync(join(tmpdir(), 'rea2-test-'));
-process.env.REA2_HOME = home;
-for (const k of ['EXEC', 'NETWORK', 'DEVICE']) delete process.env[`REA2_ALLOW_${k}`];
-process.env.REA2_ALLOW_WRITE = '1';
+export const home = mkdtempSync(join(tmpdir(), 'revelix-test-'));
+process.env.REVELIX_HOME = home;
+for (const k of ['EXEC', 'NETWORK', 'DEVICE']) delete process.env[`REVELIX_ALLOW_${k}`];
+process.env.REVELIX_ALLOW_WRITE = '1';
 
 const app = await import('../src/app.ts');
 export const reg = app.createRegistry();

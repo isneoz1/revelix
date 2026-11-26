@@ -41,7 +41,7 @@ export function languages(): Map<string, Language> {
 
 export function language(id: string): Language {
   const l = languages().get(id);
-  if (!l) throw new Error(`Langage SLEIGH inconnu : ${id}. Utilisez « rea2 languages » pour la liste.`);
+  if (!l) throw new Error(`Langage SLEIGH inconnu : ${id}. Utilisez « revelix languages » pour la liste.`);
   return l;
 }
 

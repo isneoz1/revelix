@@ -4,7 +4,7 @@ dist/
 *.tgz
 
 # Données locales et sorties d'essais
-.rea2/
+.revelix/
 home/
 out/
 *.log

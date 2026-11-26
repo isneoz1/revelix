@@ -26,7 +26,7 @@ function loadSla(langId: string) {
 }
 function saveSla(langId: string, s: SharedArrayBuffer) { try { const f = cacheFile(langId); if (existsSync(f)) return; const t = `${f}.${process.pid}`; writeFileSync(t, new Uint8Array(s)); renameSync(t, f); } catch { /* facultatif */ } }
 
-const MAX = () => Number(process.env.REA2_WORKERS) || Math.max(1, Math.min(12, Math.floor(cpus().length / 2)));
+const MAX = () => Number(process.env.REVELIX_WORKERS) || Math.max(1, Math.min(12, Math.floor(cpus().length / 2)));
 const IDLE_MS = 600_000;
 
 /** Fils partagés par toutes les cibles de même processeur : la grammaire n'est chargée qu'une fois. */

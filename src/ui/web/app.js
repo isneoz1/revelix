@@ -1,16 +1,16 @@
-// Interface de REA V2. Aucun contenu de cible n'est jamais interprété comme du HTML.
+// Interface de Revelix. Aucun contenu de cible n'est jamais interprété comme du HTML.
 import { layout } from './graph.js';
 import { tokens, langOf } from './syntax.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(props)) { if (v === undefined || v === null || v === false) continue; if (k === 'class') n.className = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else if (k === 'data') Object.assign(n.dataset, v); else if (k in n && k !== 'list') n[k] = v; else n.setAttribute(k, v); } for (const c of kids.flat()) if (c !== null && c !== undefined) n.append(c); return n; };
-const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('rea2.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('rea2.' + k, JSON.stringify(v)); } catch { /* stockage indisponible */ } } };
+const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('revelix.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('revelix.' + k, JSON.stringify(v)); } catch { /* stockage indisponible */ } } };
 const human = (n) => (n < 1024 ? `${n} o` : n < 1 << 20 ? `${(n / 1024).toFixed(1)} Ko` : n < 1 << 30 ? `${(n / (1 << 20)).toFixed(1)} Mo` : `${(n / (1 << 30)).toFixed(2)} Go`);
 
 // --- Accès au serveur -------------------------------------------------------
 let token = location.hash.slice(1);
-if (token) { sessionStorage.setItem('rea2.token', token); history.replaceState(null, '', location.pathname + location.search); } else token = sessionStorage.getItem('rea2.token') ?? '';
-const H = () => ({ 'x-rea2-token': token });
+if (token) { sessionStorage.setItem('revelix.token', token); history.replaceState(null, '', location.pathname + location.search); } else token = sessionStorage.getItem('revelix.token') ?? '';
+const H = () => ({ 'x-revelix-token': token });
 async function api(path, params = {}, o = {}) {
   const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''));
   const r = await fetch(`/api/${path}?${q}`, { headers: H(), signal: o.signal });
@@ -73,7 +73,7 @@ const isNative = () => S.info?.views?.native;
 const TABS_NATIVE = [['over', 'Aperçu'], ['c', 'Pseudo-C'], ['rust', 'Rust'], ['asm', 'Assembleur'], ['graph', 'Graphe'], ['calls', 'Appels'], ['hex', 'Octets'], ['strings', 'Chaînes'], ['imports', 'Imports'], ['exports', 'Exports'], ['sections', 'Sections'], ['hard', 'Protections'], ['t:triage', 'Triage'], ['t:crypto', 'Cryptographie'], ['t:classes', 'Classes'], ['t:symbols', 'Symboles'], ['t:rust_info', 'Infos Rust'], ['t:go', 'Infos Go']];
 
 async function boot() {
-  try { const h = await api('hello'); S.tools = h.tools; S.groups = h.groups; S.policy = h.policy; $('#st-right').textContent = `REA ${h.version} · ${h.tools.length} outils`; } catch (e) { $('#view').replaceChildren(el('div', { class: 'home' }, el('h1', {}, 'Accès refusé'), el('p', {}, e.message))); return; }
+  try { const h = await api('hello'); S.tools = h.tools; S.groups = h.groups; S.policy = h.policy; $('#st-right').textContent = `Revelix ${h.version} · ${h.tools.length} outils`; } catch (e) { $('#view').replaceChildren(el('div', { class: 'home' }, el('h1', {}, 'Accès refusé'), el('p', {}, e.message))); return; }
   await refreshTargets();
   const q = new URLSearchParams(location.search);
   if (q.get('t') && S.targets.some((x) => x.id === q.get('t'))) S.cur = q.get('t');
@@ -90,7 +90,7 @@ function home() {
   $('#tabs').replaceChildren(); $('#right').replaceChildren(); $('#main').classList.add('no-right'); setList(null);
   const drop = el('div', { class: 'drop' }, 'Déposez un fichier ici, ou ', el('button', { class: 'link', onclick: openDialog }, 'parcourez le disque'), '.');
   const cards = (l, f) => el('div', { class: 'cards' }, l.map(f));
-  $('#view').replaceChildren(el('div', { class: 'home' }, el('h1', {}, 'REA V2'), el('p', {}, 'Rétro-ingénierie locale : binaires natifs (180 processeurs), Rust, .NET, Java, Android, Python, WebAssembly, JavaScript, micrologiciels, captures réseau, documents et archives.'), drop, S.known?.length ? el('h3', {}, 'Récents') : null, S.known?.length ? cards(S.known.filter((k) => !k.path.includes('!')).slice(0, 18), (k) => el('button', { class: 'card', title: k.path, onclick: guard(() => openPath(k.path)) }, k.name, el('small', {}, `${k.type} · ${human(k.size)} · ${k.path}`))) : null, el('h3', {}, 'Outils'), cards(Object.entries(S.groups).filter(([g]) => S.tools.some((t) => t.group === g)), ([g, n]) => el('button', { class: 'card', onclick: () => toolsView(g) }, n, el('small', {}, S.tools.filter((t) => t.group === g).map((t) => t.name).join(', '))))));
+  $('#view').replaceChildren(el('div', { class: 'home' }, el('h1', {}, 'Revelix'), el('p', {}, 'Rétro-ingénierie locale : binaires natifs (180 processeurs), Rust, .NET, Java, Android, Python, WebAssembly, JavaScript, micrologiciels, captures réseau, documents et archives.'), drop, S.known?.length ? el('h3', {}, 'Récents') : null, S.known?.length ? cards(S.known.filter((k) => !k.path.includes('!')).slice(0, 18), (k) => el('button', { class: 'card', title: k.path, onclick: guard(() => openPath(k.path)) }, k.name, el('small', {}, `${k.type} · ${human(k.size)} · ${k.path}`))) : null, el('h3', {}, 'Outils'), cards(Object.entries(S.groups).filter(([g]) => S.tools.some((t) => t.group === g)), ([g, n]) => el('button', { class: 'card', onclick: () => toolsView(g) }, n, el('small', {}, S.tools.filter((t) => t.group === g).map((t) => t.name).join(', '))))));
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); }; drop.ondragleave = () => drop.classList.remove('over');
 }
 document.addEventListener('dragover', (e) => e.preventDefault());
@@ -223,7 +223,10 @@ const saveBtn = (f, name) => el('button', { title: 'Enregistrer', onclick: () =>
 
 function kv(d) {
   if (d === null || typeof d !== 'object') return el('pre', { class: 'pre' }, String(d ?? ''));
-  const cell = (v) => { if (v === null || v === undefined || v === '') return null; if (typeof v === 'boolean') return el('span', { class: 'tag ' + (v ? 'ok' : 'bad') }, v ? 'oui' : 'non'); if (Array.isArray(v)) { if (!v.length) return null; if (v.every((x) => typeof x !== 'object')) return v.join(v.some((x) => String(x).length > 24) ? '\n' : ', '); return el('div', {}, v.slice(0, 300).map((x) => (typeof x === 'object' ? kv(x) : el('div', {}, String(x))))); } if (typeof v === 'object') return kv(v); return linkify(String(v)); };
+  const cell = (v) => { if (v === null || v === undefined || v === '') return null; if (typeof v === 'boolean') return el('span', { class: 'tag ' + (v ? 'ok' : 'bad') }, v ? 'oui' : 'non'); if (Array.isArray(v)) { if (!v.length) return null; if (v.every((x) => typeof x !== 'object')) return v.join(v.some((x) => String(x).length > 24) ? '\n' : ', ');
+      // Liste d'objets de même forme (permissions, sections…) : un tableau compact plutôt que des fiches empilées
+      const keys = v[0] && typeof v[0] === 'object' && !Array.isArray(v[0]) ? Object.keys(v[0]) : [];
+      if (v.length > 1 && keys.length && keys.length <= 6 && v.every((x) => x && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).length === keys.length && keys.every((k) => k in x && (x[k] === null || typeof x[k] !== 'object')))) return el('table', { class: 'mini' }, el('thead', {}, el('tr', {}, ...keys.map((k) => el('th', {}, k.replace(/_/g, ' '))))), el('tbody', {}, ...v.slice(0, 500).map((x) => el('tr', {}, ...keys.map((k) => el('td', {}, typeof x[k] === 'boolean' ? (x[k] ? 'oui' : 'non') : linkify(String(x[k] ?? '')))))))); return el('div', {}, v.slice(0, 300).map((x) => (typeof x === 'object' ? kv(x) : el('div', {}, String(x))))); } if (typeof v === 'object') return kv(v); return linkify(String(v)); };
   return el('table', { class: 'kv' }, el('tbody', {}, Object.entries(d).map(([k, v]) => { const c = cell(v); return c === null ? null : el('tr', {}, el('th', {}, k.replace(/_/g, ' ')), el('td', {}, c)); })));
 }
 function linkify(s) { if (!isNative() || !/^0x[0-9a-f]+$/i.test(s)) return s; return el('span', { class: 'lk fu', onclick: guard(() => goAny(s)) }, s); }
@@ -459,7 +462,7 @@ function toolsView(group, name) {
       out.replaceChildren(el('div', { class: 'load' }, 'Exécution…'));
       try { const r = await busy(t.name, (signal, progress) => call(t.name, args, { signal, progress })); out.replaceChildren(...resultView(r, '', t.name)); void refreshTargets(); } catch (e) { out.replaceChildren(el('pre', { class: 'pre' }, e.message)); }
     });
-    form.append(el('div', { class: 'act' }, el('button', { class: 'primary', onclick: run }, 'Exécuter'), t.perm ? el('span', { class: 'tag warn' }, `droit ${t.perm}${S.policy?.[t.perm] ? '' : ' (à accorder : rea2 policy allow ' + t.perm + ')'}`) : null));
+    form.append(el('div', { class: 'act' }, el('button', { class: 'primary', onclick: run }, 'Exécuter'), t.perm ? el('span', { class: 'tag warn' }, `droit ${t.perm}${S.policy?.[t.perm] ? '' : ' (à accorder : revelix policy allow ' + t.perm + ')'}`) : null));
     form.onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.target.tagName === 'INPUT')) { e.preventDefault(); run(); } };
     tr.replaceChildren(bar(el('span', { class: 'title' }, `${t.name} — ${t.title}`)), el('div', { class: 'empty' }, t.desc), form, out);
   };
@@ -491,4 +494,6 @@ document.addEventListener('keydown', (e) => {
 for (const sp of document.querySelectorAll('.split')) sp.onpointerdown = (e) => { sp.setPointerCapture(e.pointerId); const L = sp.dataset.for === 'left', v = L ? '--lw' : '--rw'; sp.onpointermove = (m) => { const w = Math.max(160, Math.min(900, L ? m.clientX : innerWidth - m.clientX)); $('#main').style.setProperty(v, w + 'px'); store.set(v, w); }; sp.onpointerup = () => { sp.onpointermove = null; }; };
 for (const v of ['--lw', '--rw']) { const w = store.get(v); if (w) $('#main').style.setProperty(v, w + 'px'); }
 $('#btn-open').onclick = openDialog; $('#btn-palette').onclick = palette; $('#btn-tools').onclick = () => toolsView(); $('#btn-theme').onclick = theme; $('.brand').onclick = home;
+// Automatisation (captures, essais) : ouvrir, naviguer, appeler un outil depuis la console ou un pilote DevTools
+window.revelix = { openPath, openTarget, show, go, goAny, call, api, theme, toolsView, palette, state: S, idle: () => jobs === 0 };
 boot();

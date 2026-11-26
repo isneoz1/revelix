@@ -38,12 +38,12 @@ test('chemin dans un résultat', () => {
 test('réglages durables', async () => {
   const set = await data('settings', { action: 'set', key: 'max_tokens', value: '4000' });
   assert.equal(set.valeur, 4000);
-  assert.equal(process.env.REA2_MAX_TOKENS, '4000');
+  assert.equal(process.env.REVELIX_MAX_TOKENS, '4000');
   assert.equal((await data('settings')).find((x: any) => x.cle === 'max_tokens').origine, 'réglage enregistré');
   await assert.rejects(call('settings', { action: 'set', key: 'workers', value: '9999' }), /entre 1 et 64/);
   await assert.rejects(call('settings', { action: 'set', key: 'worker', value: '2' }), /workers/);
   await data('settings', { action: 'reset' });
-  assert.equal(process.env.REA2_MAX_TOKENS, undefined);
+  assert.equal(process.env.REVELIX_MAX_TOKENS, undefined);
 });
 test('vérification d’attentes et preuves', async () => {
   const p = put('v.json', JSON.stringify({ a: 1, liste: [1, 2, 3] }));

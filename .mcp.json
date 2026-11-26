@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "rea2": {
+    "revelix": {
       "command": "node",
-      "args": ["bin/rea2.mjs", "mcp"]
+      "args": ["bin/revelix.mjs", "mcp"]
     }
   }
 }

@@ -46,7 +46,7 @@ class Vf {
 }
 const pool: Vf[] = [];
 let next = 0;
-const size = Math.max(1, Math.min(4, Number(process.env.REA2_VF_WORKERS) || 2));
+const size = Math.max(1, Math.min(4, Number(process.env.REVELIX_VF_WORKERS) || 2));
 /** Décompile des classes (noms internes, ex. « java/lang/Object »). */
 export function decompileJava(names: string[], source: ClassSource, o: { timeoutMs?: number; signal?: AbortSignal; options?: Record<string, string>; resources?: string[] } = {}) { if (pool.length < size) pool.push(new Vf()); const v = pool[next++ % pool.length]; return v.run(names, source, o); }
 export function closeJava() { for (const p of pool.splice(0)) p.close(); }

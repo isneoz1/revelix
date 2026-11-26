@@ -9,11 +9,11 @@ import { ROOT, home, put, reg, session } from './helpers.ts';
 import { McpServer } from '../src/mcp/server.ts';
 import { serveHttp } from '../src/ui/http.ts';
 
-const BIN = join(ROOT, 'bin', 'rea2.mjs'), env = { ...process.env, REA2_HOME: home, REA2_SRC: '1' };
+const BIN = join(ROOT, 'bin', 'revelix.mjs'), env = { ...process.env, REVELIX_HOME: home, REVELIX_SRC: '1' };
 const cli = (...a: string[]) => { const r = spawnSync(process.execPath, [BIN, ...a], { env, encoding: 'utf8', timeout: 120_000 }); return { code: r.status, out: r.stdout, err: r.stderr }; };
 
 test('CLI : version, aide, erreur soignée, sortie JSON', () => {
-  assert.match(cli('--version').out, /REA V2 2\./);
+  assert.match(cli('--version').out, /Revelix 2\./);
   assert.match(cli('help', 'decompile').out, /--func/);
   const bad = cli('decompil', 'x');
   assert.notEqual(bad.code, 0); assert.match(bad.err, /decompile/);
@@ -78,5 +78,5 @@ test('HTTP : jeton, hôte, origine, MCP', async () => {
   const pg = await call('/');
   assert.equal(pg.headers['x-content-type-options'], 'nosniff');
   assert.equal(pg.headers['access-control-allow-origin'], undefined);
-  for (const p of ['/..%2f..%2fpackage.json', '/%2e%2e/%2e%2e/package.json', '/../../package.json']) { const q = await call(p); assert.ok(q.status >= 400 || !q.body.includes('"rea-v2"'), p); }
+  for (const p of ['/..%2f..%2fpackage.json', '/%2e%2e/%2e%2e/package.json', '/../../package.json']) { const q = await call(p); assert.ok(q.status >= 400 || !q.body.includes('"revelix"'), p); }
 });

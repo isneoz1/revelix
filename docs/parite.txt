@@ -1,4 +1,4 @@
-# Correspondance outil d'origine (REA 6.10.1) → REA V2.0.  « = outil(s) et vue » ; « ~ » : par la fédération ou un logiciel externe seulement ; « - » : non repris.
+# Correspondance outil d'origine (REA 6.10.1) → Revelix.  « = outil(s) et vue » ; « ~ » : par la fédération ou un logiciel externe seulement ; « - » : non repris.
 annotate_native_function = annotate
 inspect_native_load_image = inspect, address
 inspect_native_data_type = types

@@ -3,7 +3,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { dataDir } from '../util/paths.ts';
+
+/** Base du dossier de données ; celle de l'ancien nom (rea2.db) est reprise si elle est seule. */
+function defaultDb(): string { const d = dataDir(), f = join(d, 'revelix.db'), old = join(d, 'rea2.db'); return !existsSync(f) && existsSync(old) ? old : f; }
 
 export type NoteKind = 'name' | 'comment' | 'proto' | 'var' | 'dtype' | 'type' | 'bookmark' | 'tag' | 'noreturn' | 'goto' | 'indirect' | 'function';
 export interface Note { id: number; kind: NoteKind; addr: number; key: string; value: string; ts: number }
@@ -20,7 +24,7 @@ export { canon };
 export class Db {
   #d: DatabaseSync;
   readonly path: string;
-  constructor(path = join(dataDir(), 'rea2.db')) {
+  constructor(path = defaultDb()) {
     this.path = path;
     this.#d = new DatabaseSync(path);
     this.#d.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=4000;

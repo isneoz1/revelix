@@ -18,7 +18,7 @@ export function parityMarkdown(rows) {
   const line = (r) => `| \`${r.name}\` | ${r.kind === '-' ? 'non repris' : `${r.kind === '~' ? 'indirect : ' : ''}${r.to.map((t) => `\`${t.text.replace(/\s*\(.*?\)/, '')}\`${t.note ? ` (${t.note})` : ''}`).join(', ')}`} |`;
   return `# Parité avec REA 6.10.1
 
-Chaque outil de REA d'origine (263) et ce qui le remplace dans REA V2.0. Table vérifiée par \`tests/parity.test.ts\` : les outils, vues et actions cités existent.
+Chaque outil de REA d'origine (263) et ce qui le remplace dans Revelix. Table vérifiée par \`tests/parity.test.ts\` : les outils, vues et actions cités existent.
 
 - repris nativement : ${n('=')}
 - accessibles par la fédération ou un logiciel externe installé : ${n('~')}
@@ -26,7 +26,7 @@ Chaque outil de REA d'origine (263) et ce qui le remplace dans REA V2.0. Table v
 
 Les outils non repris ou indirects restent utilisables en montant REA d'origine : \`federate\` (action \`add\`), si les logiciels qu'ils demandent (JEB, Cutter, agentenv…) sont installés.
 
-| Outil d'origine | REA V2.0 |
+| Outil d'origine | Revelix |
 |---|---|
 ${rows.map(line).join('\n')}
 `;

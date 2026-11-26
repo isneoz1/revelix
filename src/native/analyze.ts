@@ -307,7 +307,7 @@ export class Analysis {
   #swSleigh?: Sleigh; #swCtx?: Uint32Array; #swCache = new Map<string, SwitchResult | null>();
   /** Aiguillage reconnu par exécution partielle du p-code (tout processeur). */
   #pcodeSwitch(at: number, entry: number, instrs: Map<number, Step>, ok: (t: number) => boolean, free: ((table: number, esz: number) => number) | undefined, tail: number): number[] {
-    if (process.env.REA2_NO_PSW) return [];
+    if (process.env.REVELIX_NO_PSW) return [];
     const p = this.prog, thumb = this.isThumb(entry), sl = this.sleigh ?? (this.#swSleigh ??= Sleigh.get(p.arch.lang));
     const ctx = this.sleigh ? (thumb && this.#ctxThumb ? this.#ctxThumb : this.#ctxBase) : (this.#swCtx ??= sl.context(p.context));
     const spName = stackRegister(p.arch.lang, p.arch.compiler), sp = spName ? sl.registers.get(spName) ?? null : null;

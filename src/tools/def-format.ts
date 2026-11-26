@@ -63,7 +63,7 @@ const text = (x: Target) => x.data.toString('utf8').replace(/^﻿/, '');
 const json = (x: Target): any => wrapErr(() => JSON.parse(text(x)));
 
 /** Écrit une copie temporaire d'un contenu pour un moteur qui exige un fichier, puis la supprime. */
-function withTemp<T>(x: Target, name: string, f: (p: string) => T): T { if (!x.virtual && existsSync(x.path)) return f(x.path); const d = mkdtempSync(join(tmpdir(), 'rea2-')); try { const p = join(d, name); writeFileSync(p, x.data); return f(p); } finally { rmSync(d, { recursive: true, force: true }); } }
+function withTemp<T>(x: Target, name: string, f: (p: string) => T): T { if (!x.virtual && existsSync(x.path)) return f(x.path); const d = mkdtempSync(join(tmpdir(), 'revelix-')); try { const p = join(d, name); writeFileSync(p, x.data); return f(p); } finally { rmSync(d, { recursive: true, force: true }); } }
 
 /** Formats que l'extraction récursive n'ouvre pas : documents, paquets d'application, objets. */
 const CLOSED = new Set(['pdf', 'ole', 'doc', 'xls', 'ppt', 'docx', 'xlsx', 'pptx', 'ooxml', 'odf', 'epub', 'jar', 'war', 'apk', 'aab', 'ipa', 'whl', 'nupkg', 'vsix', 'xpi', 'crx', 'pt', 'npz', 'pwtrace', 'saz', 'sigrok', 'bom', 'harmony', 'coff']);

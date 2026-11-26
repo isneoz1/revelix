@@ -4,11 +4,11 @@ import { Registry, GROUPS, type Tool, type Result } from '../core/registry.ts';
 import { Session, PolicyError } from '../core/session.ts';
 import { InputError, closest } from '../core/schema.ts';
 
-export const VERSION = '2.0.0';
+export const VERSION = '2.1.0';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05', '2024-10-07'];
 export type Send = (msg: any) => void;
 
-const INSTRUCTIONS = `REA V2 : rétro-ingénierie universelle (natif, .NET, Java, Android, iOS, Rust, Go, Python, WebAssembly, JavaScript, micrologiciels, réseau). Tout est local.
+const INSTRUCTIONS = `Revelix : rétro-ingénierie universelle (natif, .NET, Java, Android, iOS, Rust, Go, Python, WebAssembly, JavaScript, micrologiciels, réseau). Tout est local.
 Démarche : 1) open {path} donne l'identité du fichier, les vues possibles et la suite conseillée ; 2) inspect pour les structures, functions/decompile/xrefs/strings pour le code.
 La cible courante est implicite (paramètre « target » facultatif). Adresses : 0x…, nom, nom+0x10, file:0x400, rva:0x1000.
 Plus d'outils : find_tools {query} puis call_tool {name, args}. Chaque résultat porte une preuve « ev_… » réutilisable avec evidence.
@@ -20,7 +20,7 @@ export class McpServer {
   #log: string = 'warning';
   clientInfo: any;
   extra: Tool[] = [];
-  constructor(reg: Registry, session: Session, profile = process.env.REA2_PROFILE ?? 'core') { this.reg = reg; this.session = session; this.profile = profile; }
+  constructor(reg: Registry, session: Session, profile = process.env.REVELIX_PROFILE ?? 'core') { this.reg = reg; this.session = session; this.profile = profile; }
 
   #visible(): Tool[] {
     const all = this.reg.list();
@@ -34,7 +34,7 @@ export class McpServer {
     const groups = Object.entries(GROUPS).map(([k, v]) => `${k} (${v})`).join(', ');
     return [
       { name: 'find_tools', title: 'Chercher un outil', description: `Cherche parmi les ${this.reg.list().length} outils de REA (par mot-clé, français ou anglais, ou par groupe : ${groups}). Renvoie leur description et leurs paramètres, à utiliser avec call_tool.`, inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'mots-clés, nom ou groupe' }, limit: { type: 'integer', default: 12 } }, required: ['query'], additionalProperties: false }, annotations: { readOnlyHint: true, openWorldHint: false } },
-      { name: 'call_tool', title: 'Appeler un outil', description: 'Appelle n’importe quel outil REA par son nom (voir find_tools).', inputSchema: { type: 'object', properties: { name: { type: 'string' }, args: { type: 'object' } }, required: ['name'], additionalProperties: false } },
+      { name: 'call_tool', title: 'Appeler un outil', description: 'Appelle n’importe quel outil Revelix par son nom (voir find_tools).', inputSchema: { type: 'object', properties: { name: { type: 'string' }, args: { type: 'object' } }, required: ['name'], additionalProperties: false } },
     ];
   }
   static search(reg: Registry, q: string, limit = 12): { tool: Tool; score: number }[] {
@@ -64,7 +64,7 @@ export class McpServer {
         case 'initialize': {
           this.clientInfo = params?.clientInfo;
           const v = PROTOCOLS.includes(params?.protocolVersion) ? params.protocolVersion : PROTOCOLS[0];
-          return ok({ protocolVersion: v, capabilities: { tools: { listChanged: true }, resources: { subscribe: false, listChanged: false }, logging: {}, completions: {} }, serverInfo: { name: 'rea-v2', title: 'REA V2.0', version: VERSION }, instructions: INSTRUCTIONS });
+          return ok({ protocolVersion: v, capabilities: { tools: { listChanged: true }, resources: { subscribe: false, listChanged: false }, logging: {}, completions: {} }, serverInfo: { name: 'revelix', title: 'Revelix', version: VERSION }, instructions: INSTRUCTIONS });
         }
         case 'ping': return ok({});
         case 'logging/setLevel': this.#log = params?.level ?? 'warning'; return ok({});
@@ -74,8 +74,8 @@ export class McpServer {
           return ok({ tools: page, ...(at + 200 < all.length ? { nextCursor: Buffer.from(String(at + 200)).toString('base64url') } : {}) });
         }
         case 'tools/call': return ok(await this.#call(id, params, send));
-        case 'resources/list': return ok({ resources: [{ uri: 'rea2://targets', name: 'Cibles connues', mimeType: 'application/json' }, { uri: 'rea2://tools', name: 'Catalogue des outils', mimeType: 'text/markdown' }, ...[...this.session.targets.values()].map((t) => ({ uri: `rea2://target/${t.id}`, name: t.name, mimeType: 'application/json' })), ...this.session.db.listEvidence(undefined, 30).map((e) => ({ uri: `rea2://evidence/${e.id}`, name: `${e.tool} ${e.id}`, description: e.summary.slice(0, 120), mimeType: 'application/json' }))] });
-        case 'resources/templates/list': return ok({ resourceTemplates: [{ uriTemplate: 'rea2://evidence/{id}', name: 'Preuve', mimeType: 'application/json' }, { uriTemplate: 'rea2://target/{id}', name: 'Cible', mimeType: 'application/json' }] });
+        case 'resources/list': return ok({ resources: [{ uri: 'revelix://targets', name: 'Cibles connues', mimeType: 'application/json' }, { uri: 'revelix://tools', name: 'Catalogue des outils', mimeType: 'text/markdown' }, ...[...this.session.targets.values()].map((t) => ({ uri: `revelix://target/${t.id}`, name: t.name, mimeType: 'application/json' })), ...this.session.db.listEvidence(undefined, 30).map((e) => ({ uri: `revelix://evidence/${e.id}`, name: `${e.tool} ${e.id}`, description: e.summary.slice(0, 120), mimeType: 'application/json' }))] });
+        case 'resources/templates/list': return ok({ resourceTemplates: [{ uriTemplate: 'revelix://evidence/{id}', name: 'Preuve', mimeType: 'application/json' }, { uriTemplate: 'revelix://target/{id}', name: 'Cible', mimeType: 'application/json' }] });
         case 'resources/read': return ok({ contents: [this.#resource(String(params?.uri))] });
         case 'completion/complete': { const v = String(params?.argument?.value ?? '').toLowerCase(); const names = this.session.current?.analyzed && /func|addr|name/.test(params?.argument?.name ?? '') ? this.session.current.analysis.list.map((f) => f.name) : [...this.session.targets.values()].map((t) => t.name); return ok({ completion: { values: names.filter((n) => n.toLowerCase().includes(v)).slice(0, 100) } }); }
         default: return err(-32601, `Méthode inconnue : ${method}`);
@@ -83,7 +83,7 @@ export class McpServer {
     } catch (e: any) { err(e instanceof InputError ? -32602 : -32603, e.message ?? String(e)); }
   }
   #resource(uri: string): any {
-    const m = uri.match(/^rea2:\/\/(\w+)(?:\/(.+))?$/);
+    const m = uri.match(/^revelix:\/\/(\w+)(?:\/(.+))?$/);
     if (!m) throw new InputError(`Ressource inconnue : ${uri}`);
     if (m[1] === 'targets') return { uri, mimeType: 'application/json', text: JSON.stringify(this.session.db.targets(), null, 1) };
     if (m[1] === 'tools') return { uri, mimeType: 'text/markdown', text: this.reg.list().map((t) => `- **${t.name}** (${t.group}) — ${t.desc}`).join('\n') };
@@ -110,7 +110,7 @@ export class McpServer {
       const r = await this.reg.call(real, realArgs, this.session, { signal: ac.signal, progress });
       return this.#result(r);
     } catch (e: any) {
-      if (process.env.REA2_DEBUG) process.stderr.write(`${e.stack}\n`);
+      if (process.env.REVELIX_DEBUG) process.stderr.write(`${e.stack}\n`);
       return { isError: true, content: [{ type: 'text', text: e instanceof InputError || e instanceof PolicyError ? e.message : `Erreur dans « ${name} » : ${e.message ?? e}` }] };
     } finally { this.#running.delete(id); }
   }
@@ -119,7 +119,7 @@ export class McpServer {
     const content: any[] = [];
     if (r.out.image) content.push({ type: 'image', data: r.out.image.data, mimeType: r.out.image.mime });
     content.push({ type: 'text', text });
-    return { content, _meta: { 'rea2/untrusted': r.tool.group !== 'session', ...(r.evidence ? { 'rea2/evidence': r.evidence } : {}) } };
+    return { content, _meta: { 'revelix/untrusted': r.tool.group !== 'session', ...(r.evidence ? { 'revelix/evidence': r.evidence } : {}) } };
   }
 
   /** Transport stdio : un message JSON par ligne. */

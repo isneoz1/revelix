@@ -20,7 +20,7 @@ const show = (r: RunResult): string => [r.out.trim(), r.err.trim() && `--- erreu
 function realPath(c: Ctx): string {
   const x = c.target();
   if (!x.virtual && existsSync(x.path)) return x.path;
-  const d = mkdtempSync(join(tmpdir(), 'rea2-')), f = join(d, basename(x.name).replace(/[^\w.-]/g, '_') || 'cible.bin');
+  const d = mkdtempSync(join(tmpdir(), 'revelix-')), f = join(d, basename(x.name).replace(/[^\w.-]/g, '_') || 'cible.bin');
   writeFileSync(f, x.data);
   return f;
 }
@@ -79,7 +79,7 @@ export const externalTools: Tool[] = [
       if (!f) throw new InputError(`${e.name} n’est pas installé. Installation : ${installCommand(e)?.join(' ') ?? e.url}${e.builtin ? `. Équivalent intégré : ${e.builtin}` : ''}`);
       const tpl = a.preset ? e.run?.[a.preset] : a.args;
       if (!tpl) throw new InputError(a.preset ? `Modèles de ${e.name} : ${Object.keys(e.run ?? {}).join(', ') || 'aucun'}` : 'Indiquez preset ou args.');
-      const out = a.out ? c.session.path(a.out) : tpl.some((x: string) => x.includes('{out}')) ? join(mkdtempSync(join(tmpdir(), 'rea2-')), 'sortie') : '';
+      const out = a.out ? c.session.path(a.out) : tpl.some((x: string) => x.includes('{out}')) ? join(mkdtempSync(join(tmpdir(), 'revelix-')), 'sortie') : '';
       if (a.out) c.session.need('write', 'la sortie de l’outil');
       const args = tpl.map((x: string) => x.replaceAll('{in}', x.includes('{in}') ? realPath(c) : '').replaceAll('{out}', out));
       c.progress(0, 1, `${e.name} en cours`);

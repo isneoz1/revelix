@@ -23,7 +23,7 @@ const policyFile = () => join(dataDir(), 'policy.json');
 export function readPolicy(): Policy {
   const d: Policy = { exec: false, network: false, device: false, write: true, roots: [] };
   try { Object.assign(d, JSON.parse(readFileSync(policyFile(), 'utf8'))); } catch { /* valeurs par défaut */ }
-  for (const k of ['exec', 'network', 'device', 'write'] as const) { const e = process.env[`REA2_ALLOW_${k.toUpperCase()}`]; if (e !== undefined) d[k] = /^(1|true|yes|oui|on)$/i.test(e); }
+  for (const k of ['exec', 'network', 'device', 'write'] as const) { const e = process.env[`REVELIX_ALLOW_${k.toUpperCase()}`]; if (e !== undefined) d[k] = /^(1|true|yes|oui|on)$/i.test(e); }
   return d;
 }
 export function writePolicy(p: Policy) { writeFileSync(policyFile(), JSON.stringify(p, null, 2)); }
@@ -31,13 +31,13 @@ export class PolicyError extends Error {
   perm: Permission;
   constructor(perm: Permission, what: string) {
     const D: Record<Permission, string> = { exec: 'exécuter un programme', network: 'accéder au réseau', device: 'agir sur un appareil', write: 'écrire des fichiers' };
-    super(`Action bloquée par la politique de sécurité : ${what} demande l'autorisation de ${D[perm]}. L'utilisateur peut l'accorder avec « rea2 policy allow ${perm} » (ou REA2_ALLOW_${perm.toUpperCase()}=1).`);
+    super(`Action bloquée par la politique de sécurité : ${what} demande l'autorisation de ${D[perm]}. L'utilisateur peut l'accorder avec « revelix policy allow ${perm} » (ou REVELIX_ALLOW_${perm.toUpperCase()}=1).`);
     this.perm = perm;
   }
 }
 
 export interface LoadOpts { lang?: string; base?: number; entry?: number; arch?: string; compiler?: string; context?: Record<string, number> }
-const maxFile = () => Number(process.env.REA2_MAX_FILE) || 2 ** 31 - 1;
+const maxFile = () => Number(process.env.REVELIX_MAX_FILE) || 2 ** 31 - 1;
 
 export class Target {
   readonly id: string; readonly path: string; readonly name: string; readonly data: Buffer; readonly sha256: string; readonly ident: Ident;
@@ -90,7 +90,7 @@ export class Target {
     if (!this.#an) {
       const p = this.program;
       for (const h of this.session.preAnalysis) h(this, p);
-      this.#an = new Analysis(p).run({ deadlineMs: Number(process.env.REA2_ANALYSIS_MS) || 180_000 });
+      this.#an = new Analysis(p).run({ deadlineMs: Number(process.env.REVELIX_ANALYSIS_MS) || 180_000 });
       for (const n of this.session.db.notes(this.sha256, 'function')) { try { this.#an.define(n.addr); } catch { /* adresse invalide */ } }
       for (const h of this.session.postAnalysis) h(this, this.#an);
       this.#applyNames();
@@ -183,7 +183,7 @@ export class Target {
 /** Le chemin est-il dans ce dossier (ou ce dossier lui-même) ? */
 function within(dir: string, full: string): boolean { const n = (q: string) => (process.platform === 'win32' || process.platform === 'darwin' ? q.toLowerCase() : q), d = n(dir), p = n(full); return p === d || p.startsWith(d.endsWith(sep) ? d : d + sep); }
 /** Mémoire au-delà de laquelle les cibles les moins récentes sont allégées. */
-const maxRss = () => (Number(process.env.REA2_MAX_MEMORY_MB) || Math.min(4096, Math.max(1024, totalmem() / 2 ** 21))) * 2 ** 20;
+const maxRss = () => (Number(process.env.REVELIX_MAX_MEMORY_MB) || Math.min(4096, Math.max(1024, totalmem() / 2 ** 21))) * 2 ** 20;
 
 export class Session {
   readonly db: Db;

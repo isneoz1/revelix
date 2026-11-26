@@ -960,7 +960,7 @@ class Printer {
       return out;
     } catch (e: any) {
       const why = e instanceof Fail ? e.message : e instanceof RangeError ? 'pile dépassée' : `erreur interne : ${e.message}`;
-      if (process.env.REA2_PYDEBUG && !(e instanceof Fail)) console.error(path, e.stack);
+      if (process.env.REVELIX_PYDEBUG && !(e instanceof Fail)) console.error(path, e.stack);
       this.stats.failed.push({ path, why });
       const nested = c.consts.filter(isCode).filter((k: PyCode) => !/^<(listcomp|setcomp|dictcomp|genexpr|lambda)>$/.test(k.name));
       const out = [`${I2}# Reconstruction impossible (${why}) : désassemblage complet`, ...disText(c).split('\n').map((x) => `${I2}# ${x}`)];
@@ -1017,5 +1017,5 @@ function lambdaReal(f: E, c: PyCode): string {
 }
 setFuncHook(lambdaText);
 export function decompileCode(c: PyCode): PyResult { const p = new Printer(); active = p; pending = []; const lines = c.name === '<module>' ? p.body(c, c.name, '', undefined, 'module') : p.func({ k: 'func', code: c }, [], '', c.name); return { source: [...lines, ...rest()].join('\n'), stats: p.stats }; }
-export function decompilePyc(i: PycInfo): PyResult { const p = new Printer(); active = p; pending = []; const lines = p.body(i.code, '<module>', '', undefined, 'module'); return { source: `# Reconstruit par REA depuis du bytecode Python ${i.ver}${i.code.filename ? ` (${i.code.filename})` : ''}\n${[...lines, ...rest()].join('\n')}\n`.replace(/\n{4,}/g, '\n\n\n'), stats: p.stats }; }
+export function decompilePyc(i: PycInfo): PyResult { const p = new Printer(); active = p; pending = []; const lines = p.body(i.code, '<module>', '', undefined, 'module'); return { source: `# Reconstruit par Revelix depuis du bytecode Python ${i.ver}${i.code.filename ? ` (${i.code.filename})` : ''}\n${[...lines, ...rest()].join('\n')}\n`.replace(/\n{4,}/g, '\n\n\n'), stats: p.stats }; }
 export { freeName, pyRepr };

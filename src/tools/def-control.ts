@@ -37,7 +37,7 @@ const readBundle = (p: string): any => { try { return JSON.parse(readFileSync(p,
 
 export const controlTools = (reg: Registry): Tool[] => [
   {
-    name: 'settings', group: 'session', title: 'Réglages', desc: 'Réglages durables : processus parallèles, longueur des résultats, durée d’analyse, mémoire, profil MCP, serveurs de symboles. Les droits (exécution, réseau, appareil, écriture) ne se changent que par « rea2 policy ».',
+    name: 'settings', group: 'session', title: 'Réglages', desc: 'Réglages durables : processus parallèles, longueur des résultats, durée d’analyse, mémoire, profil MCP, serveurs de symboles. Les droits (exécution, réseau, appareil, écriture) ne se changent que par « revelix policy ».',
     input: { action: t.oneOf(['list', 'set', 'reset'] as const, 'action', { def: 'list' }), key: t.str('réglage'), value: t.str('valeur (set)') },
     run: (a) => {
       if (a.action === 'list') return { data: listSettings(), noEvidence: true };

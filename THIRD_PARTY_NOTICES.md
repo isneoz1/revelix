@@ -1,6 +1,6 @@
 # Composants tiers
 
-REA V2.0 est une réécriture indépendante sous licence MIT. L'idée et le périmètre viennent de [REA](https://github.com/morluto/rea) (MIT) ; aucun de ses fichiers n'est repris.
+Revelix est une réécriture indépendante sous licence MIT. L'idée et le périmètre viennent de [REA](https://github.com/morluto/rea) (MIT) ; aucun de ses fichiers n'est repris.
 
 ## Moteurs embarqués (`engines/`)
 

@@ -1,28 +1,3 @@
 #!/usr/bin/env node
-// Lanceur : version construite (dist) si elle correspond aux sources, sinon sources TypeScript (Node ≥ 22.18).
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-
-const [maj, min] = process.versions.node.split('.').map(Number);
-if (maj < 22 || (maj === 22 && min < 18)) {
-  console.error(`REA V2 demande Node.js 22.18 ou plus récent (version actuelle : ${process.version}).`);
-  process.exit(1);
-}
-const emit = process.emitWarning;
-process.emitWarning = (w, ...a) => { if (/SQLite|Type Stripping|stripTypes/i.test(String(w?.message ?? w))) return; return emit.call(process, w, ...a); };
-
-const dist = new URL('../dist/main.js', import.meta.url), src = new URL('../src/cli/main.ts', import.meta.url);
-/** dist/ est utilisé s'il n'y a pas de sources à côté, ou si aucune n'a changé depuis la construction. */
-function fresh() {
-  if (process.env.REA2_SRC || !existsSync(dist)) return false;
-  if (!existsSync(src)) return true;
-  try {
-    const b = JSON.parse(readFileSync(new URL('../dist/build.json', import.meta.url), 'utf8'));
-    let n = 0, newest = 0;
-    const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = `${d}/${e.name}`; if (e.isDirectory()) walk(p); else { n++; const m = Math.floor(statSync(p).mtimeMs); if (m > newest) newest = m; } } };
-    walk(fileURLToPath(new URL('../src', import.meta.url)));
-    return n === b.files && newest === b.newest;
-  } catch { return false; }
-}
-const { run } = await import((fresh() ? dist : src).href);
-await run(process.argv.slice(2));
+// Ancien nom de la commande (rea2) : conservé pour les configurations existantes, renvoie à revelix.
+await import('./revelix.mjs');

@@ -30,7 +30,7 @@ function readable(e: any, tool: Tool): any {
   if (e instanceof InputError) return e;
   if (e?.code === 'ERR_OUT_OF_RANGE' || e?.code === 'ERR_BUFFER_OUT_OF_BOUNDS' || (e instanceof RangeError && /offset|bounds|out of range|Invalid (?:array|typed array|string|DataView) length|Array buffer allocation/i.test(e.message))) return new InputError(`Données tronquées ou abîmées : « ${tool.title} » n’a pas pu lire cette cible jusqu’au bout.`, { cause: e });
   if (e instanceof RangeError && /call stack/i.test(e.message)) return new InputError(`Structure trop imbriquée pour « ${tool.title} » (donnée piégée ou abîmée).`, { cause: e });
-  if (e instanceof TypeError) return new InputError(`Structure inattendue dans « ${tool.title} » : ${e.message}. La cible est peut-être abîmée ; REA2_DEBUG=1 donne le détail.`, { cause: e });
+  if (e instanceof TypeError) return new InputError(`Structure inattendue dans « ${tool.title} » : ${e.message}. La cible est peut-être abîmée ; REVELIX_DEBUG=1 donne le détail.`, { cause: e });
   return e;
 }
 
@@ -62,7 +62,7 @@ export class Registry {
     return { tool, out, ms, evidence, target };
   }
   /** Mise en forme texte d'un résultat. */
-  format(r: Result, maxTokens = Number(process.env.REA2_MAX_TOKENS) || 12_000): { text: string; truncated: boolean } {
+  format(r: Result, maxTokens = Number(process.env.REVELIX_MAX_TOKENS) || 12_000): { text: string; truncated: boolean } {
     const body = r.out.text ?? render(r.out.data);
     const b = budget(body, maxTokens);
     const tail: string[] = [];

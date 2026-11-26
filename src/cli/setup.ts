@@ -26,7 +26,7 @@ export function clients(cwd = process.cwd()): Client[] {
     { id: 'lmstudio', name: 'LM Studio', file: join(H, '.lmstudio', 'mcp.json'), key: 'mcpServers', kind: 'json' },
   ];
 }
-export const entry = (): Entry => ({ command: process.execPath, args: [join(packageRoot(), 'bin', 'rea2.mjs'), 'mcp'] });
+export const entry = (): Entry => ({ command: process.execPath, args: [join(packageRoot(), 'bin', 'revelix.mjs'), 'mcp'] });
 /** JSON tolérant : commentaires et virgules finales (VS Code, Zed). */
 function lenient(s: string): any {
   try { return JSON.parse(s); } catch { /* avec commentaires */ }
@@ -41,19 +41,21 @@ function lenient(s: string): any {
 export function merged(c: Client, e: Entry): { before: string; after: string; commented: boolean } {
   const before = existsSync(c.file) ? readFileSync(c.file, 'utf8') : '';
   if (c.kind === 'toml') {
-    const block = `[mcp_servers.rea2]\ncommand = ${JSON.stringify(e.command)}\nargs = ${JSON.stringify(e.args)}\n`;
-    const rest = before.replace(/(^|\n)\[mcp_servers\.rea2\][^\n]*\n(?:(?!\[)[^\n]*\n?)*/g, '$1').trimEnd();
+    const block = `[mcp_servers.revelix]\ncommand = ${JSON.stringify(e.command)}\nargs = ${JSON.stringify(e.args)}\n`;
+    // L'entrée de l'ancien nom (rea2) est remplacée, pas doublée
+    const rest = before.replace(/(^|\n)\[mcp_servers\.(?:revelix|rea2)\][^\n]*\n(?:(?!\[)[^\n]*\n?)*/g, '$1').trimEnd();
     return { before, after: (rest ? rest + '\n\n' : '') + block, commented: false };
   }
   const commented = (() => { try { JSON.parse(before || '{}'); return false; } catch { return true; } })();
   const j = before.trim() ? lenient(before) : {};
-  j[c.key] = { ...j[c.key], rea2: c.shape ? c.shape(e) : e };
+  const { rea2: _old, ...others } = (j[c.key] ?? {}) as Record<string, unknown>;
+  j[c.key] = { ...others, revelix: c.shape ? c.shape(e) : e };
   return { before, after: JSON.stringify(j, null, 2) + '\n', commented };
 }
 export async function setup(rest: string[]): Promise<number> {
   const write = rest.includes('--write'), ids = rest.filter((x) => !x.startsWith('-')), all = clients();
   if (!ids.length) {
-    console.log(`Clients pris en charge :\n${all.map((c) => `  ${c.id.padEnd(16)} ${c.name.padEnd(28)} ${existsSync(c.file) ? 'présent' : '—'}  ${c.file}`).join('\n')}\n\nAperçu : rea2 setup <client>      Écriture : rea2 setup <client> --write\n\nConfiguration générique :\n${JSON.stringify({ mcpServers: { rea2: entry() } }, null, 2)}`);
+    console.log(`Clients pris en charge :\n${all.map((c) => `  ${c.id.padEnd(16)} ${c.name.padEnd(28)} ${existsSync(c.file) ? 'présent' : '—'}  ${c.file}`).join('\n')}\n\nAperçu : revelix setup <client>      Écriture : revelix setup <client> --write\n\nConfiguration générique :\n${JSON.stringify({ mcpServers: { revelix: entry() } }, null, 2)}`);
     return 0;
   }
   for (const id of ids) {
@@ -62,13 +64,13 @@ export async function setup(rest: string[]): Promise<number> {
     const m = merged(c, entry());
     if (m.before === m.after) { console.log(`${c.name} : déjà configuré (${c.file})`); continue; }
     if (!write) {
-      const block = c.kind === 'toml' ? m.after.slice(m.after.lastIndexOf('[mcp_servers.rea2]')) : JSON.stringify({ [c.key]: { rea2: c.shape ? c.shape(entry()) : entry() } }, null, 2);
+      const block = c.kind === 'toml' ? m.after.slice(m.after.lastIndexOf('[mcp_servers.revelix]')) : JSON.stringify({ [c.key]: { revelix: c.shape ? c.shape(entry()) : entry() } }, null, 2);
       console.log(`${c.name} — ${c.file}\nSera ajouté :\n${block}\n(rien n’a été écrit ; relancer avec --write)`);
       continue;
     }
-    if (m.commented) { console.log(`${c.name} : ${c.file} contient des commentaires JSON ; ajoutez vous-même l’entrée pour ne pas les perdre :\n${JSON.stringify({ [c.key]: { rea2: c.shape ? c.shape(entry()) : entry() } }, null, 2)}`); continue; }
+    if (m.commented) { console.log(`${c.name} : ${c.file} contient des commentaires JSON ; ajoutez vous-même l’entrée pour ne pas les perdre :\n${JSON.stringify({ [c.key]: { revelix: c.shape ? c.shape(entry()) : entry() } }, null, 2)}`); continue; }
     mkdirSync(dirname(c.file), { recursive: true });
-    if (m.before) { const bak = `${c.file}.rea2-${new Date().toISOString().replace(/[:.]/g, '-')}.bak`; copyFileSync(c.file, bak); console.log(`copie de sauvegarde : ${bak}`); }
+    if (m.before) { const bak = `${c.file}.revelix-${new Date().toISOString().replace(/[:.]/g, '-')}.bak`; copyFileSync(c.file, bak); console.log(`copie de sauvegarde : ${bak}`); }
     writeFileSync(c.file, m.after);
     console.log(`${c.name} : configuré (${c.file}). Redémarrez le client.`);
   }

@@ -20,9 +20,17 @@ export interface RustCtx {
 
 const TY: Record<string, string> = { void: '()', bool: 'bool', char: 'u8', schar: 'i8', uchar: 'u8', byte: 'u8', undefined: 'u8', undefined1: 'u8', short: 'i16', ushort: 'u16', undefined2: 'u16', int: 'i32', uint: 'u32', undefined4: 'u32', long: 'i64', ulong: 'u64', longlong: 'i64', ulonglong: 'u64', undefined8: 'u64', int128: 'i128', uint128: 'u128', float: 'f32', double: 'f64', float10: 'f80', wchar_t: 'u16', char16_t: 'u16', char32_t: 'u32', code: 'fn()', size_t: 'usize' };
 const SZ: Record<string, number> = { bool: 1, u8: 1, i8: 1, u16: 2, i16: 2, u32: 4, i32: 4, f32: 4, u64: 8, i64: 8, f64: 8, usize: 8, u128: 16, i128: 16 };
+/** Entiers de taille inhabituelle du décompilateur (unkuint7, int3, undefined6…) : l'entier Rust immédiatement supérieur. */
+function oddInt(n: string): string | undefined {
+  const k = n.match(/^(?:unk)?(u?)int(\d+)$|^undefined(\d+)$/);
+  if (!k) return undefined;
+  const bytes = Number(k[2] ?? k[3]);
+  if (!bytes || bytes > 16) return undefined;
+  return `${k[3] !== undefined || k[1] === 'u' ? 'u' : 'i'}${bytes <= 1 ? 8 : bytes <= 2 ? 16 : bytes <= 4 ? 32 : bytes <= 8 ? 64 : 128}`;
+}
 function rty(t: string, dims: string[] = []): string {
   const m = t.trim().match(/^(?:struct |union |enum )?([\w$]+)\s*(\**)/);
-  let r = m ? TY[m[1]] ?? m[1] : 'u64';
+  let r = m ? TY[m[1]] ?? oddInt(m[1]) ?? m[1] : 'u64';
   const stars = m?.[2].length ?? 0;
   for (let i = 0; i < stars; i++) r = r === '()' ? '*mut u8' : r === 'fn()' ? 'fn()' : `*mut ${r}`;
   if (r === 'fn()' && stars > 1) r = '*mut fn()';

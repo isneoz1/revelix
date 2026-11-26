@@ -1,14 +1,14 @@
 # Catalogue des outils
 
-Liste produite par `rea2 tools`. Aide détaillée : `rea2 help <outil>`.
+Liste produite par `revelix tools`. Aide détaillée : `revelix help <outil>` ; paramètres de chaque outil : [REFERENCE.md](REFERENCE.md).
 
 ## Session et cibles (session)
 - **open** — Ouvre un fichier (tout format) : identité, empreintes, architecture et étapes conseillées. Binaire brut : préciser lang (ex. ARM:LE:32:Cortex) et base.
 - **targets** — Liste les cibles ouvertes et celles déjà vues.
 - **close** — Ferme une cible et libère sa mémoire (annotations et preuves conservées).
-- **status** — État de REA : cibles, base de connaissances, moteurs, politique.
+- **status** — État de Revelix : cibles, base de connaissances, moteurs, politique.
 - **languages** — Processeurs (langages SLEIGH) pris en charge, pour ouvrir un binaire brut.
-- **settings** — Réglages durables : processus parallèles, longueur des résultats, durée d’analyse, mémoire, profil MCP, serveurs de symboles. Les droits (exécution, réseau, appareil, écriture) ne se changent que par « rea2 policy ».
+- **settings** — Réglages durables : processus parallèles, longueur des résultats, durée d’analyse, mémoire, profil MCP, serveurs de symboles. Les droits (exécution, réseau, appareil, écriture) ne se changent que par « revelix policy ».
 - **tools** — Liste tous les outils par groupe.
 
 ## Code natif (native)

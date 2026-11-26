@@ -1,4 +1,4 @@
-// Client MCP : permet de monter d'autres serveurs (dont le serveur REA d'origine) dans REA V2.
+// Client MCP : permet de monter d'autres serveurs (dont le serveur REA d'origine) dans Revelix.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -35,7 +35,7 @@ export class McpClient {
       p.stdin!.on('error', () => undefined);
       createInterface({ input: p.stdout!, crlfDelay: Infinity }).on('line', (l) => { let m: any; try { m = JSON.parse(l); } catch { return; } this.#on(m); });
     }
-    this.info = await this.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'rea-v2', version: '2.0.0' } }, timeoutMs);
+    this.info = await this.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'revelix', version: '2.1.0' } }, timeoutMs);
     await this.notify('notifications/initialized', {});
     let cursor: string | undefined;
     do { const r: any = await this.request('tools/list', cursor ? { cursor } : {}, timeoutMs); this.tools.push(...(r.tools ?? [])); cursor = r.nextCursor; } while (cursor);

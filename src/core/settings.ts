@@ -7,14 +7,14 @@ import { InputError, closest } from './schema.ts';
 
 export interface Setting { key: string; env: string; desc: string; def: () => number | string; min?: number; max?: number; values?: string[] }
 export const SETTINGS: Setting[] = [
-  { key: 'workers', env: 'REA2_WORKERS', desc: 'processus de décompilation en parallèle', def: () => Math.max(1, Math.min(12, Math.floor(cpus().length / 2))), min: 1, max: 64 },
-  { key: 'java_workers', env: 'REA2_VF_WORKERS', desc: 'processus de décompilation Java', def: () => 2, min: 1, max: 4 },
-  { key: 'max_tokens', env: 'REA2_MAX_TOKENS', desc: 'longueur maximale d’un résultat affiché (jetons)', def: () => 12_000, min: 500, max: 1_000_000 },
-  { key: 'max_file', env: 'REA2_MAX_FILE', desc: 'taille maximale d’un fichier ouvert (octets)', def: () => 2 ** 31 - 1, min: 1024, max: 2 ** 31 - 1 },
-  { key: 'analysis_ms', env: 'REA2_ANALYSIS_MS', desc: 'durée maximale de l’analyse d’un binaire (ms)', def: () => 180_000, min: 1000, max: 86_400_000 },
-  { key: 'max_memory_mb', env: 'REA2_MAX_MEMORY_MB', desc: 'mémoire au-delà de laquelle les cibles anciennes sont allégées (Mio)', def: () => Math.round(Math.min(4096, Math.max(1024, totalmem() / 2 ** 21))), min: 256, max: 262_144 },
-  { key: 'profile', env: 'REA2_PROFILE', desc: 'outils présentés au client MCP : core (essentiels + find_tools) ou full (tous)', def: () => 'core', values: ['core', 'full'] },
-  { key: 'symbol_servers', env: 'REA2_SYMBOL_SERVERS', desc: 'serveurs de symboles, séparés par « ; »', def: () => 'https://msdl.microsoft.com/download/symbols' },
+  { key: 'workers', env: 'REVELIX_WORKERS', desc: 'processus de décompilation en parallèle', def: () => Math.max(1, Math.min(12, Math.floor(cpus().length / 2))), min: 1, max: 64 },
+  { key: 'java_workers', env: 'REVELIX_VF_WORKERS', desc: 'processus de décompilation Java', def: () => 2, min: 1, max: 4 },
+  { key: 'max_tokens', env: 'REVELIX_MAX_TOKENS', desc: 'longueur maximale d’un résultat affiché (jetons)', def: () => 12_000, min: 500, max: 1_000_000 },
+  { key: 'max_file', env: 'REVELIX_MAX_FILE', desc: 'taille maximale d’un fichier ouvert (octets)', def: () => 2 ** 31 - 1, min: 1024, max: 2 ** 31 - 1 },
+  { key: 'analysis_ms', env: 'REVELIX_ANALYSIS_MS', desc: 'durée maximale de l’analyse d’un binaire (ms)', def: () => 180_000, min: 1000, max: 86_400_000 },
+  { key: 'max_memory_mb', env: 'REVELIX_MAX_MEMORY_MB', desc: 'mémoire au-delà de laquelle les cibles anciennes sont allégées (Mio)', def: () => Math.round(Math.min(4096, Math.max(1024, totalmem() / 2 ** 21))), min: 256, max: 262_144 },
+  { key: 'profile', env: 'REVELIX_PROFILE', desc: 'outils présentés au client MCP : core (essentiels + find_tools) ou full (tous)', def: () => 'core', values: ['core', 'full'] },
+  { key: 'symbol_servers', env: 'REVELIX_SYMBOL_SERVERS', desc: 'serveurs de symboles, séparés par « ; »', def: () => 'https://msdl.microsoft.com/download/symbols' },
 ];
 const file = () => join(dataDir(), 'settings.json');
 const fromEnv = new Map<string, string>();

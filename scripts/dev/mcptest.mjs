@@ -1,13 +1,13 @@
 // Protocole MCP de bout en bout (stdio) : initialisation, catalogue, appels, annulation, simultanéité, erreurs.
-// node scripts/dev/mcptest.mjs   (depuis la racine du dépôt ; données d'essai dans REA2_SP ou le dossier temporaire)
+// node scripts/dev/mcptest.mjs   (depuis la racine du dépôt ; données d'essai dans REVELIX_SP ou le dossier temporaire)
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-const R = process.cwd().replace(/\\\\/g, '/') + '/', SP = (process.env.REA2_SP ?? mkdtempSync(join(tmpdir(), 'rea2-mcptest-')));
+const R = process.cwd().replace(/\\\\/g, '/') + '/', SP = (process.env.REVELIX_SP ?? mkdtempSync(join(tmpdir(), 'revelix-mcptest-')));
 const client = (args, env = {}) => {
-  const p = spawn(process.execPath, [R + '/bin/rea2.mjs', 'mcp', ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, REA2_HOME: SP + '/home', ...env } });
+  const p = spawn(process.execPath, [R + '/bin/revelix.mjs', 'mcp', ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, REVELIX_HOME: SP + '/home', ...env } });
   const wait = new Map(), notes = [];
   let n = 0, bad = 0;
   createInterface({ input: p.stdout }).on('line', (l) => { let m; try { m = JSON.parse(l); } catch { bad++; console.log('LIGNE NON JSON', l.slice(0, 100)); return; } if (m.id !== undefined && wait.has(m.id)) { wait.get(m.id)(m); wait.delete(m.id); } else notes.push(m); });

@@ -38,7 +38,7 @@ let cached: { key: string; mod: WebAssembly.Module | null } | undefined;
 export interface Invoke { exports: Record<string, any>; attach(main: any): void }
 /** Prépare la passerelle ; null si ce moteur WebAssembly ne la prend pas en charge. */
 export function invokeBridge(names: string[], check: () => number): Invoke | null {
-  if (process.env.REA2_NO_BRIDGE) return null;
+  if (process.env.REVELIX_NO_BRIDGE) return null;
   const key = names.join();
   if (cached?.key !== key) { let mod: WebAssembly.Module | null = null; try { const b = invokeModule(names); if (b && WebAssembly.validate(b as any)) mod = new WebAssembly.Module(b as any); } catch { /* non pris en charge */ } cached = { key, mod }; }
   if (!cached!.mod) return null;

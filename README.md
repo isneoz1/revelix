@@ -1,11 +1,11 @@
-# REA V2.0
+# Revelix
 
 Plateforme de rétro-ingénierie qui tient dans un seul paquet Node.js : décompilateur natif pour 137 spécifications de processeur, décompilateur Rust, .NET, Java, Android, Python, WebAssembly, Flash, Hermes, Lua, Erlang, Ethereum, bitcode LLVM, nuanceurs graphiques, et plusieurs centaines de formats de fichiers.
 
 La même boîte à outils s'utilise de trois façons :
 
 - **serveur MCP** pour une IA (Claude Code, Cursor, VS Code…) ;
-- **ligne de commande** `rea2` ;
+- **ligne de commande** `revelix` ;
 - **interface web** locale.
 
 Aucun Java, Python, compilateur ni service distant n'est nécessaire. Les moteurs (Ghidra, Vineflower, Z3, YARA-X…) sont embarqués en WebAssembly ou en JavaScript. Rien n'est exécuté ni envoyé sur le réseau sans autorisation.
@@ -19,33 +19,33 @@ Node.js 22.18 ou plus récent.
 ```sh
 npm install
 node scripts/build.mjs      # facultatif : démarrage plus rapide (0,1 s)
-node bin/rea2.mjs doctor    # vérifie les moteurs
+node bin/revelix.mjs doctor    # vérifie les moteurs
 ```
 
-Pour disposer de la commande `rea2` partout : `npm link`.
+Pour disposer de la commande `revelix` partout : `npm link`.
 
 ## Premiers pas
 
 ```sh
-rea2 open app.exe                       # identité et étapes conseillées
-rea2 functions app.exe --sort size      # fonctions
-rea2 decompile app.exe main             # pseudo-C
-rea2 rust_info app.exe                  # rustc, crates, versions
-rea2 rust_decompile app.exe ma_crate::run
-rea2 rust_project app.exe --out sortie  # tout le code du projet en Rust
-rea2 dotnet lib.dll --view type --name Espace.Classe
-rea2 android app.apk --view manifest
-rea2 unpack firmware.bin                # contenu d'une archive, d'une image, d'un micrologiciel
-rea2 extract_firmware firmware.bin --out sortie
-rea2 decode fichier                     # tout format de données
-rea2 call_args app.exe GetProcAddress   # ce que reçoit chaque appel d'une API
-rea2 read app.exe 0x140000000 --type IMAGE_DOS_HEADER   # mémoire lue selon un type C
-rea2 cpu_guess dump.bin                 # processeur d'un code brut, puis open --lang
-rea2 stack_strings app.exe              # chaînes construites sur la pile
-rea2 xor_search app.exe                 # texte masqué par XOR ou addition d'un octet
-rea2 export_names app.exe --format idapython   # noms et commentaires vers IDA, Ghidra, x64dbg…
-rea2 help <outil>                       # aide d'un outil
-rea2 tools                              # catalogue complet
+revelix open app.exe                       # identité et étapes conseillées
+revelix functions app.exe --sort size      # fonctions
+revelix decompile app.exe main             # pseudo-C
+revelix rust_info app.exe                  # rustc, crates, versions
+revelix rust_decompile app.exe ma_crate::run
+revelix rust_project app.exe --out sortie  # tout le code du projet en Rust
+revelix dotnet lib.dll --view type --name Espace.Classe
+revelix android app.apk --view manifest
+revelix unpack firmware.bin                # contenu d'une archive, d'une image, d'un micrologiciel
+revelix extract_firmware firmware.bin --out sortie
+revelix decode fichier                     # tout format de données
+revelix call_args app.exe GetProcAddress   # ce que reçoit chaque appel d'une API
+revelix read app.exe 0x140000000 --type IMAGE_DOS_HEADER   # mémoire lue selon un type C
+revelix cpu_guess dump.bin                 # processeur d'un code brut, puis open --lang
+revelix stack_strings app.exe              # chaînes construites sur la pile
+revelix xor_search app.exe                 # texte masqué par XOR ou addition d'un octet
+revelix export_names app.exe --format idapython   # noms et commentaires vers IDA, Ghidra, x64dbg…
+revelix help <outil>                       # aide d'un outil
+revelix tools                              # catalogue complet
 ```
 
 ## Avec une IA (MCP)
@@ -53,15 +53,15 @@ rea2 tools                              # catalogue complet
 Le fichier `.mcp.json` du projet suffit pour Claude Code ouvert dans ce dossier. Ailleurs :
 
 ```sh
-rea2 setup                  # montre la configuration de chaque client détecté
-rea2 setup claude --write   # l'écrit (une copie de l'ancien fichier est gardée)
+revelix setup                  # montre la configuration de chaque client détecté
+revelix setup claude --write   # l'écrit (une copie de l'ancien fichier est gardée)
 ```
 
-Le serveur présente 45 outils essentiels, plus `find_tools` et `call_tool` pour atteindre les autres : le catalogue reste petit. `rea2 mcp --profile full` les montre tous ; `rea2 mcp --http` ouvre un point d'accès HTTP local protégé par jeton.
+Le serveur présente 45 outils essentiels, plus `find_tools` et `call_tool` pour atteindre les autres : le catalogue reste petit. `revelix mcp --profile full` les montre tous ; `revelix mcp --http` ouvre un point d'accès HTTP local protégé par jeton.
 
 ## Interface web
 
-`rea2 ui` ouvre une interface locale : arbre des fonctions ou des classes, pseudo-C, Rust, assembleur, graphes, références, chaînes, hexadécimal, annotations, et tous les outils.
+`revelix ui` ouvre une interface locale : arbre des fonctions ou des classes, pseudo-C, Rust, assembleur, graphes, références, chaînes, hexadécimal, annotations, et tous les outils.
 
 ## Ce qui est couvert
 
@@ -91,25 +91,25 @@ Tout ce qui agit hors de l'analyse demande un accord explicite :
 | `device` | interdit | agir sur un appareil Android |
 
 ```sh
-rea2 policy                 # état
-rea2 policy allow exec      # accorder
-rea2 policy deny exec       # retirer
+revelix policy                 # état
+revelix policy allow exec      # accorder
+revelix policy deny exec       # retirer
 ```
 
 Les droits ne se changent jamais depuis une IA. Le contenu des cibles est toujours traité comme des données : un texte qui ressemble à des instructions est signalé.
 
 ## Réglages
 
-`rea2 settings` montre et change les limites (processus, durée d'analyse, mémoire, longueur des résultats). Variables utiles : `REA2_HOME` (dossier de données), `REA2_WORKERS`, `REA2_ANALYSIS_MS`, `REA2_MAX_TOKENS`, `REA2_MAX_FILE`, `REA2_PORT`, `REA2_TOKEN`, `REA2_PROFILE`, `REA2_SYMBOL_SERVERS`, `REA2_DEBUG`.
+`revelix settings` montre et change les limites (processus, durée d'analyse, mémoire, longueur des résultats). Variables utiles : `REVELIX_HOME` (dossier de données), `REVELIX_WORKERS`, `REVELIX_ANALYSIS_MS`, `REVELIX_MAX_TOKENS`, `REVELIX_MAX_FILE`, `REVELIX_PORT`, `REVELIX_TOKEN`, `REVELIX_PROFILE`, `REVELIX_SYMBOL_SERVERS`, `REVELIX_DEBUG`.
 
-Les données (annotations, preuves, cache) sont dans le dossier indiqué par `rea2 status`. `rea2 forget` les efface.
+Les données (annotations, preuves, cache) sont dans le dossier indiqué par `revelix status`. `revelix forget` les efface.
 
 ## Limites à connaître
 
 - Une décompilation ne rend pas le source d'origine : noms de variables, commentaires, macros et types effacés à la compilation sont perdus, sauf informations de débogage. Le Rust produit est vérifié (appels, littéraux, positions, flot), pas garanti compilable tel quel.
 - `rust_decompile` indique pour chaque fonction le niveau atteint (complet, partiel, secours) et ce qui manque.
 - Un binaire protégé par une machine virtuelle commerciale reste illisible sans travail manuel. Les contenus chiffrés demandent leur clé.
-- Reconnus mais non ouverts : StuffIt 5, ACE, cromfs, Pack200, bytecode mruby, YARV et GDScript, cache PHP. Le bytecode OCaml est désassemblé (exécutables ocamlrun, objets .cmo) mais pas décompilé. `rea2 external` indique le logiciel adapté.
+- Reconnus mais non ouverts : StuffIt 5, ACE, cromfs, Pack200, bytecode mruby, YARV et GDScript, cache PHP. Le bytecode OCaml est désassemblé (exécutables ocamlrun, objets .cmo) mais pas décompilé. `revelix external` indique le logiciel adapté.
 - s390x : identification seulement, sans désassemblage.
 - L'observation d'interface graphique est limitée à Windows ; macOS et Linux ne sont pas couverts nativement.
 
@@ -118,7 +118,7 @@ Les données (annotations, preuves, cache) sont dans le dossier indiqué par `re
 ```sh
 npm run typecheck
 npm test                                     # essais autonomes
-REA2_SAMPLES=/chemin/echantillons npm test   # plus, sur de vrais fichiers
+REVELIX_SAMPLES=/chemin/echantillons npm test   # plus, sur de vrais fichiers
 npm run build
 ```
 

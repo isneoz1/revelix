@@ -168,7 +168,7 @@ export function loadDebug(t: Target, path: string, info: DebugInfo): string {
 export function autoDebug(t: Target, p: Program): DebugInfo {
   return t.slot('debug', () => {
     const info: DebugInfo = { notes: [] };
-    if (process.env.REA2_NO_DEBUG) return info;
+    if (process.env.REVELIX_NO_DEBUG) return info;
     const step = (what: string, f: () => void) => { try { f(); } catch (e: any) { info.notes.push(`${what} : ${e.message}`); } };
     step('Go', () => { const g = goInfo(p); if (g) { info.go = g; const n = applyGo(p, g); if (n) info.notes.push(`Go ${g.version} : ${n} fonctions nommées`); } });
     step('mini-symboles', () => { const s = p.elf?.sections.find((x) => x.name === '.gnu_debugdata'); if (!s) return; const raw = xz(Buffer.from(p.file.buffer, p.file.byteOffset + s.off, s.size)), e = parseElf(raw); let n = 0; for (const y of e.symbols) if (y.type === 2 && y.value && p.isExec(y.value)) { p.addSym({ addr: y.value, name: y.name, kind: 'func', size: y.size, source: 'symtab' }); p.starts.push({ addr: y.value, end: y.size ? y.value + y.size : undefined, source: 'symtab' }); n++; } info.mini = n; info.notes.push(`.gnu_debugdata : ${n} fonctions`); });

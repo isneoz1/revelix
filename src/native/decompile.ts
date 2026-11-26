@@ -347,7 +347,7 @@ export class Decompiler {
     const st = this.buildFor(f, opts.notes, opts.rawNames, tables);
     const alias = fnAlias(this.prog.va(f.addr));
     const vars = st.notes?.vars ?? [];
-    const fold = process.env.REA2_NO_FOLD ? [] : ['option readonly on'];
+    const fold = process.env.REVELIX_NO_FOLD ? [] : ['option readonly on'];
     pre = [...fold, ...pre];
     const cmds = ['restore /state.xml', ...pre, ...st.cmds, `load function ${alias}`, 'decompile'], base = 1 + pre.length;
     const first = cmds.length;

@@ -29,7 +29,7 @@ async function fetchPdb(c: Ctx, x: Target): Promise<string> {
   if (!/^[\w.+ -]+$/.test(name)) throw new InputError(`Nom de PDB inattendu : ${name}`);
   const id = cv.guid.replace(/-/g, '') + cv.age.toString(16).toUpperCase(), dir = subDir('symbols', name.replace(/[^\w.-]/g, '_'), id), out = join(dir, name);
   if (existsSync(out)) return out;
-  const servers = (process.env.REA2_SYMBOL_SERVERS ?? 'https://msdl.microsoft.com/download/symbols').split(';');
+  const servers = (process.env.REVELIX_SYMBOL_SERVERS ?? 'https://msdl.microsoft.com/download/symbols').split(';');
   for (const s of servers) {
     c.progress(0, 1, `symboles : ${new URL(s).host}`);
     const r = await fetch(`${s.replace(/\/$/, '')}/${encodeURIComponent(name)}/${id}/${encodeURIComponent(name)}`, { signal: c.signal, redirect: 'follow' });

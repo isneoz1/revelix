@@ -1,4 +1,4 @@
-// Emplacements de REA V2 : ressources embarquées, données utilisateur, outils externes.
+// Emplacements de Revelix : ressources embarquées, données utilisateur, outils externes.
 import { existsSync, mkdirSync } from 'node:fs';
 import { homedir, platform } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -13,18 +13,21 @@ export function packageRoot(): string {
     if (existsSync(join(d, 'engines', 'sleigh', 'x86.ldefs'))) return (root = d);
     d = dirname(d);
   }
-  throw new Error('Dossier « engines » introuvable : installation incomplète de REA V2');
+  throw new Error('Dossier « engines » introuvable : installation incomplète de Revelix');
 }
 export const enginesDir = () => join(packageRoot(), 'engines');
 
-/** Données persistantes de l'utilisateur (hors OneDrive). Modifiable via REA2_HOME. */
+/** Données persistantes de l'utilisateur (hors dossier synchronisé). Modifiable via REVELIX_HOME. */
 export function dataDir(): string {
-  const d = process.env.REA2_HOME
-    ?? (platform() === 'win32' ? join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'REA2')
-      : platform() === 'darwin' ? join(homedir(), 'Library', 'Application Support', 'REA2')
-      : join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'rea2'));
-  mkdirSync(d, { recursive: true });
-  return d;
+  if (process.env.REVELIX_HOME) { mkdirSync(process.env.REVELIX_HOME, { recursive: true }); return process.env.REVELIX_HOME; }
+  const at = (name: string) => (platform() === 'win32' ? join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), name)
+    : platform() === 'darwin' ? join(homedir(), 'Library', 'Application Support', name)
+    : join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), name.toLowerCase()));
+  // Dossier de l'ancien nom (REA V2) déjà rempli : il reste utilisé, annotations et preuves comprises
+  const d = at('Revelix'), old = at('REA2');
+  const use = !existsSync(d) && existsSync(old) ? old : d;
+  mkdirSync(use, { recursive: true });
+  return use;
 }
 export function subDir(...parts: string[]): string {
   const d = join(dataDir(), ...parts);

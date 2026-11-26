@@ -82,7 +82,7 @@ export async function decompileClass(name: string, p: JavaProvider, o: JavaOpts 
     for (const f of bad.reverse()) {
       const l = locate(f);
       let body: string, how = 'décompilateur de secours';
-      try { if (!l) throw new Error('méthode non retrouvée'); body = fallbackMethod(l.c, l.m, f.indent); body = body.replace(/\{/, '{ // reconstruit par le décompilateur de secours de REA'); } catch (e: any) { how = `bytecode seul (${e.message})`; if (!l) continue; body = `${f.indent}${f.header}\n${l.c.asm(l.m).split('\n').map((x) => `${f.indent}    // ${x}`).join('\n')}\n${f.indent}}`; }
+      try { if (!l) throw new Error('méthode non retrouvée'); body = fallbackMethod(l.c, l.m, f.indent); body = body.replace(/\{/, '{ // reconstruit par le décompilateur de secours de Revelix'); } catch (e: any) { how = `bytecode seul (${e.message})`; if (!l) continue; body = `${f.indent}${f.header}\n${l.c.asm(l.m).split('\n').map((x) => `${f.indent}    // ${x}`).join('\n')}\n${f.indent}}`; }
       lines.splice(f.start, f.end - f.start + 1, ...body.split('\n'));
       failed.push({ method: f.header.replace(/\s*\{$/, ''), how });
     }

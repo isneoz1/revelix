@@ -139,7 +139,7 @@ export async function exportProject(t: Target, out: string, opts: { deps: boolea
     file = file.replace(/\.\.+/g, '_').replace(/[<>:"|?*]/g, '_').replace(/^\/+/, '');
     files.set(file, [...(files.get(file) ?? []), { line: s?.line ?? 0, code: r.code }]);
   }
-  const prelude = '// Code reconstruit automatiquement par REA V2 à partir du binaire : à relire, il ne compile pas tel quel.\n#![allow(unused, non_snake_case, unsafe_op_in_unsafe_fn)]\nuse core::ptr;\nuse core::sync::atomic::Ordering;\nuse std::alloc::{alloc, alloc_zeroed, dealloc, realloc, Layout};\n';
+  const prelude = '// Code reconstruit automatiquement par Revelix à partir du binaire : à relire, il ne compile pas tel quel.\n#![allow(unused, non_snake_case, unsafe_op_in_unsafe_fn)]\nuse core::ptr;\nuse core::sync::atomic::Ordering;\nuse std::alloc::{alloc, alloc_zeroed, dealloc, realloc, Layout};\n';
   for (const [file, fns] of files) { const full = join(out, file); mkdirSync(dirname(full), { recursive: true }); writeFileSync(full, prelude + '\n' + fns.sort((a, b) => a.line - b.line).map((x) => x.code).join('\n\n') + '\n'); }
   const name = (t.name.replace(/\.(exe|dll|so|dylib|node)$/i, '').replace(/[^A-Za-z0-9_-]/g, '-') || 'reconstruit').toLowerCase();
   const direct = info.crates.filter((c) => !/^(core|std|alloc|hashbrown|rustc-demangle|addr2line|gimli|object|miniz_oxide|adler2?|memchr|cfg-if|compiler_builtins)$/.test(c.name));

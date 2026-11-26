@@ -33,7 +33,7 @@ const ident = (s: string) => s.replace(/\s+/g, '_');
 const hx = (v: number) => '0x' + Math.max(0, v).toString(16);
 
 function render(fmt: typeof FORMATS[number], x: Target, items: Item[]): string {
-  const mod = basename(x.name), head = `REA V2 — ${items.length} éléments pour ${mod} (sha256 ${x.sha256.slice(0, 16)}…)`;
+  const mod = basename(x.name), head = `Revelix — ${items.length} éléments pour ${mod} (sha256 ${x.sha256.slice(0, 16)}…)`;
   switch (fmt) {
     case 'idc': return [`// ${head}`, '#include <idc.idc>', 'static main() {', '  auto b = get_imagebase();',
       ...items.map((i) => i.kind === 'name' ? `  set_name(b + ${hx(i.rva)}, ${q(ident(i.text))}, SN_NOWARN | SN_NOCHECK | SN_FORCE);` : i.kind === 'proto' ? `  SetType(b + ${hx(i.rva)}, ${q(i.text.replace(/;?\s*$/, ';'))});` : i.kind === 'fcomment' ? `  set_func_cmt(b + ${hx(i.rva)}, ${q(i.text)}, 1);` : `  set_cmt(b + ${hx(i.rva)}, ${q(i.text)}, 0);`), '}', ''].join('\n');
@@ -46,7 +46,7 @@ function render(fmt: typeof FORMATS[number], x: Target, items: Item[]): string {
     case 'binja': return [`# ${head}`, '# Binary Ninja : console Python ou « Run Script » ; adresses relatives au début de la vue.', 'from binaryninja import Symbol, SymbolType', 'b = bv.start',
       'def nom(o, n):', '    a = b + o', '    t = SymbolType.FunctionSymbol if bv.get_function_at(a) else SymbolType.DataSymbol', '    bv.define_user_symbol(Symbol(t, a, n))',
       ...items.map((i) => i.kind === 'name' ? `nom(${hx(i.rva)}, ${q(i.text)})` : i.kind === 'proto' ? `bv.set_comment_at(b + ${hx(i.rva)}, ${q('prototype : ' + i.text)})` : `bv.set_comment_at(b + ${hx(i.rva)}, ${q(i.text)})`), ''].join('\n');
-    case 'rizin': return [`# ${head}`, `# rizin/radare2 : « . fichier » ; adresses telles que REA les voit (base ${hx(x.program.imageBase)}).`,
+    case 'rizin': return [`# ${head}`, `# rizin/radare2 : « . fichier » ; adresses telles que Revelix les voit (base ${hx(x.program.imageBase)}).`,
       ...items.map((i) => i.kind === 'name' ? (x.analysis.funcs.has(i.va) ? `af @ ${hx(i.va)}\nafn ${ident(i.text).replace(/[^\w.:$@?<>~-]/g, '_')} @ ${hx(i.va)}` : `f ${ident(i.text).replace(/[^\w.:$@?<>~-]/g, '_')} @ ${hx(i.va)}`) : `CCu base64:${Buffer.from(i.kind === 'proto' ? 'prototype : ' + i.text : i.text).toString('base64')} @ ${hx(i.va)}`), ''].join('\n');
     case 'x64dbg': {
       const rows = (k: Item['kind'][]) => items.filter((i) => k.includes(i.kind)).map((i) => ({ module: mod.toLowerCase(), address: hx(i.rva), manual: true, text: i.kind === 'proto' ? `prototype : ${i.text}` : i.text }));
