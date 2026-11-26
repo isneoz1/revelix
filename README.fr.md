@@ -17,7 +17,8 @@
 </p>
 
 <p align="center">
-  <a href="docs/media/revelix-demo.mp4"><b>▶ La vidéo de présentation (60 s)</b></a> ·
+  <a href="https://isneoz1.github.io/revelix/#video"><b>▶ La vidéo de présentation (60 s)</b></a> ·
+  <a href="https://isneoz1.github.io/revelix/">Site</a> ·
   <a href="#démarrage-rapide">Démarrage rapide</a> ·
   <a href="docs/MCP.md">Avec une IA</a> ·
   <a href="docs/REFERENCE.md">Les 120 outils</a> ·

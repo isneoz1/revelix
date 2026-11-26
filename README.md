@@ -17,7 +17,8 @@
 </p>
 
 <p align="center">
-  <a href="docs/media/revelix-demo.mp4"><b>▶ Watch the 60-second video</b></a> ·
+  <a href="https://isneoz1.github.io/revelix/#video"><b>▶ Watch the 60-second video</b></a> ·
+  <a href="https://isneoz1.github.io/revelix/">Website</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/MCP.md">Use with AI</a> ·
   <a href="docs/REFERENCE.md">All 120 tools</a> ·
