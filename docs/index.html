@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revelix — reverse engineer anything, natively, with AI</title>
+<meta name="description" content="Open reverse-engineering platform for humans and AI agents: 120-tool MCP server, command line and web UI. Ghidra decompiler built in (180 CPUs), Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware and 300+ formats. No Java, no Python.">
+<meta property="og:title" content="Revelix — reverse engineer anything, natively, with AI">
+<meta property="og:description" content="120 tools · MCP server · CLI · Web UI · Ghidra decompiler built in · Rust decompiler · 300+ formats · MIT">
+<meta property="og:image" content="https://isneoz1.github.io/revelix/media/02-pseudo-c.png">
+<meta name="theme-color" content="#0b1020">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231b1512'/%3E%3Cpath d='M14 20 26 12v10l-6 4 6 4v10L14 32z' fill='%23e0703a'/%3E%3Cpath d='M50 20 38 12v10l6 4-6 4v10l12-8z' fill='%23f2b27a'/%3E%3Cpath d='M28 52 34 12h5l-6 40z' fill='%23fff3e6'/%3E%3C/svg%3E">
+<style>
+:root{--bg:#0b1020;--bg2:#121a33;--line:#26335c;--fg:#e8ecff;--mut:#9fb0e0;--acc:#e0703a;--acc2:#f2b27a;--ok:#7ee787}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:radial-gradient(1200px 600px at 15% -10%,#2a1430 0,transparent 60%),radial-gradient(900px 500px at 100% 0,#171236 0,transparent 55%),var(--bg);color:var(--fg);font:16px/1.6 "Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif}
+a{color:var(--acc2);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+nav{display:flex;align-items:center;gap:22px;padding:18px 0}nav .sp{flex:1}nav a{color:var(--mut);font-size:15px}
+.brand{display:flex;align-items:center;gap:10px;color:#fff;font-weight:800;font-size:20px}
+header{padding:56px 0 30px;text-align:center}
+h1{font-size:clamp(44px,7vw,84px);line-height:1.02;margin:18px 0 14px;letter-spacing:-1px}
+h1 span{background:linear-gradient(90deg,#fff,#f2b27a 60%,#e0703a);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:clamp(18px,2.2vw,22px);color:#c8d3ff;max-width:880px;margin:0 auto}
+.cta{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin:30px 0 10px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:12px 22px;border-radius:12px;font-weight:600;border:1px solid var(--line);color:#fff;background:var(--bg2)}
+.btn.main{background:linear-gradient(135deg,#e0703a,#c4521f);border-color:transparent;box-shadow:0 10px 30px #e0703a40}
+.btn:hover{text-decoration:none;filter:brightness(1.1)}
+.chips{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:22px}
+.chip{border:1px solid #e0703a80;background:#e0703a1f;color:#ffd9c2;border-radius:999px;padding:5px 14px;font-size:14px}
+.video{margin:34px auto 10px;border-radius:16px;overflow:hidden;border:1px solid var(--line);box-shadow:0 40px 120px #000a;background:#000}
+.video video{display:block;width:100%;height:auto}
+section{padding:56px 0}h2{font-size:clamp(28px,3.4vw,40px);margin:0 0 10px;letter-spacing:-.5px}
+.sub{color:var(--mut);margin:0 0 30px;max-width:820px}
+.grid{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(255px,1fr))}
+.card{background:linear-gradient(180deg,#141d3a,#101731);border:1px solid var(--line);border-radius:16px;padding:22px}
+.card h3{margin:0 0 8px;font-size:19px}.card p{margin:0;color:#b9c6f0;font-size:15px}
+.card .ic{font-size:26px;margin-bottom:8px;display:block}
+.faces{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.shots{display:grid;gap:22px;grid-template-columns:repeat(auto-fit,minmax(420px,1fr))}
+figure{margin:0;background:var(--bg2);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+figure img{display:block;width:100%;height:auto}figcaption{padding:12px 16px;color:#c8d3ff;font-size:15px}figcaption b{color:#fff}
+pre{background:#0e152b;border:1px solid var(--line);border-radius:12px;padding:18px 20px;overflow:auto;font:14.5px/1.6 Consolas,"Cascadia Mono",Menlo,monospace;color:#d6e2ff;position:relative}
+pre .c{color:#7d8bb8}pre .p{color:var(--ok)}
+.copy{position:absolute;top:10px;right:10px;font:13px system-ui;background:#1a2445;color:#c8d3ff;border:1px solid var(--line);border-radius:8px;padding:4px 10px;cursor:pointer}
+.two{display:grid;gap:26px;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));align-items:start}
+.clients{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.clients span{background:#1a2445;border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-size:14px;color:#dbe3ff}
+table{width:100%;border-collapse:collapse;font-size:15px}td{padding:10px 12px;border-top:1px solid var(--line)}td:last-child{color:var(--ok);font-weight:600;text-align:right;white-space:nowrap}
+footer{border-top:1px solid var(--line);padding:30px 0 50px;color:var(--mut);font-size:14px}footer .wrap{display:flex;flex-wrap:wrap;gap:18px;justify-content:space-between}
+@media (max-width:640px){.shots{grid-template-columns:1fr}.two{grid-template-columns:1fr}nav a.hide{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <span class="brand"><svg width="30" height="30" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1b1512"/><path d="M14 20 26 12v10l-6 4 6 4v10L14 32z" fill="#e0703a"/><path d="M50 20 38 12v10l6 4-6 4v10l12-8z" fill="#f2b27a"/><path d="M28 52 34 12h5l-6 40z" fill="#fff3e6"/></svg>Revelix</span>
+    <span class="sp"></span>
+    <a class="hide" href="#features">Features</a><a class="hide" href="#start">Quick start</a><a class="hide" href="#ai">AI / MCP</a>
+    <a href="https://github.com/isneoz1/revelix/blob/main/docs/REFERENCE.md">Docs</a>
+    <a href="https://github.com/isneoz1/revelix">GitHub</a>
+  </nav>
+  <header>
+    <div class="chips"><span class="chip">Open source · MIT</span><span class="chip">120 tools</span><span class="chip">MCP · CLI · Web</span><span class="chip">No Java · No Python</span></div>
+    <h1><span>Reverse engineer anything.</span><br>Natively. With AI.</h1>
+    <p class="lead">Revelix decompiles, explores and explains any binary — native code on 180 processors, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware and 300+ file formats — from one engine, served as an MCP server for your AI, a command line and a web interface.</p>
+    <div class="cta"><a class="btn main" href="#start">Get started →</a><a class="btn" href="https://github.com/isneoz1/revelix">★ Star on GitHub</a><a class="btn" href="#video">▶ Watch the demo</a></div>
+    <div class="video" id="video"><video controls muted autoplay loop playsinline preload="metadata" poster="media/02-pseudo-c.png"><source src="media/revelix-demo.mp4" type="video/mp4">Your browser cannot play this video: <a href="media/revelix-demo.mp4">download it</a>.</video></div>
+    <p class="sub" style="margin:10px auto 0">Real software, real output: every frame was produced by Revelix on open-source programs (Termux, Rollup, esbuild).</p>
+  </header>
+
+  <section>
+    <h2>One engine, three faces</h2>
+    <p class="sub">Every capability is one tool definition, served identically to your AI, your terminal and your browser.</p>
+    <div class="grid faces">
+      <div class="card"><span class="ic">🤖</span><h3>MCP server for AI agents</h3><p>Claude Code, Cursor, VS Code, Windsurf, Gemini CLI, Codex… A compact profile, evidence ids the model can re-read, untrusted content flagged, progress and cancellation.</p></div>
+      <div class="card"><span class="ic">⌨️</span><h3>Command line</h3><p><code>revelix app.exe</code> summarises any file and suggests the next step. Every tool, every parameter, <code>--json</code> for scripts.</p></div>
+      <div class="card"><span class="ic">🖥️</span><h3>Local web interface</h3><p>Function tree, pseudo-C, Rust, assembly, graphs, cross-references, strings, hex, annotations — and all 120 tools as forms.</p></div>
+    </div>
+  </section>
+
+  <section id="features">
+    <h2>Everything in one place</h2>
+    <p class="sub">Real decompilers and hundreds of readers, embedded in a single Node.js package.</p>
+    <div class="grid">
+      <div class="card"><span class="ic">🧠</span><h3>Native code</h3><p>PE, ELF, Mach-O, raw firmware on 180 processor variants. Ghidra decompiler compiled to WebAssembly, emulation, Z3, patching.</p></div>
+      <div class="card"><span class="ic">🦀</span><h3>Rust, verified</h3><p>Panics with file:line, <code>&amp;str</code>, <code>match</code>, inferred structs — each function checked against the binary.</p></div>
+      <div class="card"><span class="ic">📱</span><h3>Mobile</h3><p>APK, AAB, DEX, IPA: manifest, permissions, signatures, native methods with exact JNI prototypes.</p></div>
+      <div class="card"><span class="ic">🧩</span><h3>Managed &amp; bytecode</h3><p>C#, Java, Python 2.7–3.14, WebAssembly, Hermes, BEAM, Lua, LLVM, ActionScript, Go, OCaml.</p></div>
+      <div class="card"><span class="ic">🔌</span><h3>Firmware &amp; file systems</h3><p>UEFI, squashfs, ext4, XFS, F2FS, APFS, UBI, JFFS2, Android images, UPX — extracted recursively.</p></div>
+      <div class="card"><span class="ic">🔎</span><h3>Hunting &amp; triage</h3><p>YARA-X, crypto constants, secrets, stack strings, XOR-hidden text, CPU guessing, call arguments.</p></div>
+      <div class="card"><span class="ic">🗂️</span><h3>Data &amp; forensics</h3><p>Parquet, Avro, HDF5, SQLite, ESE, EVTX, registry, Prefetch, LNK, pcap, HAR, qlog — structured views.</p></div>
+      <div class="card"><span class="ic">🔁</span><h3>Interop</h3><p>Import PDB, DWARF, dSYM, linker maps; export names and comments to IDA, Ghidra, Binary Ninja, rizin, x64dbg.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>See it on real software</h2>
+    <p class="sub">Screenshots produced by <code>scripts/media.ts</code> — nothing mocked.</p>
+    <div class="shots">
+      <figure><img loading="lazy" src="media/02-pseudo-c.png" alt="Decompiled C"><figcaption><b>Readable C.</b> Exact JNI signature recovered from the APK, real strings, named imports.</figcaption></figure>
+      <figure><img loading="lazy" src="media/05-rust.png" alt="Rust"><figcaption><b>Rust, verified.</b> Source file and line, inferred structs, checks passed.</figcaption></figure>
+      <figure><img loading="lazy" src="media/01-android.png" alt="Android"><figcaption><b>Android.</b> Manifest, permissions, components, signatures.</figcaption></figure>
+      <figure><img loading="lazy" src="media/03-graph.png" alt="Graph"><figcaption><b>Graphs.</b> Control flow and calls for every function.</figcaption></figure>
+      <figure><img loading="lazy" src="media/06-go.png" alt="Go"><figcaption><b>Go.</b> Version, modules, functions by package.</figcaption></figure>
+      <figure><img loading="lazy" src="media/09-cli-call-args.png" alt="call_args"><figcaption><b>call_args.</b> What every call receives.</figcaption></figure>
+    </div>
+  </section>
+
+  <section id="start">
+    <div class="two">
+      <div>
+        <h2>Quick start</h2>
+        <p class="sub">Node.js 22.18+ on Windows, Linux or macOS. Nothing else.</p>
+        <pre><button class="copy">Copy</button><span class="p">$</span> npm install -g github:isneoz1/revelix
+<span class="p">$</span> revelix doctor            <span class="c"># checks every engine</span>
+<span class="p">$</span> revelix app.exe           <span class="c"># open & summarise any file</span>
+<span class="p">$</span> revelix ui                <span class="c"># web interface</span></pre>
+      </div>
+      <div id="ai">
+        <h2>Use it with your AI</h2>
+        <p class="sub">One command configures your client; then just ask.</p>
+        <pre><button class="copy">Copy</button><span class="p">$</span> revelix setup claude --write</pre>
+        <div class="clients"><span>Claude Code</span><span>Claude Desktop</span><span>Cursor</span><span>VS Code</span><span>Windsurf</span><span>Gemini CLI</span><span>Codex CLI</span><span>OpenCode</span><span>Zed</span><span>Cline</span><span>LM Studio</span></div>
+        <p class="sub" style="margin-top:16px">“Open termux.apk, list the native methods and explain what <code>createSubprocess</code> does.”</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Measured, not promised</h2>
+    <table>
+      <tr><td>Automated tests on Linux, macOS and Windows</td><td>78 tests</td></tr>
+      <tr><td>C# decompiler: lost calls, fields or strings on 41,653 methods</td><td>0</td></tr>
+      <tr><td>Hermes / BEAM / WebAssembly losses on 72,116 / 13,983 / 2,432 functions</td><td>0</td></tr>
+      <tr><td>CPU guessing on real binaries</td><td>49 / 49</td></tr>
+      <tr><td>Hostile inputs fuzzed without an internal error</td><td>≈ 150,000</td></tr>
+      <tr><td>Startup time</td><td>≈ 0.1 s</td></tr>
+    </table>
+  </section>
+</div>
+<footer><div class="wrap"><span>Revelix · MIT licence · Use it only on software you are allowed to analyse.</span><span><a href="https://github.com/isneoz1/revelix">GitHub</a> · <a href="https://github.com/isneoz1/revelix/blob/main/docs/REFERENCE.md">Reference</a> · <a href="https://github.com/isneoz1/revelix/blob/main/docs/MCP.md">MCP guide</a> · <a href="https://github.com/isneoz1/revelix/blob/main/SECURITY.md">Security</a> · <a href="https://github.com/isneoz1/revelix/blob/main/README.fr.md">Français</a></span></div></footer>
+<script>for (const b of document.querySelectorAll('.copy')) b.onclick = async () => { const t = b.parentElement.innerText.replace(/^Copy\n?/, '').split('\n').map((l) => l.replace(/^\$\s*/, '').replace(/\s+#.*$/, '')).filter(Boolean).join('\n'); try { await navigator.clipboard.writeText(t); b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1500); } catch { /* presse-papiers indisponible */ } };</script>
+</body>
+</html>
