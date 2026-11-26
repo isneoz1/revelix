@@ -1,0 +1,6 @@
+# Sources et documents : fins de ligne LF dans le dépôt
+* text=auto eol=lf
+# Moteurs embarqués (WebAssembly, SLEIGH, tables) : copiés tels quels, sans conversion
+engines/** -text -diff
+*.wasm binary
+*.gz binary

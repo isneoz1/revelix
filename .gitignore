@@ -1,0 +1,25 @@
+# Dépendances et construction (npm install ; node scripts/build.mjs)
+node_modules/
+dist/
+*.tgz
+
+# Données locales et sorties d'essais
+.rea2/
+home/
+out/
+*.log
+NUL
+
+# Outils de développement : seuls les vérificateurs génériques sont publiés
+scripts/dev/*
+!scripts/dev/README.md
+!scripts/dev/typefuzz.ts
+!scripts/dev/toolfuzz.ts
+!scripts/dev/fuzz2.ts
+!scripts/dev/fuzz3.ts
+!scripts/dev/errstat.mjs
+!scripts/dev/anstat.mjs
+!scripts/dev/loss.ts
+!scripts/dev/netloss.ts
+!scripts/dev/ruststat.mjs
+!scripts/dev/mcptest.mjs

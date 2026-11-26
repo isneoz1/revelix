@@ -1,0 +1,40 @@
+// Assemble le registre complet des outils et la session.
+import { Registry } from './core/registry.ts';
+import { Session } from './core/session.ts';
+import { Db } from './core/db.ts';
+import { sessionTools, metaTools } from './tools/def-session.ts';
+import { nativeTools } from './tools/def-native.ts';
+import { rustTools, rustHooks } from './tools/def-rust.ts';
+import { managedTools } from './tools/def-managed.ts';
+import { formatTools } from './tools/def-format.ts';
+import { diffTools } from './tools/def-diff.ts';
+import { symbolTools } from './tools/def-symbols.ts';
+import { exportTools } from './tools/def-export.ts';
+import { cpuTools } from './tools/def-cpu.ts';
+import { hiddenTools } from './tools/def-hidden.ts';
+import { dynamicTools } from './tools/def-dynamic.ts';
+import { triageTools } from './tools/def-triage.ts';
+import { iosTools } from './tools/def-ios.ts';
+import { navTools } from './tools/def-nav.ts';
+import { appTools } from './tools/def-app.ts';
+import { format2Tools } from './tools/def-format2.ts';
+import { externalTools } from './tools/def-external.ts';
+import { controlTools } from './tools/def-control.ts';
+import { bytecodeTools } from './tools/def-bytecode.ts';
+import { loadSettings } from './core/settings.ts';
+import { autoDebug } from './native/debuginfo.ts';
+
+export function createRegistry(): Registry {
+  const reg = new Registry();
+  reg.add(...sessionTools, ...nativeTools, ...navTools, ...appTools, ...symbolTools, ...exportTools, ...cpuTools, ...hiddenTools, ...dynamicTools, ...rustTools, ...managedTools, ...iosTools, ...formatTools, ...format2Tools, ...bytecodeTools, ...diffTools, ...externalTools);
+  reg.add(...triageTools(reg), ...controlTools(reg));
+  reg.add(...metaTools(reg));
+  return reg;
+}
+export function createSession(opts: { db?: string; cwd?: string } = {}): Session {
+  loadSettings();
+  const s = new Session(opts.db ? new Db(opts.db) : new Db(), opts.cwd);
+  rustHooks(s);
+  s.preAnalysis.push((t, p) => { autoDebug(t, p); });
+  return s;
+}

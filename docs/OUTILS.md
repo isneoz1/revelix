@@ -1,0 +1,165 @@
+# Catalogue des outils
+
+Liste produite par `rea2 tools`. Aide détaillée : `rea2 help <outil>`.
+
+## Session et cibles (session)
+- **open** — Ouvre un fichier (tout format) : identité, empreintes, architecture et étapes conseillées. Binaire brut : préciser lang (ex. ARM:LE:32:Cortex) et base.
+- **targets** — Liste les cibles ouvertes et celles déjà vues.
+- **close** — Ferme une cible et libère sa mémoire (annotations et preuves conservées).
+- **status** — État de REA : cibles, base de connaissances, moteurs, politique.
+- **languages** — Processeurs (langages SLEIGH) pris en charge, pour ouvrir un binaire brut.
+- **settings** — Réglages durables : processus parallèles, longueur des résultats, durée d’analyse, mémoire, profil MCP, serveurs de symboles. Les droits (exécution, réseau, appareil, écriture) ne se changent que par « rea2 policy ».
+- **tools** — Liste tous les outils par groupe.
+
+## Code natif (native)
+- **inspect** — Structures d’un PE/ELF/Mach-O/COFF selon la vue : sections, imports, exports, ressources, signatures, protections, Objective-C…
+- **functions** — Fonctions découvertes, avec filtre, tri et mesures.
+- **function** — Tout sur une fonction : pseudo-C, appelants, appelés, chaînes, mesures.
+- **decompile** — Pseudo-C (moteur Ghidra embarqué, 180 processeurs) d’une ou plusieurs fonctions natives, avec l’adresse de chaque ligne au besoin.
+- **decompile_all** — Décompile toutes les fonctions en parallèle et écrit des fichiers C dans un nouveau dossier.
+- **disassemble** — Assembleur d’une fonction ou d’une adresse (180 processeurs), avec noms et chaînes en commentaire.
+- **pcode** — Représentation intermédiaire SLEIGH (p-code) d’une plage, pour tout processeur.
+- **instruction** — Une instruction en détail : octets, opérandes lus et écrits, drapeaux, jeu d’instructions requis, effet sur la pile, p-code.
+- **go** — Binaire Go : version, modules et versions, options de construction, fonctions par paquet avec fichier:ligne, types (structures, interfaces, méthodes), implémentations.
+
+## Flot et graphes (flow)
+- **xrefs** — Qui utilise une adresse, une fonction, un import ou une chaîne (ou ce qu’une fonction utilise).
+- **callgraph** — Appelants/appelés sur plusieurs niveaux, ou chemins entre deux fonctions.
+- **cfg** — Blocs de base et arêtes d’une fonction (texte, DOT ou Mermaid).
+- **call_args** — Valeurs passées à chaque appel d’une fonction ou d’un import (chaînes, constantes, noms), lues dans le pseudo-C des appelants : ce que reçoivent GetProcAddress, dlsym, LoadLibrary, open, RegOpenKeyEx, CreateFile…
+- **calls** — Tous les appels d’une fonction : cible directe, import, calculée par registre ; pour les appels indirects, candidats tirés des tables virtuelles et des tables de pointeurs.
+- **trace** — Part d’un mot (texte affiché, nom, import, constante) et remonte : chaînes et symboles correspondants, fonctions qui les utilisent, appelants jusqu’aux points d’entrée et exports.
+- **slice** — Suit une variable ou un paramètre dans le pseudo-C d’une fonction : d’où vient sa valeur (backward) ou ce qu’elle influence (forward). Approximation textuelle, sans analyse d’alias.
+
+## Données et recherche (data)
+- **read** — Lit la mémoire ou le fichier : hexadécimal, entiers, chaînes, pointeurs ; ou applique un type C à l’adresse (type=« IMAGE_DOS_HEADER », « struct foo[4] »…) et montre chaque champ.
+- **search_bytes** — Cherche un motif hexadécimal (?? = libre), un texte ASCII/UTF-16 ou un entier dans le fichier.
+- **strings** — Chaînes de la cible (tout format), classées (url, chemin, clé, format…), avec leur fonction utilisatrice.
+- **search_code** — Regex dans les noms de fonctions, imports, chaînes, ou dans le pseudo-C (decompiled).
+- **demangle** — Démangle des noms C++ (Itanium/MSVC), Rust, D, Swift.
+- **address** — Tout sur une ou plusieurs adresses : VA, RVA, position dans le fichier, segment, fonction, nom, chaîne, pointeur, références, annotations ; signets de la cible sans argument.
+- **deps** — Arbre des bibliothèques d’un PE, ELF ou Mach-O, résolues comme le ferait le chargeur (dossier, RUNPATH/$ORIGIN, @rpath, système) ; signale les manquantes.
+- **stack_strings** — Chaînes écrites octet par octet dans le cadre de pile (mov [rsp+n], imm ; registre chargé puis copié ; push imm32), invisibles pour strings : x86 et x64. Par fonction, avec l’adresse de la première écriture.
+- **xor_search** — Texte masqué par un XOR ou une addition d’un octet (adresses, URL, API, chemins, en-tête PE « This program… ») : clé, position et texte décodé. Une seule passe quel que soit le nombre de clés.
+
+## Types et annotations (types)
+- **annotate** — Renomme, commente, type ou prototypes : persistant, réappliqué à la décompilation. undo annule.
+- **types** — Définit des types C (struct, enum, typedef), les affiche, ou cherche une API/constante (20 000 fonctions Win32 + libc).
+- **symbols** — Informations de débogage rattachées (PDB, DWARF, dSYM, Go, mini-symboles) ; load charge un fichier séparé (PDB, .debug, DWARF, ou fichier map MSVC, IDA, GNU ld, lld, ld64), fetch télécharge le PDB (droit réseau). Noms, types et prototypes servent ensuite au décompilateur.
+- **pdb** — Contenu d’un PDB Windows (cible .pdb, ou PDB rattaché à un PE) : fonctions avec prototypes et variables, types, modules, lignes source ; PDB portable .NET : documents, méthodes, variables, lignes, sources intégrées.
+- **dwarf** — Informations DWARF 2 à 5 : unités, fonctions avec prototypes, types, variables globales, lignes source, adresse → fichier:ligne.
+- **classes** — Classes retrouvées dans le code natif : C++ (RTTI MSVC et Itanium : héritage, tables virtuelles), Objective-C, Swift (champs, protocoles). apply=true nomme les méthodes virtuelles.
+- **export_names** — Noms, commentaires et prototypes (analyse et annotations) en script prêt à charger : IDA (IDC, IDAPython), Ghidra, Binary Ninja, rizin/radare2, base x64dbg, CSV. Adresses relatives à la base de l’image quand l’outil le permet. Sans path, le script est rendu.
+
+## Protections des binaires (security)
+- **hardening** — Protections compilées dans un binaire : ASLR/PIE, DEP/NX, RELRO, CFG, CET, canari, signature.
+- **exposure** — Ce qu’un fichier ou un dossier livré laisse voir et qu’il vaut mieux retirer avant publication : symboles et cartes source, chemins et noms d’utilisateur, clés, fichiers .env/.git, adresses internes, protections absentes.
+- **secrets** — Cherche des secrets laissés dans un fichier (clés privées, jetons, mots de passe) pour les faire retirer ; valeurs masquées. Accepte un dossier.
+
+## Triage et identification (triage)
+- **identify** — Identifie un fichier ou un dossier entier : format, empreintes, entropie.
+- **cpu_guess** — Code brut (micrologiciel, extrait mémoire, code sans en-tête) : processeur et boutisme les plus probables d’après les retours, prologues et appels caractéristiques de 25 architectures (ARM, Thumb, AArch64, MIPS, PowerPC, RISC-V, x86, SPARC, SuperH, 68000, AVR, MSP430, LoongArch, Xtensa, s390x…), au-delà du hasard ; langage à passer à open.
+- **yara** — Analyse avec des règles YARA (moteur YARA-X embarqué) : règles en texte, fichier ou dossier ; sur la cible ou sur tous les fichiers d’un dossier.
+- **crypto** — Constantes de chiffrement, d’empreinte, de contrôle, de codage et de compression, avec les fonctions qui les utilisent.
+- **triage** — Première lecture d’un binaire : compilateur, empaqueteur, capacités (réseau, fichiers, processus, registre…) avec les fonctions concernées.
+
+## Émulation (dynamic)
+- **coverage** — Importe une trace (drcov de DynamoRIO/Frida/Lighthouse, ou liste d’adresses) et montre fonctions et blocs exécutés ; différence entre deux traces.
+- **emulate** — Exécute une fonction dans un émulateur isolé (tout processeur, sans lancer le binaire) : déchiffrer des chaînes, vérifier un calcul. Arguments : 42, 0x10, str:texte, wstr:texte, hex:0102, buf:64, ou un nom/adresse. Imports courants simulés (malloc, memcpy, strlen, printf…).
+- **solve** — Solveur Z3 embarqué : prouve que deux expressions C sont équivalentes (MBA, prédicats opaques) ou résout un script SMT-LIB2.
+
+## Modification (patch)
+- **assemble** — Traduit de l’assembleur en octets (x86, x86-64, ARM64) et vérifie le résultat en le désassemblant.
+- **patch** — Écrit une COPIE modifiée du fichier (l’original reste intact) : octets, assembleur, nop, inversion de saut, retour constant, texte. Corrige la somme de contrôle PE et signale les signatures rompues.
+
+## Comparaison (diff)
+- **image_diff** — Compare deux captures PNG pixel à pixel : proportion modifiée, zones, et image des différences (out).
+- **har_diff** — Compare deux captures HAR : requêtes ajoutées, disparues, statuts, tailles et en-têtes de réponse modifiés.
+- **diff** — Compare deux cibles de même nature : fonctions natives appariées (identiques, modifiées, ajoutées, retirées), imports, exports, chaînes ; .NET, Java, APK, WebAssembly, JavaScript, archives, texte.
+- **diff_function** — Différences du pseudo-C d’une fonction entre deux versions (la fonction correspondante est retrouvée automatiquement).
+- **similar** — Cherche une fonction dans toutes les cibles déjà analysées (code identique ou même forme), ou les doublons internes.
+- **port_names** — Reporte les noms de fonctions d’une cible (avec symboles ou déjà annotée) vers la cible courante, par appariement ; sert aussi à reconnaître une bibliothèque.
+
+## Formats et conteneurs (format)
+- **app** — Dossier d’application (Windows, macOS, Linux) ou archive ASAR : technologies (Electron, Qt, Unity, .NET, Flutter…), exécutables, mise à jour, paquet macOS/MSIX ; Electron : fusibles, canaux IPC, préférences des fenêtres, API exposées.
+- **package** — Métadonnées d’un paquet (npm, NuGet, wheel/sdist, crate, gem, deb, apk Alpine, JAR/Maven, extension VS Code ou navigateur, conda) ou d’un manifeste seul (pom.xml, Gradle .module, package.json, Cargo, go.mod, pyproject, verrous, CycloneDX, SPDX…) : identité, dépendances, scripts d’installation, code natif, permissions.
+- **unpack** — ZIP, 7z, RAR, TAR, LHA, ARJ, XAR, RPM, DEB, CAB, ISO, WIM, DMG (HFS+, APFS), disques virtuels (QCOW2, VMDK, VDI, VHD, EnCase), SquashFS, EROFS, ext, XFS, F2FS, FAT, exFAT, NTFS, OTA Android, NSIS, CHM, Unity, ASAR, OLE/MSI, PDF, UEFI, images Android, micrologiciels… (mots de passe et volumes compris) : lister, lire, ouvrir une entrée comme cible, extraire.
+- **decode** — Tout format de données : plist (NSKeyedArchiver), protobuf sans schéma, MessagePack, CBOR, BSON, bencode, ASN.1/PEM/X.509, XML, arbre de périphériques, JSON ; Parquet, Avro, ORC, Arrow, HDF5, NumPy, LevelDB, base ESE (name=table) ; images, sons, vidéos, polices (EXIF, GPS, codecs) ; DICOM, courriels, RTF, Kindle ; clés et volumes chiffrés (en-têtes) ; tas Java, Prefetch, journaux EVT/ASL/BSM/systemd, Bluetooth HCI, vbmeta, cartouches et paquets de jeux ; bytecode OCaml (sections, primitives, désassemblage, limit=instructions).
+- **sqlite** — Base SQLite en lecture seule : schéma, tables, nombre de lignes, requête SELECT.
+- **pdf** — Structure d’un PDF : objets, scripts, actions, fichiers joints, liens, texte, flux décodés.
+- **ole** — Documents Office (97-2003 et OOXML), MSI : flux, propriétés, macros VBA avec points d’attention, objets inclus.
+- **windows_artifact** — Raccourci LNK, ruche de registre, journal EVTX, minidump, journal USN ; vidage mémoire ELF (core) : signal, registres, modules, pile ; rapports d’incident Apple (.ips, .crash).
+- **model** — GGUF, safetensors, ONNX : architecture, métadonnées, tenseurs, opérateurs.
+- **gpu** — SPIR-V (désassemblage, GLSL reconstitué, entrées, ressources), DXBC/DXIL (assembleur SM4/SM5, code LLVM), bibliothèques Metal, CUDA (fatbin, cubin, PTX), AMD HSA ; cherche aussi ces contenus dans un binaire.
+
+## Langages gérés (managed)
+- **dotnet** — Assemblage .NET : types, C# décompilé, IL, ressources, P/Invoke, références, recherche, export complet en C#.
+- **java** — Classe, JAR, WAR, DEX ou APK : source Java (Vineflower embarqué + décompilateur de secours), bytecode, recherche, références, signature, export du projet.
+- **python** — Bytecode Python (.pyc 2.7 à 3.14) : source reconstruite, désassemblage, constantes, noms ; archives PyInstaller.
+- **wasm** — Module WebAssembly (MVP, SIMD, threads, GC, exceptions) : sections, imports, exports, pseudo-code structuré, WAT, données, graphe d’appels, comparaison.
+- **evm** — Contrat Ethereum (bytecode binaire, hexadécimal ou JSON) : fonctions, arguments, mutabilité, stockage, mandataire, désassemblage, pseudo-code.
+- **lua** — Bytecode Lua 5.1 à 5.4 et LuaJIT : pseudo-source, désassemblage, constantes.
+- **hermes** — Bytecode Hermes (bundle ou APK) : fonctions, pseudo-JavaScript, désassemblage, chaînes, références, export.
+- **beam** — Module BEAM : exports, imports, code, pseudo-Erlang, code abstrait conservé, littéraux.
+- **il2cpp** — global-metadata.dat : classes, méthodes, champs, chaînes ; avec le binaire natif, rattache les noms aux fonctions (renommage possible).
+- **dart** — Instantané Dart dans libapp.so / App.framework : empreinte de version, options, symboles.
+- **v8cache** — En-tête d’un cache de code V8 (.jsc, .cache) : version, options, taille.
+- **swf** — Flash SWF ou bytecode ABC : balises, symboles, classes ActionScript 3 décompilées, désassemblage, actions ActionScript 1/2, chaînes ; unpack en extrait images, sons et données.
+- **llvm** — Bitcode LLVM (.bc, section .llvmbc d’un objet ou d’une rlib Rust, DXIL, Metal AIR) : modules, fonctions avec fichier:ligne, code intermédiaire lisible, globales, types, métadonnées.
+
+## Rust (rust)
+- **rust_info** — Binaire Rust : version de rustc, crates et versions, fichiers source cités, positions fichier:ligne:colonne, fonctions rattachées.
+- **rust_decompile** — Traduit des fonctions natives en Rust : panic!/assert! avec fichier:ligne, littéraux &str, match, boucles étiquetées sans goto, atomiques, structures déduites. S’applique à tout binaire natif.
+- **rust_functions** — Fonctions groupées par origine (projet, dépendance, std), avec chemin et source.
+- **rust_project** — Décompile tout le code du projet en Rust dans un nouveau dossier : arborescence des sources retrouvée, Cargo.toml avec dépendances et versions, rapport.
+
+## Mobile (mobile)
+- **android** — APK, DEX, AXML, ARSC : manifeste, permissions, composants, signatures vérifiées (v1–v3.1), ressources, classes, Java, smali, références, JNI, cadriciels.
+- **ios** — Application iOS ou macOS (IPA, .app compressé) : identité, droits, profil, confidentialité, schémas d’URL, sécurité réseau, bibliothèques, extensions, ouverture d’un binaire comme cible.
+- **apple_resources** — NIB compilé (arbre des vues, textes, connexions, classes) et catalogue Assets.car (images, couleurs, tailles, appareils) ; liste de fichiers BOM.
+- **harmony** — Paquet HAP/HSP (module, abilités, permissions, bibliothèques) et bytecode Ark .abc (classes, méthodes, champs, chaînes).
+
+## Web et JavaScript (web)
+- **har** — HAR, mitmproxy, Fiddler (SAZ), qlog (QUIC/HTTP3), OpenAPI/Swagger, AsyncAPI, collection Postman, schéma GraphQL, trace Playwright : points d’accès, hôtes, authentification, actions.
+- **js** — Analyse (API, URL, imports, obfuscation), mise en forme, débundlage (webpack, Metro, Browserify, esbuild, Parcel…), graphe des modules et cycles, fonctions et appels, références à une variable, imports, exports (et leur comparaison), suivi d’un texte, désobfuscation statique sans exécution, source map, recherche, comparaison.
+
+## Réseau et protocoles (network)
+- **endpoints** — Adresses, hôtes et chemins d’API trouvés dans la cible (tout format, archives comprises) ; avec une capture HAR, compare ce qui est prévu et ce qui a été observé.
+- **pcap** — pcap/pcapng : conversations, paquets, DNS, TLS (SNI), HTTP, contenu d’un flux réassemblé, extraction des objets HTTP.
+- **signal** — Capture d’analyseur logique (sigrok .sr, VCD, CSV, brut) : voies, débits, et décodage UART, Modbus, MIDI, LIN, DMX512, I²C, SPI, flash SPI, carte SD, 1-Wire, JTAG, SWD, CAN, DHT, infrarouge NEC/RC-5, PS/2, MDIO, I²S, PWM, WS2812, bus parallèle, USB.
+- **protobuf_schemas** — Retrouve les fichiers .proto d’origine (FileDescriptorProto) dans n’importe quel binaire, APK, JAR ou archive Go/C++/Python, et les réécrit.
+
+## Micrologiciels (firmware)
+- **scan_embedded** — Cherche des fichiers et systèmes de fichiers cachés dans un binaire ou un micrologiciel (façon binwalk), avec carte d’entropie.
+- **extract_firmware** — Extraction récursive d’un micrologiciel, d’une image disque ou d’une archive : systèmes de fichiers, partitions, contenus enfouis.
+- **uefi** — Micrologiciel UEFI : volumes, modules PEI/DXE/SMM, dépendances, variables NVRAM ; ouvrir un module comme cible.
+- **linux_kernel** — Configuration intégrée (IKCONFIG) d’un noyau, informations d’un module .ko.
+
+## Exécution et appareils (runtime)
+- **console** — Session durable avec un débogueur ou un outil en ligne de commande (gdb, lldb, cdb, rizin, radare2, frida, adb shell…) : start, send, read, list, close.
+- **browser** — Observe ou pilote Chrome, Edge, Electron ou Node.js en marche (protocole DevTools, port local) : pages, scripts, réseau, export HAR, console, stockage, écouteurs, couverture, capture, scénario d’étapes, outils WebMCP, environnement, modules, rapprochement avec des fichiers, évaluation.
+- **device** — Appareil Android par adb : liste, identité, propriétés, applications, composants, fichiers (lister, prendre, déposer), processus, services, fonctions, écran, fenêtre, interface, réglages, journal, rapport complet, capture, installer, désinstaller, lancer, arrêter, commande.
+- **process** — Processus locaux : liste, modules chargés ; windows, ui et ui_action observent ou actionnent l’interface d’un programme Windows (UI Automation) ; run lance un programme et relève sortie, code et durée, capture enregistre ce relevé, compare en confronte deux.
+
+## Outils externes (external)
+- **external** — Catalogue de 84 logiciels de rétro-ingénierie (Ghidra, IDA, rizin, x64dbg, Frida, jadx, Wireshark, Volatility…) : présence, équivalent intégré, commande d’installation.
+- **external_install** — Installe un logiciel du catalogue par le gestionnaire de paquets. Sans confirm=true, montre seulement la commande.
+- **external_run** — Lance un logiciel du catalogue sur la cible, avec un modèle prêt (preset) ou des arguments ({in} = cible, {out} = dossier de sortie). Sans shell.
+- **federate** — Monte d’autres serveurs MCP (REA d’origine, IDA, Chrome DevTools, Playwright…) : presets, add, list, tools, call, remove, close.
+
+## Pilotage automatique (workflow)
+- **appgraph** — Vue d’ensemble en graphe Mermaid : composants Android et bibliothèques JNI, extensions et cadriciels iOS, références .NET, paquets Java, modules JavaScript, bibliothèques natives, services UEFI.
+- **report** — Analyse automatique complète : identité, structure, protections, compilateur, symboles, fonctions, capacités, cryptographie, chaînes, annotations. Texte, Markdown ou page HTML autonome (out).
+- **batch** — Applique un outil à tous les fichiers d’un dossier (filtre possible) et rassemble les résultats.
+- **job** — Lance un outil long en arrière-plan (start), suit son avancement (status), lit le résultat (result), l’annule (cancel) ou liste les tâches.
+- **guide** — Que faire avec cette cible : suite d’outils conseillée selon son type.
+- **check** — Vérifie une liste d’attentes : chacune lance un outil (ou relit une preuve) et compare un champ de son résultat. Ex. [{"outil":"hardening","champ":"pie","op":"=","valeur":"oui"}]. Opérations : = != > >= < <= contient absent regex existe manque.
+
+## Connaissances (knowledge)
+- **evidence** — Relit une preuve (ev_…) par morceaux, ou liste les preuves de la cible.
+- **evidence_export** — Écrit un lot JSON de toutes les preuves, annotations et questions de la cible.
+- **unknown** — Registre des questions non résolues : ajouter, résoudre, lister.
+- **progress** — Où en est l’analyse de la cible : fonctions nommées, commentées, typées, preuves recueillies, questions ouvertes, plus grosses fonctions encore anonymes.
+- **evidence_import** — Relit un lot JSON produit par evidence_export (même cible, reconnue par son empreinte) : annotations, questions et preuves.
+- **forget** — Efface de la base locale les preuves, annotations, questions, signatures ou caches d’une cible (ou de toutes). Sans confirm=true, montre seulement ce qui serait effacé. La cible elle-même n’est jamais touchée.
+- **evidence_compare** — Compare deux lots écrits par evidence_export : preuves communes, ajoutées, disparues ou au résultat changé, annotations et questions.

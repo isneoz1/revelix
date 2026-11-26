@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "rea2": {
+      "command": "node",
+      "args": ["bin/rea2.mjs", "mcp"]
+    }
+  }
+}

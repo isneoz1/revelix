@@ -1,0 +1,332 @@
+// Images, sons, vidéos et polices : dimensions, codecs, métadonnées (EXIF, GPS, ID3, commentaires), structure interne.
+import { inflateSync } from 'node:zlib';
+import { Bin } from '../util/bin.ts';
+import { human } from '../util/bin.ts';
+
+const L = (b: Buffer, o: number, n: number) => b.toString('latin1', o, Math.min(b.length, o + n));
+const txt8 = (d: Buffer) => { const s = d.toString('utf8'); return s.includes('\ufffd') ? d.toString('latin1') : s; };
+const clean = (s: string) => s.replace(/\0+$/, '').replace(/[\x00-\x08\x0b-\x1f]/g, ' ').trim();
+
+// ---------- EXIF / TIFF ----------
+const TAG: Record<number, string> = {
+  0x100: 'largeur', 0x101: 'hauteur', 0x102: 'bits', 0x103: 'compression', 0x106: 'photometrie', 0x10e: 'description', 0x10f: 'marque', 0x110: 'modele', 0x112: 'orientation', 0x115: 'echantillons', 0x11a: 'resolution_x', 0x11b: 'resolution_y', 0x131: 'logiciel', 0x132: 'date', 0x13b: 'auteur', 0x13c: 'ordinateur', 0x8298: 'droits', 0x829a: 'exposition', 0x829d: 'ouverture', 0x8822: 'programme', 0x8827: 'iso', 0x9000: 'version_exif', 0x9003: 'date_prise', 0x9004: 'date_numerisation', 0x9010: 'decalage_horaire', 0x9204: 'correction', 0x9207: 'mesure', 0x9209: 'flash', 0x920a: 'focale', 0x9286: 'commentaire', 0xa001: 'espace_couleur', 0xa002: 'pixels_x', 0xa003: 'pixels_y', 0xa20e: 'resolution_focale', 0xa402: 'mode_exposition', 0xa405: 'focale_35mm', 0xa420: 'identifiant_image', 0xa430: 'proprietaire', 0xa431: 'numero_serie', 0xa432: 'objectif', 0xa433: 'marque_objectif', 0xa434: 'modele_objectif', 0xa435: 'serie_objectif', 0x2bc: 'xmp', 0x83bb: 'iptc', 0x8773: 'icc',
+};
+const COMP: Record<number, string> = { 1: 'aucune', 2: 'CCITT', 3: 'fax G3', 4: 'fax G4', 5: 'LZW', 6: 'JPEG (ancien)', 7: 'JPEG', 8: 'Deflate', 32773: 'PackBits', 32946: 'Deflate', 34712: 'JPEG 2000', 50000: 'Zstandard', 50001: 'WebP' };
+export function tiffTags(b: Buffer): any {
+  const le = b[0] === 0x49, r = new Bin(b, le), SZ = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8, 4, 0, 0, 8, 8, 8], big = r.u16(2) === 43;
+  const val = (t: number, n: number, o: number): any => {
+    const one = (i: number): any => { const p = o + i * (SZ[t] || 1); switch (t) { case 1: case 7: return b[p]; case 3: return r.u16(p); case 4: case 13: return r.u32(p); case 5: { const d = r.u32(p + 4); return d ? Number((r.u32(p) / d).toFixed(6)) : 0; } case 6: return r.i8(p); case 8: return r.i16(p); case 9: return r.i32(p); case 10: { const d = r.i32(p + 4); return d ? Number((r.i32(p) / d).toFixed(6)) : 0; } case 11: return r.f32(p); case 12: return r.f64(p); case 16: case 18: return r.n64(p); default: return b[p]; } };
+    if (t === 2) return clean(r.fixstr(o, n, 'utf8'));
+    if (t === 7 && n > 8) return r.fixstr(o, 4) === 'ASCI' || r.fixstr(o, 4) === 'UNIC' ? clean(b.toString('utf8', o + 8, o + n)) : `${n} octets`;
+    if (n === 1) return one(0);
+    return n > 64 ? `${n} valeurs` : Array.from({ length: n }, (_, i) => one(i));
+  };
+  const ifd = (at: number, names: Record<number, string>, depth = 0): { d: any; next: number; raw: Map<number, any> } => {
+    const d: any = {}, raw = new Map<number, any>(), n = big ? r.n64(at) : r.u16(at), es = big ? 20 : 12, h = big ? 8 : 2;
+    for (let i = 0; i < Math.min(n, 512); i++) {
+      const e = at + h + i * es; if (!r.has(e, es)) break;
+      const tag = r.u16(e), t = r.u16(e + 2), c = big ? r.n64(e + 4) : r.u32(e + 4), size = (SZ[t] || 1) * c, vo = e + (big ? 12 : 8), o = size <= (big ? 8 : 4) ? vo : big ? r.n64(vo) : r.u32(vo);
+      if (!r.has(o, Math.min(size, 1))) continue;
+      let v: any; try { v = val(t, c, o); } catch { continue; }
+      raw.set(tag, v);
+      if (names[tag]) d[names[tag]] = tag === 0x103 ? COMP[v] ?? v : v;
+    }
+    void depth;
+    const nx = at + h + n * es;
+    return { d, next: r.has(nx, 4) ? (big ? r.n64(nx) : r.u32(nx)) : 0, raw };
+  };
+  const pages: any[] = [];
+  let at = big ? r.n64(8) : r.u32(4), first: any = null, exif: any, gps: any;
+  for (let i = 0; at && i < 200 && r.has(at, 2); i++) {
+    const p = ifd(at, TAG); if (!first) first = p;
+    const x = p.raw.get(0x8769), g = p.raw.get(0x8825);
+    if (typeof x === 'number' && r.has(x, 2) && !exif) exif = ifd(x, TAG).d;
+    if (typeof g === 'number' && r.has(g, 2) && !gps) { const q = ifd(g, {}).raw, dms = (v: any, ref: any) => (Array.isArray(v) ? Number(((v[0] + v[1] / 60 + v[2] / 3600) * (/[SW]/.test(ref) ? -1 : 1)).toFixed(7)) : undefined); gps = { latitude: dms(q.get(2), q.get(1)), longitude: dms(q.get(4), q.get(3)), altitude: q.get(6) !== undefined ? q.get(6) * (q.get(5) === 1 ? -1 : 1) : undefined, date: q.get(29), direction: q.get(17) }; }
+    pages.push(p.d);
+    at = p.next;
+  }
+  return { ...(pages[0] ?? {}), ...(exif ? { exif } : {}), ...(gps ? { gps } : {}), ...(pages.length > 1 ? { pages: pages.length, autres: pages.slice(1, 40) } : {}) };
+}
+
+// ---------- Images ----------
+function jpeg(b: Buffer): any {
+  const out: any = { format: 'JPEG', segments: [] }, SOF: Record<number, string> = { 0xc0: 'séquentiel', 0xc1: 'séquentiel étendu', 0xc2: 'progressif', 0xc3: 'sans perte', 0xc9: 'arithmétique', 0xca: 'progressif arithmétique' };
+  let p = 2;
+  while (p + 4 <= b.length) {
+    if (b[p] !== 0xff) { p++; continue; }
+    const m = b[p + 1];
+    if (m === 0xff) { p++; continue; }
+    if (m === 0xd9) { p += 2; break; }
+    if ((m >= 0xd0 && m <= 0xd8) || m === 1 || m === 0) { p += 2; continue; }
+    const n = b.readUInt16BE(p + 2), d = b.subarray(p + 4, p + 2 + n);
+    if (SOF[m] !== undefined) Object.assign(out, { largeur: d.readUInt16BE(3), hauteur: d.readUInt16BE(1), bits: d[0], composantes: d[5], codage: SOF[m], echantillonnage: Array.from({ length: d[5] }, (_, i) => `${d[7 + i * 3] >> 4}x${d[7 + i * 3] & 15}`).join(' ') });
+    else if (m === 0xe0 && L(d, 0, 4) === 'JFIF') out.jfif = `${d[5]}.${String(d[6]).padStart(2, '0')}`;
+    else if (m === 0xe1 && L(d, 0, 4) === 'Exif') { try { out.exif = tiffTags(Buffer.from(d.subarray(6))); } catch { out.exif = 'illisible'; } }
+    else if (m === 0xe1 && L(d, 0, 28) === 'http://ns.adobe.com/xap/1.0/') out.xmp = clean(d.toString('utf8', 29)).slice(0, 4000);
+    else if (m === 0xe2 && L(d, 0, 11) === 'ICC_PROFILE') out.profil_icc = (out.profil_icc ?? 0) + d.length - 14;
+    else if (m === 0xed && L(d, 0, 13) === 'Photoshop 3.0') out.photoshop = `${d.length} octets`;
+    else if (m === 0xfe) (out.commentaires ??= []).push(clean(d.toString('utf8')).slice(0, 500));
+    if (out.segments.length < 60) out.segments.push(`${m === 0xda ? 'SOS' : m === 0xdb ? 'DQT' : m === 0xc4 ? 'DHT' : m === 0xdd ? 'DRI' : m >= 0xe0 && m <= 0xef ? 'APP' + (m - 0xe0) : SOF[m] ? 'SOF' + (m - 0xc0) : '0x' + m.toString(16)} ${n}`);
+    p += 2 + n;
+    if (m === 0xda) { while (p + 1 < b.length && !(b[p] === 0xff && b[p + 1] !== 0 && !(b[p + 1] >= 0xd0 && b[p + 1] <= 0xd7))) p++; }
+  }
+  if (p < b.length) out.octets_apres_la_fin = b.length - p;
+  return out;
+}
+function png(b: Buffer): any {
+  const CT = ['gris', '', 'RVB', 'palette', 'gris + alpha', '', 'RVBA'], out: any = { format: 'PNG', blocs: [], textes: {} }, cnt = new Map<string, number>();
+  let p = 8, end = false;
+  while (p + 12 <= b.length && !end) {
+    const n = b.readUInt32BE(p), t = L(b, p + 4, 4), d = b.subarray(p + 8, Math.min(b.length, p + 8 + n));
+    cnt.set(t, (cnt.get(t) ?? 0) + 1);
+    if (t === 'IHDR') Object.assign(out, { largeur: d.readUInt32BE(0), hauteur: d.readUInt32BE(4), bits: d[8], couleur: CT[d[9]] ?? d[9], entrelace: d[12] ? 'oui' : 'non' });
+    else if (t === 'tEXt') { const z = d.indexOf(0); out.textes[L(d, 0, z)] = d.toString('latin1', z + 1).slice(0, 2000); }
+    else if (t === 'zTXt') { const z = d.indexOf(0); try { out.textes[L(d, 0, z)] = inflateSync(d.subarray(z + 2)).toString('latin1').slice(0, 2000); } catch { /* texte abîmé */ } }
+    else if (t === 'iTXt') { const z = d.indexOf(0), k = L(d, 0, z), comp = d[z + 1]; let q = d.indexOf(0, z + 3); q = d.indexOf(0, q + 1); try { out.textes[k] = (comp ? inflateSync(d.subarray(q + 1)) : d.subarray(q + 1)).toString('utf8').slice(0, 4000); } catch { /* texte abîmé */ } }
+    else if (t === 'pHYs') out.resolution = `${d.readUInt32BE(0)} × ${d.readUInt32BE(4)}${d[8] === 1 ? ' par mètre' : ''}`;
+    else if (t === 'tIME') out.date = `${d.readUInt16BE(0)}-${String(d[2]).padStart(2, '0')}-${String(d[3]).padStart(2, '0')} ${String(d[4]).padStart(2, '0')}:${String(d[5]).padStart(2, '0')}:${String(d[6]).padStart(2, '0')}`;
+    else if (t === 'iCCP') out.profil_icc = L(d, 0, d.indexOf(0));
+    else if (t === 'eXIf') { try { out.exif = tiffTags(Buffer.from(d)); } catch { out.exif = 'illisible'; } }
+    else if (t === 'acTL') out.animation = `${d.readUInt32BE(0)} images, ${d.readUInt32BE(4) || 'infini'} boucle(s)`;
+    else if (t === 'CgBI') out.variante = 'PNG optimisé iOS (CgBI)';
+    else if (t === 'IEND') end = true;
+    p += 12 + n;
+  }
+  out.blocs = [...cnt].map(([k, v]) => (v > 1 ? `${k}×${v}` : k)).join(' ');
+  if (!Object.keys(out.textes).length) delete out.textes;
+  if (p < b.length) out.octets_apres_la_fin = b.length - p;
+  return out;
+}
+function gif(b: Buffer): any {
+  const out: any = { format: L(b, 0, 6), largeur: b.readUInt16LE(6), hauteur: b.readUInt16LE(8), couleurs: b[10] & 0x80 ? 2 << (b[10] & 7) : 0, images: 0 };
+  let p = 13 + (b[10] & 0x80 ? 3 * (2 << (b[10] & 7)) : 0), dur = 0;
+  const skip = () => { while (p < b.length && b[p]) p += 1 + b[p]; p++; };
+  while (p < b.length) {
+    const c = b[p++];
+    if (c === 0x3b) break;
+    if (c === 0x21) { const l = b[p++]; if (l === 0xf9) { dur += b.readUInt16LE(p + 2) * 10; skip(); } else if (l === 0xfe) { const s: string[] = []; while (b[p]) { s.push(L(b, p + 1, b[p])); p += 1 + b[p]; } p++; (out.commentaires ??= []).push(clean(s.join(''))); } else if (l === 0xff) { const n = L(b, p + 1, 11); if (n === 'NETSCAPE2.0') out.boucles = b.readUInt16LE(p + 14) || 'infini'; else (out.applications ??= []).push(n); skip(); } else skip(); }
+    else if (c === 0x2c) { out.images++; const f = b[p + 8]; p += 9 + (f & 0x80 ? 3 * (2 << (f & 7)) : 0) + 1; skip(); }
+    else break;
+  }
+  if (dur) out.duree_ms = dur;
+  if (p < b.length) out.octets_apres_la_fin = b.length - p;
+  return out;
+}
+export interface Sub { name: string; off: number; size: number; info: string }
+export function icoEntries(b: Buffer): Sub[] { const n = b.readUInt16LE(4), cur = b.readUInt16LE(2) === 2, out: Sub[] = []; for (let i = 0; i < n && 22 + i * 16 <= b.length; i++) { const o = 6 + i * 16, off = b.readUInt32LE(o + 12), size = b.readUInt32LE(o + 8), isPng = b.length > off + 4 && b.readUInt32BE(off) === 0x89504e47, w = b[o] || 256, h = b[o + 1] || 256; out.push({ name: `${i + 1}_${w}x${h}.${isPng ? 'png' : cur ? 'cur' : 'dib'}`, off, size, info: `${w}×${h}${cur ? '' : `, ${b.readUInt16LE(o + 6)} bits`}${isPng ? ', PNG' : ''}` }); } return out; }
+export function icnsEntries(b: Buffer): Sub[] { const out: Sub[] = []; for (let p = 8; p + 8 <= b.length;) { const t = L(b, p, 4), n = b.readUInt32BE(p + 4); if (n < 8) break; const m = b.length > p + 12 ? b.readUInt32BE(p + 8) : 0; out.push({ name: `${t.replace(/[^\w-]/g, '_')}.${m === 0x89504e47 ? 'png' : m === 0x0000000c || m === 0xff4fff51 ? 'jp2' : 'bin'}`, off: p + 8, size: n - 8, info: t }); p += n; } return out; }
+function psd(b: Buffer): any {
+  const M = ['bitmap', 'gris', 'indexé', 'RVB', 'CMJN', '', '', 'multicanal', 'bichromie', 'Lab'], out: any = { format: b.readUInt16BE(4) === 2 ? 'PSB' : 'PSD', largeur: b.readUInt32BE(18), hauteur: b.readUInt32BE(14), canaux: b.readUInt16BE(12), bits: b.readUInt16BE(22), mode: M[b.readUInt16BE(24)] }, big = out.format === 'PSB';
+  let p = 26; p += 4 + b.readUInt32BE(p);
+  const rl = b.readUInt32BE(p), re = p + 4 + rl; let q = p + 4; const ids: number[] = [];
+  while (q + 12 <= re && L(b, q, 4) === '8BIM') { const id = b.readUInt16BE(q + 4), nl = b[q + 6], nn = q + 6 + ((nl + 2) & ~1), sz = b.readUInt32BE(nn), d = b.subarray(nn + 4, nn + 4 + sz); ids.push(id); if (id === 0x422) { try { out.exif = tiffTags(Buffer.from(d)); } catch { /* illisible */ } } if (id === 0x424) out.xmp = clean(d.toString('utf8')).slice(0, 3000); q = nn + 4 + ((sz + 1) & ~1); }
+  out.ressources = ids.length;
+  p = re; const ll = big ? Number(b.readBigUInt64BE(p)) : b.readUInt32BE(p); p += big ? 8 : 4;
+  if (ll) { let s = p + (big ? 8 : 4); const n = Math.abs(b.readInt16BE(s)); s += 2; const layers: string[] = []; for (let i = 0; i < Math.min(n, 2000) && s + 18 < b.length; i++) { const top = b.readInt32BE(s), left = b.readInt32BE(s + 4), bot = b.readInt32BE(s + 8), right = b.readInt32BE(s + 12), ch = b.readUInt16BE(s + 16); s += 18 + ch * (big ? 10 : 6) + 12; const ex = b.readUInt32BE(s), e = s + 4 + ex; let z = s + 4; z += 4 + b.readUInt32BE(z); z += 4 + b.readUInt32BE(z); let nm = L(b, z + 1, b[z]); z += (b[z] + 4) & ~3; while (z + 12 <= e) { const k = L(b, z + 4, 4), sz = b.readUInt32BE(z + 8); if (k === 'luni') { const c = b.readUInt32BE(z + 12), w = Buffer.from(b.subarray(z + 16, z + 16 + c * 2)); w.swap16(); nm = w.toString('utf16le').replace(/\0+$/, ''); } z += 12 + ((sz + 1) & ~1); } layers.push(`${nm} (${right - left}×${bot - top})`); s = e; } out.calques = layers; }
+  return out;
+}
+const DXGI: Record<number, string> = { 2: 'R32G32B32A32_FLOAT', 10: 'R16G16B16A16_FLOAT', 28: 'R8G8B8A8_UNORM', 29: 'R8G8B8A8_UNORM_SRGB', 61: 'R8_UNORM', 71: 'BC1_UNORM', 72: 'BC1_SRGB', 74: 'BC2_UNORM', 77: 'BC3_UNORM', 78: 'BC3_SRGB', 80: 'BC4_UNORM', 83: 'BC5_UNORM', 87: 'B8G8R8A8_UNORM', 95: 'BC6H_UF16', 98: 'BC7_UNORM', 99: 'BC7_SRGB' };
+function image(b: Buffer, type: string): any | null {
+  switch (type) {
+    case 'jpeg': return jpeg(b);
+    case 'png': return png(b);
+    case 'gif': return gif(b);
+    case 'tiff': return { format: 'TIFF', ...tiffTags(b) };
+    case 'bmp': { const h = b.readUInt32LE(14), os2 = h === 12; return { format: 'BMP', en_tete: h, largeur: os2 ? b.readUInt16LE(18) : b.readInt32LE(18), hauteur: os2 ? b.readUInt16LE(20) : Math.abs(b.readInt32LE(22)), bits: b.readUInt16LE(os2 ? 24 : 28), compression: os2 ? 'aucune' : ['aucune', 'RLE8', 'RLE4', 'champs de bits', 'JPEG', 'PNG'][b.readUInt32LE(30)] ?? b.readUInt32LE(30), pixels_a: '0x' + b.readUInt32LE(10).toString(16), octets_apres_la_fin: Math.max(0, b.length - b.readUInt32LE(2)) || undefined }; }
+    case 'ico': case 'cur': return { format: b.readUInt16LE(2) === 2 ? 'curseur' : 'icône', images: icoEntries(b).map((e) => ({ nom: e.name, taille: e.size, infos: e.info })) };
+    case 'icns': return { format: 'ICNS', images: icnsEntries(b).map((e) => ({ type: e.info, fichier: e.name, taille: e.size })) };
+    case 'psd': return psd(b);
+    case 'dds': { const f = L(b, 84, 4); return { format: 'DDS', largeur: b.readUInt32LE(16), hauteur: b.readUInt32LE(12), profondeur: b.readUInt32LE(24), niveaux: b.readUInt32LE(28), texture: f === 'DX10' ? DXGI[b.readUInt32LE(128)] ?? `DXGI ${b.readUInt32LE(128)}` : f.trim().replace(/\0/g, '') || `${b.readUInt32LE(88)} bits`, cube: b.readUInt32LE(112) & 0x200 ? 'oui' : 'non' }; }
+    case 'ktx': { if (b[5] === 0x32) return { format: 'KTX2', vkFormat: b.readUInt32LE(12), largeur: b.readUInt32LE(20), hauteur: b.readUInt32LE(24), profondeur: b.readUInt32LE(28), couches: b.readUInt32LE(32), faces: b.readUInt32LE(36), niveaux: b.readUInt32LE(40), surcompression: ['aucune', 'BasisLZ', 'Zstandard', 'ZLIB'][b.readUInt32LE(44)] }; const le = b.readUInt32LE(12) === 0x04030201, u = (o: number) => (le ? b.readUInt32LE(o) : b.readUInt32BE(o)); return { format: 'KTX', type_gl: '0x' + u(16).toString(16), format_interne: '0x' + u(28).toString(16), largeur: u(36), hauteur: u(40), profondeur: u(44), couches: u(48), faces: u(52), niveaux: u(56) }; }
+    case 'astc': { const u = (o: number) => b[o] | (b[o + 1] << 8) | (b[o + 2] << 16); return { format: 'ASTC', bloc: `${b[4]}×${b[5]}×${b[6]}`, largeur: u(7), hauteur: u(10), profondeur: u(13) }; }
+    case 'pvr': { const v3 = L(b, 0, 3) === 'PVR'; return v3 ? { format: 'PVR v3', pixels: '0x' + b.readBigUInt64LE(8).toString(16), largeur: b.readUInt32LE(28), hauteur: b.readUInt32LE(24), profondeur: b.readUInt32LE(32), surfaces: b.readUInt32LE(36), faces: b.readUInt32LE(40), niveaux: b.readUInt32LE(44) } : { format: 'PVR v2', hauteur: b.readUInt32LE(4), largeur: b.readUInt32LE(8) }; }
+    case 'qoi': return { format: 'QOI', largeur: b.readUInt32BE(4), hauteur: b.readUInt32BE(8), canaux: b[12], espace: b[13] ? 'linéaire' : 'sRVB' };
+    case 'webp': { const out: any = { format: 'WebP', blocs: [] }; for (let p = 12; p + 8 <= b.length;) { const t = L(b, p, 4), n = b.readUInt32LE(p + 4), d = b.subarray(p + 8, p + 8 + n); out.blocs.push(`${t.trim()} ${n}`); if (t === 'VP8X') Object.assign(out, { largeur: 1 + d.readUIntLE(4, 3), hauteur: 1 + d.readUIntLE(7, 3), alpha: d[0] & 0x10 ? 'oui' : 'non', animation: d[0] & 2 ? 'oui' : 'non' }); else if (t === 'VP8 ' && out.largeur === undefined) Object.assign(out, { largeur: d.readUInt16LE(6) & 0x3fff, hauteur: d.readUInt16LE(8) & 0x3fff, codage: 'avec perte' }); else if (t === 'VP8L' && out.largeur === undefined) { const v = d.readUInt32LE(1); Object.assign(out, { largeur: (v & 0x3fff) + 1, hauteur: ((v >> 14) & 0x3fff) + 1, codage: 'sans perte' }); } else if (t === 'EXIF') { try { out.exif = tiffTags(Buffer.from(L(d, 0, 4) === 'Exif' ? d.subarray(6) : d)); } catch { /* illisible */ } } else if (t === 'XMP ') out.xmp = clean(d.toString('utf8')).slice(0, 3000); else if (t === 'ANMF') out.images = (out.images ?? 0) + 1; p += 8 + n + (n & 1); } out.blocs = out.blocs.slice(0, 60); return out; }
+    case 'svg': return null;
+    default: return null;
+  }
+}
+
+// ---------- Boîtes ISO (MP4, MOV, HEIC, AVIF, JPEG 2000) ----------
+const CONT = new Set('moov trak mdia minf stbl udta edts dinf moof traf mvex meta ilst schi sinf rinf strk strd iprp ipco jp2h grpl'.split(' '));
+const DRM: Record<string, string> = { 'edef8ba9-79d6-4ace-a3c8-27dcd51d21ed': 'Widevine', '9a04f079-9840-4286-ab92-e65be0885f95': 'PlayReady', '94ce86fb-07ff-4f43-adb8-93d2fa968ca2': 'FairPlay', '1077efec-c0b2-4d02-ace3-3c1e52e2fb4b': 'W3C Clear Key' };
+function bmff(b: Buffer): any {
+  const out: any = { format: 'conteneur ISO', pistes: [], boites: [] }, r = new Bin(b, false);
+  let tr: any = null, budget = 4000;
+  const walk = (s: number, e: number, d: number, path: string) => {
+    for (let p = s; p + 8 <= e && budget-- > 0;) {
+      let n = r.u32(p), h = 8; const t = L(b, p + 4, 4);
+      if (n === 1) { n = r.n64(p + 8); h = 16; } else if (n === 0) n = e - p;
+      if (n < h || p + n > e + 8) break;
+      const o = p + h, end = Math.min(e, p + n);
+      if (d < 2 && out.boites.length < 200) out.boites.push(`${'  '.repeat(d)}${t} ${n}`);
+      const full = () => b[o];
+      switch (t) {
+        case 'ftyp': out.marque = L(b, o, 4); out.compatibles = Array.from({ length: Math.max(0, (end - o - 8) / 4) }, (_, i) => L(b, o + 8 + i * 4, 4)).join(' '); break;
+        case 'mvhd': { const v1 = full(), ts = r.u32(o + (v1 ? 20 : 12)), dur = v1 ? r.n64(o + 24) : r.u32(o + 16), c = v1 ? r.n64(o + 4) : r.u32(o + 4); out.duree_s = ts ? Number((dur / ts).toFixed(3)) : 0; if (c) out.cree = new Date((c - 2082844800) * 1000).toISOString(); break; }
+        case 'trak': tr = {}; out.pistes.push(tr); break;
+        case 'tkhd': { const v1 = full(), q = o + (v1 ? 88 : 76); if (tr && r.has(q, 8)) { tr.id = r.u32(o + (v1 ? 20 : 12)); const w = r.u32(q) / 65536, hh = r.u32(q + 4) / 65536; if (w) tr.dimensions = `${w}×${hh}`; } break; }
+        case 'mdhd': { const v1 = full(), ts = r.u32(o + (v1 ? 20 : 12)), dur = v1 ? r.n64(o + 24) : r.u32(o + 16), lg = r.u16(o + (v1 ? 32 : 20)); if (tr) { tr.duree_s = ts ? Number((dur / ts).toFixed(3)) : 0; tr.langue = String.fromCharCode(((lg >> 10) & 31) + 96, ((lg >> 5) & 31) + 96, (lg & 31) + 96); } break; }
+        case 'hdlr': if (tr && !tr.type) tr.type = ({ vide: 'vidéo', soun: 'son', subt: 'sous-titres', text: 'texte', meta: 'métadonnées', hint: 'indices' } as any)[L(b, o + 8, 4)] ?? L(b, o + 8, 4); break;
+        case 'stsd': if (tr) { const f = L(b, o + 12, 4); tr.codec = f; if (tr.type === 'vidéo') tr.image = `${r.u16(o + 8 + 32)}×${r.u16(o + 8 + 34)}`; if (tr.type === 'son') { tr.canaux = r.u16(o + 8 + 24); tr.frequence = r.u32(o + 8 + 32) >>> 16; } const fr = b.indexOf('frma', o, 'latin1'); if (fr > 0 && fr < end) tr.codec_origine = L(b, fr + 4, 4); const sc = b.indexOf('schm', o, 'latin1'); if (sc > 0 && sc < end) tr.protection = L(b, sc + 8, 4); } break;
+        case 'stsz': if (tr) tr.echantillons = r.u32(o + 8); break;
+        case 'pssh': { const id = r.slice(o + 4, 16).toString('hex').replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, '$1-$2-$3-$4-$5'); (out.drm ??= []).push(DRM[id] ?? id); break; }
+        case 'data': if (/ilst$/.test(path.split('/').slice(0, -1).join('/')) || path.includes('ilst')) { const k = path.split('/').pop()!.replace(/^\xa9/, '©'), ty = r.u32(o); (out.metadonnees ??= {})[k] = ty === 1 ? b.toString('utf8', o + 8, end).slice(0, 500) : ty === 13 || ty === 14 ? `image (${end - o - 8} octets)` : b.toString('hex', o + 8, Math.min(end, o + 24)); } break;
+        case 'ispe': out.largeur ??= r.u32(o + 4); out.hauteur ??= r.u32(o + 8); break;
+        case 'ihdr': out.largeur = r.u32(o + 4); out.hauteur = r.u32(o); out.composantes = r.u16(o + 8); break;
+        case 'infe': (out.elements ??= []).push(`${L(b, o + (full() >= 3 ? 10 : 8), 4)}`); break;
+        case 'uuid': (out.uuid ??= []).push(r.slice(o, 16).toString('hex')); if (b.indexOf('<x:xmpmeta', o, 'latin1') > 0 && b.indexOf('<x:xmpmeta', o, 'latin1') < end) out.xmp = clean(b.toString('utf8', o + 16, end)).slice(0, 3000); break;
+        case 'Exif': break;
+      }
+      if (/^\xa9xyz$/.test(t)) out.position = clean(b.toString('utf8', o + 4, end));
+      if (CONT.has(t) || path.endsWith('ilst')) { const skip = t === 'meta' ? (L(b, o + 4, 4) === 'hdlr' ? 0 : 4) : 0; walk(o + skip, end, d + 1, `${path}/${t}`); }
+      else if (t === 'iinf') walk(o + (full() ? 8 : 6), end, d + 1, `${path}/${t}`);
+      p += n;
+    }
+  };
+  walk(0, b.length, 0, '');
+  if (out.elements) out.elements = out.elements.slice(0, 60).join(' ');
+  const ex = b.indexOf('Exif\0\0', 0, 'latin1');
+  if (/^(heic|heix|mif1|avif|msf1|hevc)$/.test(out.marque ?? '') && ex > 0) { try { out.exif = tiffTags(Buffer.from(b.subarray(ex + 6))); } catch { /* illisible */ } }
+  if (!out.pistes.length) delete out.pistes;
+  return out;
+}
+
+// ---------- EBML (Matroska, WebM) ----------
+const EBML: Record<number, [string, 'm' | 'u' | 's' | 'f' | 'b' | 'd']> = { 0x1a45dfa3: ['EBML', 'm'], 0x4282: ['type', 's'], 0x4287: ['version', 'u'], 0x18538067: ['Segment', 'm'], 0x1549a966: ['Info', 'm'], 0x2ad7b1: ['echelle', 'u'], 0x4489: ['duree', 'f'], 0x4461: ['date', 'd'], 0x7ba9: ['titre', 's'], 0x4d80: ['multiplexeur', 's'], 0x5741: ['logiciel', 's'], 0x1654ae6b: ['Tracks', 'm'], 0xae: ['Track', 'm'], 0xd7: ['numero', 'u'], 0x83: ['genre', 'u'], 0x86: ['codec', 's'], 0x22b59c: ['langue', 's'], 0x536e: ['nom', 's'], 0xe0: ['Video', 'm'], 0xb0: ['largeur', 'u'], 0xba: ['hauteur', 'u'], 0xe1: ['Audio', 'm'], 0xb5: ['frequence', 'f'], 0x9f: ['canaux', 'u'], 0x1941a469: ['Attachments', 'm'], 0x61a7: ['File', 'm'], 0x466e: ['fichier', 's'], 0x4660: ['mime', 's'], 0x1254c367: ['Tags', 'm'], 0x7373: ['Tag', 'm'], 0x67c8: ['SimpleTag', 'm'], 0x45a3: ['cle', 's'], 0x4487: ['valeur', 's'], 0x6d80: ['Encodings', 'm'], 0x6240: ['Encoding', 'm'], 0x5033: ['typeEnc', 'u'] };
+function ebml(b: Buffer): any {
+  const out: any = { format: 'Matroska', pistes: [], pieces_jointes: [], etiquettes: {} };
+  let tr: any = null, key = '', budget = 20000, clusters = 0, scale = 1e6;
+  const vint = (p: number, keep: boolean): [number, number] => { const f = b[p]; if (!f) return [-1, 8]; const n = Math.clz32(f) - 23; let v = keep ? f : f & ((1 << (8 - n)) - 1); let ones = !keep && v === (1 << (8 - n)) - 1; for (let i = 1; i < n; i++) { v = v * 256 + b[p + i]; if (b[p + i] !== 255) ones = false; } return [ones ? -2 : v, n]; };
+  const walk = (s: number, e: number) => {
+    for (let p = s; p < e && budget-- > 0;) {
+      const [id, a] = vint(p, true); if (id < 0) break;
+      const [sz0, c] = vint(p + a, false), o = p + a + c, sz = sz0 === -2 ? e - o : sz0, end = Math.min(e, o + sz), k = EBML[id];
+      if (id === 0x1f43b675) clusters++;
+      if (k) {
+        const [n, ty] = k, v = ty === 'u' ? Number('0x' + (b.toString('hex', o, end) || '0')) : ty === 's' ? clean(b.toString('utf8', o, end)) : ty === 'f' ? (sz === 4 ? b.readFloatBE(o) : sz === 8 ? b.readDoubleBE(o) : 0) : ty === 'd' ? new Date(Date.UTC(2001, 0, 1) + Number(b.readBigInt64BE(o) / 1000000n)).toISOString() : undefined;
+        if (n === 'Track') { tr = {}; out.pistes.push(tr); }
+        if (n === 'File') out.pieces_jointes.push({});
+        if (ty === 'm') walk(o, end);
+        else if (n === 'type') out.format = v === 'webm' ? 'WebM' : 'Matroska';
+        else if (n === 'echelle') scale = v as number;
+        else if (n === 'duree') out.duree = v;
+        else if (['date', 'titre', 'multiplexeur', 'logiciel'].includes(n)) out[n] = v;
+        else if (n === 'genre' && tr) tr.genre = ({ 1: 'vidéo', 2: 'son', 17: 'sous-titres' } as any)[v as number] ?? v;
+        else if (['numero', 'codec', 'langue', 'nom', 'largeur', 'hauteur', 'frequence', 'canaux'].includes(n) && tr) tr[n] = v;
+        else if (n === 'typeEnc' && tr) tr.codage = v === 1 ? 'chiffrée' : 'compressée';
+        else if (n === 'fichier' || n === 'mime') out.pieces_jointes[out.pieces_jointes.length - 1][n] = v;
+        else if (n === 'cle') key = v as string;
+        else if (n === 'valeur') out.etiquettes[key] = String(v).slice(0, 300);
+      }
+      p = sz0 === -2 && k?.[1] !== 'm' ? e : o + sz;
+    }
+  };
+  walk(0, b.length);
+  if (out.duree) { out.duree_s = Number((out.duree * scale / 1e9).toFixed(3)); delete out.duree; }
+  out.grappes = clusters;
+  return out;
+}
+
+// ---------- RIFF, IFF, sons ----------
+function riff(b: Buffer): any {
+  const le = L(b, 0, 4) !== 'FORM', form = L(b, 8, 4), u = (o: number) => (le ? b.readUInt32LE(o) : b.readUInt32BE(o)), out: any = { format: `${L(b, 0, 4)} ${form}`, blocs: [], infos: {} };
+  const FMT: Record<number, string> = { 1: 'PCM', 2: 'ADPCM Microsoft', 3: 'flottant', 6: 'A-law', 7: 'µ-law', 0x11: 'ADPCM IMA', 0x50: 'MPEG', 0x55: 'MP3', 0x161: 'WMA', 0x2000: 'AC-3', 0xfffe: 'extensible', 0xffff: 'Wwise Vorbis' };
+  const walk = (s: number, e: number, d: number) => {
+    for (let p = s; p + 8 <= e && out.blocs.length < 400;) {
+      const t = L(b, p, 4), n = u(p + 4), o = p + 8, end = Math.min(e, o + n);
+      const list = t === 'LIST' || t === 'RIFF' || t === 'FORM' || t === 'CAT ';
+      out.blocs.push(`${'  '.repeat(d)}${t}${list ? ' ' + L(b, o, 4) : ''} ${n}`);
+      if (list) walk(o + 4, end, d + 1);
+      else if (t === 'fmt ' && n >= 16) Object.assign(out, { codec: FMT[b.readUInt16LE(o)] ?? '0x' + b.readUInt16LE(o).toString(16), canaux: b.readUInt16LE(o + 2), frequence: b.readUInt32LE(o + 4), octets_par_seconde: b.readUInt32LE(o + 8), bits: b.readUInt16LE(o + 14) });
+      else if (t === 'data' && out.octets_par_seconde) out.duree_s = Number((n / out.octets_par_seconde).toFixed(3));
+      else if (t === 'avih') Object.assign(out, { largeur: u(o + 32), hauteur: u(o + 36), images: u(o + 16), images_par_seconde: u(o) ? Number((1e6 / u(o)).toFixed(3)) : 0 });
+      else if (t === 'strh') (out.flux ??= []).push(`${L(b, o, 4)} ${clean(L(b, o + 4, 4))}`);
+      else if (/^I[A-Z]{3}$/.test(t) && d > 0) out.infos[t] = clean(b.toString('utf8', o, end)).slice(0, 200);
+      else if (t === 'COMM' && !le) Object.assign(out, { canaux: b.readUInt16BE(o), echantillons: b.readUInt32BE(o + 2), bits: b.readUInt16BE(o + 6), frequence: (() => { const ex = b.readUInt16BE(o + 8) - 16383, m = b.readUInt32BE(o + 10); return Math.round(m * 2 ** (ex - 31)); })() });
+      else if (['NAME', 'AUTH', '(c) ', 'ANNO'].includes(t) && !le) out.infos[t.trim()] = clean(b.toString('latin1', o, end)).slice(0, 200);
+      p = o + n + (n & 1);
+    }
+  };
+  walk(0, b.length, 0);
+  if (!Object.keys(out.infos).length) delete out.infos;
+  return out;
+}
+function comments(b: Buffer, p: number): { outil: string; champs: Record<string, string> } { const n = b.readUInt32LE(p), outil = b.toString('utf8', p + 4, p + 4 + n); p += 4 + n; const c = b.readUInt32LE(p), champs: Record<string, string> = {}; p += 4; for (let i = 0; i < Math.min(c, 300) && p + 4 <= b.length; i++) { const l = b.readUInt32LE(p), s = b.toString('utf8', p + 4, p + 4 + l), k = s.indexOf('='); if (k > 0) champs[s.slice(0, k)] = s.slice(k + 1, k + 400); p += 4 + l; } return { outil, champs }; }
+function ogg(b: Buffer): any {
+  const out: any = { format: 'Ogg', flux: [] }, st = new Map<number, any>();
+  let p = 0, pages = 0;
+  while (p + 27 <= b.length && L(b, p, 4) === 'OggS') {
+    const ser = b.readUInt32LE(p + 14), ns = b[p + 26]; let n = 0; for (let i = 0; i < ns; i++) n += b[p + 27 + i];
+    const d = b.subarray(p + 27 + ns, p + 27 + ns + n);
+    let s = st.get(ser); if (!s) { s = { pages: 0 }; st.set(ser, s); out.flux.push(s); }
+    s.pages++; pages++;
+    if (s.pages === 1) { if (L(d, 1, 6) === 'vorbis') Object.assign(s, { codec: 'Vorbis', canaux: d[11], frequence: d.readUInt32LE(12) }); else if (L(d, 0, 8) === 'OpusHead') Object.assign(s, { codec: 'Opus', canaux: d[9], frequence: d.readUInt32LE(12) }); else if (L(d, 1, 6) === 'theora') Object.assign(s, { codec: 'Theora', largeur: d.readUInt16BE(10) * 16, hauteur: d.readUInt16BE(12) * 16 }); else if (L(d, 1, 4) === 'FLAC') s.codec = 'FLAC'; else if (L(d, 0, 5) === 'Speex') s.codec = 'Speex'; }
+    if (s.pages === 2) { try { if (L(d, 1, 6) === 'vorbis' || L(d, 1, 6) === 'theora') Object.assign(s, comments(d, 7)); else if (L(d, 0, 8) === 'OpusTags') Object.assign(s, comments(d, 8)); } catch { /* commentaire sur plusieurs pages */ } }
+    const g = Number(b.readBigInt64LE(p + 6)); if (g > 0 && s.frequence) s.duree_s = Number((g / (s.codec === 'Opus' ? 48000 : s.frequence)).toFixed(3));
+    p += 27 + ns + n;
+  }
+  out.pages = pages;
+  return out;
+}
+function flac(b: Buffer): any { const out: any = { format: 'FLAC', blocs: [] }, T = ['STREAMINFO', 'PADDING', 'APPLICATION', 'SEEKTABLE', 'VORBIS_COMMENT', 'CUESHEET', 'PICTURE']; for (let p = 4; p + 4 <= b.length;) { const h = b[p], t = h & 0x7f, n = b.readUIntBE(p + 1, 3), o = p + 4; out.blocs.push(`${T[t] ?? t} ${n}`); if (t === 0) { const v = b.readBigUInt64BE(o + 10), f = Number(v >> 44n), tot = Number(v & 0xfffffffffn); Object.assign(out, { frequence: f, canaux: Number((v >> 41n) & 7n) + 1, bits: Number((v >> 36n) & 31n) + 1, echantillons: tot, duree_s: f ? Number((tot / f).toFixed(3)) : 0, md5: b.toString('hex', o + 18, o + 34) }); } else if (t === 4) Object.assign(out, comments(b, o)); else if (t === 6) { const ml = b.readUInt32BE(o + 4), dl = b.readUInt32BE(o + 8 + ml), q = o + 12 + ml + dl; (out.images ??= []).push(`${L(b, o + 8, ml)} ${b.readUInt32BE(q)}×${b.readUInt32BE(q + 4)}`); } p = o + n; if (h & 0x80) break; } return out; }
+function mp3(b: Buffer): any {
+  const out: any = { format: 'MP3' };
+  let p = 0;
+  if (L(b, 0, 3) === 'ID3') {
+    const v = b[3], n = (b[6] << 21) | (b[7] << 14) | (b[8] << 7) | b[9], end = 10 + n, tags: Record<string, string> = {};
+    out.id3 = `2.${v}.${b[4]}`;
+    for (let q = 10; q + 10 < end;) { const il = v === 2 ? 3 : 4, id = L(b, q, il); if (!/^[A-Z0-9]+$/.test(id)) break; const sz = v === 2 ? b.readUIntBE(q + 3, 3) : v === 4 ? (b[q + 4] << 21) | (b[q + 5] << 14) | (b[q + 6] << 7) | b[q + 7] : b.readUInt32BE(q + 4), o = q + (v === 2 ? 6 : 10), d = b.subarray(o, o + sz); const dec = (x: Buffer, e: number) => { if (e === 1) { const s = x[0] === 0xfe ? Buffer.from(x.subarray(2)).swap16() : x.subarray(x[0] === 0xff ? 2 : 0); return s.toString('utf16le'); } if (e === 2) { const s = Buffer.from(x.subarray(0, x.length & ~1)); s.swap16(); return s.toString('utf16le'); } return x.toString(e === 3 ? 'utf8' : 'latin1'); }; if (id[0] === 'T' && d.length > 1) tags[id] = clean(dec(Buffer.from(d.subarray(1)), d[0])).slice(0, 300); else if (id === 'COMM' || id === 'USLT') tags[id] = clean(dec(Buffer.from(d.subarray(4)), d[0])).slice(0, 500); else if (id === 'APIC' || id === 'PIC') tags[id] = `image (${sz} octets)`; else if (id === 'PRIV' || id === 'WXXX' || id === 'GEOB') tags[id] = clean(L(d, 0, 80)); q = o + sz; }
+    out.etiquettes = tags;
+    p = end;
+  }
+  while (p + 4 < b.length && !(b[p] === 0xff && (b[p + 1] & 0xe0) === 0xe0)) p++;
+  if (p + 4 < b.length) { const v = (b[p + 1] >> 3) & 3, l = (b[p + 1] >> 1) & 3, br = b[p + 2] >> 4, sr = (b[p + 2] >> 2) & 3, BR = [[0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]], SR = [[11025, 12000, 8000], [], [22050, 24000, 16000], [44100, 48000, 32000]]; out.mpeg = `MPEG ${v === 3 ? 1 : v === 2 ? 2 : 2.5} couche ${4 - l}`; out.debit = BR[v === 3 ? 0 : 1][br]; out.frequence = SR[v][sr]; out.mode = ['stéréo', 'stéréo jointe', 'double voie', 'mono'][b[p + 3] >> 6]; const x = b.indexOf('LAME', p, 'latin1'); if (x > 0 && x < p + 600) out.encodeur = clean(L(b, x, 9)); if (out.debit) out.duree_s = Number((((b.length - p) * 8) / (out.debit * 1000)).toFixed(1)); }
+  if (b.length > 128 && L(b, b.length - 128, 3) === 'TAG') { const o = b.length - 128; out.id3v1 = { titre: clean(L(b, o + 3, 30)), artiste: clean(L(b, o + 33, 30)), album: clean(L(b, o + 63, 30)), annee: clean(L(b, o + 93, 4)) }; }
+  return out;
+}
+function amf0(b: Buffer, p: number): [any, number] { const t = b[p++]; switch (t) { case 0: return [b.readDoubleBE(p), p + 8]; case 1: return [!!b[p], p + 1]; case 2: { const n = b.readUInt16BE(p); return [b.toString('utf8', p + 2, p + 2 + n), p + 2 + n]; } case 3: case 8: { if (t === 8) p += 4; const o: any = {}; for (let i = 0; i < 500; i++) { const n = b.readUInt16BE(p); if (!n && b[p + 2] === 9) return [o, p + 3]; const k = b.toString('utf8', p + 2, p + 2 + n); let v; [v, p] = amf0(b, p + 2 + n); o[k] = v; } return [o, p]; } case 5: case 6: return [null, p]; case 10: { const n = b.readUInt32BE(p), l: any[] = []; p += 4; for (let i = 0; i < Math.min(n, 5000); i++) { let v; [v, p] = amf0(b, p); l.push(v); } return [l.length > 40 ? `${l.length} valeurs` : l, p]; } case 11: return [new Date(b.readDoubleBE(p)).toISOString(), p + 10]; default: throw new Error('AMF'); } }
+function flv(b: Buffer): any { const out: any = { format: 'FLV', video: b[4] & 1 ? 'oui' : 'non', son: b[4] & 4 ? 'oui' : 'non', balises: {} }; for (let p = b.readUInt32BE(5) + 4; p + 11 < b.length;) { const t = b[p] & 31, n = b.readUIntBE(p + 1, 3), o = p + 11, k = ({ 8: 'son', 9: 'vidéo', 18: 'script' } as any)[t] ?? t; out.balises[k] = (out.balises[k] ?? 0) + 1; if (t === 18 && !out.metadonnees) { try { const [, q] = amf0(b, o); out.metadonnees = amf0(b, q)[0]; } catch { /* AMF illisible */ } } out.duree_ms = b.readUIntBE(p + 4, 3) | (b[p + 7] << 24); p = o + n + 4; } return out; }
+function midi(b: Buffer): any { const out: any = { format: 'MIDI', type: b.readUInt16BE(8), pistes: b.readUInt16BE(10), division: b.readUInt16BE(12), textes: [] as string[], notes: 0 }; for (let p = 14; p + 8 <= b.length;) { const t = L(b, p, 4), n = b.readUInt32BE(p + 4), e = Math.min(b.length, p + 8 + n); if (t === 'MTrk') { let q = p + 8, st = 0; const v = () => { let x = 0; for (let i = 0; i < 4; i++) { const c = b[q++]; x = (x << 7) | (c & 127); if (c < 128) break; } return x; }; while (q < e) { v(); let c = b[q]; if (c & 0x80) { q++; if (c < 0xf0) st = c; } else c = st; if (c === 0xff) { const m = b[q++], l = v(); if (m >= 1 && m <= 7 && out.textes.length < 60) out.textes.push(`${['', 'texte', 'droits', 'piste', 'instrument', 'parole', 'repère', 'point'][m]} : ${clean(txt8(b.subarray(q, q + l)))}`); if (m === 0x51 && !out.tempo) out.tempo = Math.round(60e6 / b.readUIntBE(q, 3)); q += l; } else if (c === 0xf0 || c === 0xf7) q += v(); else { const k = c >> 4; if (k === 9 && b[q + 1]) out.notes++; q += k === 0xc || k === 0xd ? 1 : 2; } } } p = e; } return out; }
+
+// ---------- Polices ----------
+const NAMES = ['droits', 'famille', 'style', 'identifiant', 'nom', 'version', 'nom_postscript', 'marque', 'fabricant', 'dessinateur', 'description', 'url_fabricant', 'url_dessinateur', 'licence', 'url_licence'];
+function nameTable(d: Buffer): Record<string, string> { const n = d.readUInt16BE(2), so = d.readUInt16BE(4), out: Record<string, string> = {}; for (let i = 0; i < n && 6 + i * 12 + 12 <= d.length; i++) { const o = 6 + i * 12, pl = d.readUInt16BE(o), id = d.readUInt16BE(o + 6), len = d.readUInt16BE(o + 8), off = so + d.readUInt16BE(o + 10); if (!NAMES[id] || out[NAMES[id]]) continue; const s = Buffer.from(d.subarray(off, off + len)); out[NAMES[id]] = clean(pl === 1 ? s.toString('latin1') : s.length % 2 ? s.toString('latin1') : s.swap16().toString('utf16le')).slice(0, 300); } return out; }
+export interface FontTable { tag: string; off: number; size: number; orig: number }
+export function woffTables(b: Buffer): FontTable[] { return Array.from({ length: b.readUInt16BE(12) }, (_, i) => { const o = 44 + i * 20; return { tag: L(b, o, 4), off: b.readUInt32BE(o + 4), size: b.readUInt32BE(o + 8), orig: b.readUInt32BE(o + 12) }; }); }
+/** WOFF → sfnt. */
+export function woffToSfnt(b: Buffer): Buffer { const ts = woffTables(b).sort((x, y) => (x.tag < y.tag ? -1 : 1)), n = ts.length, es = Math.floor(Math.log2(n)), head = Buffer.alloc(12 + n * 16); head.writeUInt32BE(b.readUInt32BE(4), 0); head.writeUInt16BE(n, 4); head.writeUInt16BE(2 ** es * 16, 6); head.writeUInt16BE(es, 8); head.writeUInt16BE(n * 16 - 2 ** es * 16, 10); const parts = [head]; let off = head.length; ts.forEach((t, i) => { const raw = b.subarray(t.off, t.off + t.size), d = t.size < t.orig ? inflateSync(raw, { maxOutputLength: Math.max(t.orig, 1) + 64 }) : raw, pd = Buffer.alloc((d.length + 3) & ~3); d.copy(pd); let sum = 0; for (let k = 0; k < pd.length; k += 4) sum = (sum + pd.readUInt32BE(k)) >>> 0; head.write(t.tag, 12 + i * 16, 'latin1'); head.writeUInt32BE(sum, 16 + i * 16); head.writeUInt32BE(off, 20 + i * 16); head.writeUInt32BE(d.length, 24 + i * 16); parts.push(pd); off += pd.length; }); return Buffer.concat(parts); }
+function sfnt(b: Buffer, at = 0): any {
+  const n = b.readUInt16BE(at + 4), tb = new Map<string, Buffer>(), sizes: string[] = [];
+  for (let i = 0; i < n && at + 12 + i * 16 + 16 <= b.length; i++) { const o = at + 12 + i * 16, t = L(b, o, 4), off = b.readUInt32BE(o + 8), sz = b.readUInt32BE(o + 12); tb.set(t, b.subarray(off, off + sz)); sizes.push(`${t.trim()} ${human(sz)}`); }
+  const out: any = { format: L(b, at, 4) === 'OTTO' ? 'OpenType (CFF)' : 'TrueType' }, nm = tb.get('name'), hd = tb.get('head'), mx = tb.get('maxp'), os = tb.get('OS/2'), fv = tb.get('fvar');
+  if (nm) Object.assign(out, nameTable(nm));
+  if (mx && mx.length >= 6) out.glyphes = mx.readUInt16BE(4);
+  if (hd && hd.length >= 54) { out.unites_par_em = hd.readUInt16BE(18); out.modifiee = new Date((Number(hd.readBigInt64BE(28)) - 2082844800) * 1000).toISOString().slice(0, 10); }
+  if (os && os.length >= 10) { out.graisse = os.readUInt16BE(4); const f = os.readUInt16BE(8); out.incorporation = f === 0 ? 'permise' : f & 2 ? 'restreinte' : f & 4 ? 'aperçu et impression' : f & 8 ? 'modifiable' : f; }
+  if (fv && fv.length >= 16) { const o = fv.readUInt16BE(4), c = fv.readUInt16BE(8), z = fv.readUInt16BE(10); out.axes = Array.from({ length: c }, (_, i) => `${L(fv, o + i * z, 4)} ${fv.readInt32BE(o + i * z + 4) / 65536}…${fv.readInt32BE(o + i * z + 12) / 65536}`); }
+  out.tables = sizes.join(', ');
+  return out;
+}
+function font(b: Buffer, type: string): any | null {
+  if (type === 'ttf' || type === 'otf') return sfnt(b);
+  if (type === 'ttc') { const n = b.readUInt32BE(8); return { format: 'collection', polices: Array.from({ length: Math.min(n, 64) }, (_, i) => { const { tables: _t, ...r } = sfnt(b, b.readUInt32BE(12 + i * 4)); void _t; return r; }) }; }
+  if (type === 'woff') { const s = sfnt(woffToSfnt(b)); return { ...s, format: `WOFF (${s.format})`, compresse: b.length, decompresse: b.readUInt32BE(16) }; }
+  if (type === 'woff2') return { format: 'WOFF 2', variante: L(b, 4, 4) === 'OTTO' ? 'CFF' : L(b, 4, 4) === 'ttcf' ? 'collection' : 'TrueType', tables: b.readUInt16BE(12), octets: b.length, decompresse: b.readUInt32BE(16), version: `${b.readUInt16BE(24)}.${b.readUInt16BE(26)}`, metadonnees: b.readUInt32BE(32) ? `${b.readUInt32BE(36)} octets` : 'aucune' };
+  return null;
+}
+
+/** Structure d'un média ; null si le type n'en est pas un. */
+export function mediaInfo(b: Buffer, type: string): any | null {
+  try {
+    switch (type) {
+      case 'mp4': case 'mov': case 'heic': case 'avif': case 'jp2': return bmff(b);
+      case 'mkv': return ebml(b);
+      case 'wav': case 'avi': case 'riff': case 'ani': return riff(b);
+      case 'iff': case 'aiff': return riff(b);
+      case 'ogg': return ogg(b); case 'flac': return flac(b); case 'mp3': return mp3(b); case 'flv': return flv(b); case 'midi': case 'mid': return midi(b);
+      case 'amr': return { format: L(b, 0, 9).includes('WB') ? 'AMR large bande' : 'AMR', octets: b.length };
+    }
+    return image(b, type) ?? font(b, type);
+  } catch (e: any) { if (e instanceof RangeError || e?.code === 'ERR_OUT_OF_RANGE' || e?.code === 'ERR_BUFFER_OUT_OF_BOUNDS') throw new Error('Média tronqué ou abîmé'); throw e; }
+}

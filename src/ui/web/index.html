@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>REA V2</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="top">
+  <div class="brand" aria-label="REA V2"><img src="icon.svg" alt="" width="22" height="22"><b>REA</b><span>V2</span></div>
+  <button id="btn-open" class="primary" title="Ouvrir un fichier (Ctrl+O)">Ouvrir</button>
+  <div id="targets" role="tablist" aria-label="Cibles ouvertes"></div>
+  <button id="btn-palette" title="Chercher une fonction, un outil, une action (Ctrl+K)"><span>Chercher…</span><kbd>Ctrl K</kbd></button>
+  <button id="btn-tools" title="Tous les outils">Outils</button>
+  <button id="btn-theme" class="icon" title="Thème clair ou sombre" aria-label="Changer de thème">◐</button>
+</header>
+<main id="main" class="no-left no-right">
+  <aside id="left" aria-label="Navigation">
+    <div class="pane-head"><input id="filter" type="search" placeholder="Filtrer (texte ou /regex/)" spellcheck="false" autocomplete="off"><select id="sort" aria-label="Trier"></select></div>
+    <div id="list" class="vlist" tabindex="0" role="listbox" aria-label="Éléments"></div>
+    <div id="list-info" class="pane-foot"></div>
+  </aside>
+  <div class="split" data-for="left" role="separator" aria-orientation="vertical"></div>
+  <section id="center">
+    <nav id="tabs" role="tablist" aria-label="Vues"></nav>
+    <div id="view" tabindex="-1"></div>
+  </section>
+  <div class="split" data-for="right" role="separator" aria-orientation="vertical"></div>
+  <aside id="right" aria-label="Références et notes"></aside>
+</main>
+<footer id="status"><span id="st-left"></span><span id="st-prog" hidden><progress id="st-bar" max="1" value="0"></progress><span id="st-msg"></span><button id="st-stop" class="link">arrêter</button></span><span id="st-right"></span></footer>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

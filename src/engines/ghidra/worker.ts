@@ -1,0 +1,109 @@
+// Fil d'exécution hébergeant une console du décompilateur Ghidra (WASM cloisonné).
+// La console est synchrone : on attend les requêtes avec Atomics.wait, sans rendre la main.
+import { workerData, receiveMessageOnPort, type MessagePort } from 'node:worker_threads';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { GhidraHost, type VFile } from './wasmhost.ts';
+import { slaToXmlV3, type OverflowFix } from '../sleigh/sla.ts';
+import { Sleigh } from '../sleigh/sleigh.ts';
+import { language, engineSpec, minimalLdefs } from '../sleigh/languages.ts';
+import { enginesDir } from '../../util/paths.ts';
+
+export interface WorkerInit {
+  port: MessagePort;
+  signal: SharedArrayBuffer;
+  langId: string;
+  compiler: string;
+  slaXml?: SharedArrayBuffer;
+  wasm?: WebAssembly.Module;
+  segments: { off: number; data: Uint8Array; len: number }[];
+  imageSize: number;
+}
+export interface WorkerRequest { id: number; state?: string; cmds: string[]; image?: { off: number; bytes: Uint8Array }[]; /** Nouvelle image : le fil passe d'une cible à une autre. */ segments?: WorkerInit['segments']; imageSize?: number }
+export interface WorkerResponse { id: number; outs?: string[]; error?: string; ms?: number; boot?: { slaXml?: SharedArrayBuffer }; mem?: number }
+
+const init = workerData as WorkerInit;
+const signal = new Int32Array(init.signal);
+const lang = language(init.langId);
+const comp = lang.compilers.find((c) => c.id === init.compiler) ?? lang.compilers[0];
+
+let xml: Uint8Array;
+if (init.slaXml) xml = new Uint8Array(init.slaXml);
+else {
+  let fix: OverflowFix | undefined;
+  if (lang.processor === 'x86') {
+    const sl = Sleigh.get(lang.id), of = sl.registers.get('OF'), sh = sl.registers.get('F15') ?? sl.registers.get('NT');
+    if (of && sh) fix = { space: sl.spaces[of.space].name, of: of.off, shadow: sh.off };
+  }
+  const b = slaToXmlV3(readFileSync(join(enginesDir(), 'sleigh', lang.sla)), fix);
+  const sab = new SharedArrayBuffer(b.length);
+  xml = new Uint8Array(sab);
+  xml.set(b);
+  init.port.postMessage({ id: 0, boot: { slaXml: sab } } satisfies WorkerResponse);
+}
+
+let state: Uint8Array = new Uint8Array(0);
+let segs = init.segments.slice().sort((a, b) => a.off - b.off), imageSize = init.imageSize;
+const image: VFile = {
+  get size() { return imageSize; },
+  read(off, len) {
+    const out = new Uint8Array(len);
+    let lo = 0, hi = segs.length - 1, i = -1;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (segs[m].off <= off) { i = m; lo = m + 1; } else hi = m - 1; }
+    for (let k = Math.max(0, i); k < segs.length && segs[k].off < off + len; k++) {
+      const s = segs[k], a = Math.max(off, s.off), b = Math.min(off + len, s.off + s.len);
+      if (b > a) out.set(s.data.subarray(a - s.off, b - s.off), a - off);
+    }
+    return out;
+  },
+};
+const files = new Map<string, VFile | Uint8Array>([
+  ['/spec/lang.sla', xml], ['/spec/lang.pspec', engineSpec(lang.pspec, lang.sla)], ['/spec/lang.cspec', engineSpec(comp.spec, lang.sla)],
+  ['/spec/lang.ldefs', minimalLdefs(lang)], ['/img.bin', image],
+  ['/state.xml', { get size() { return state.length; }, read: (o: number, l: number) => state.subarray(o, Math.min(state.length, o + l)) }],
+]);
+
+let req: WorkerRequest | null = null, queue: string[] = [], outs: string[] = [], cur = '', t0 = 0;
+const clean = (s: string) => {
+  const nl = s.indexOf('\n');
+  s = nl < 0 ? '' : s.slice(nl + 1);
+  return s.endsWith('[decomp]> ') ? s.slice(0, -10) : s;
+};
+let host: GhidraHost;
+function next(): string | null {
+  if (req) {
+    outs.push(clean(cur));
+    cur = '';
+    if (queue.length) return queue.shift()! + '\n';
+    init.port.postMessage({ id: req.id, outs, ms: performance.now() - t0, mem: host?.memoryBytes } satisfies WorkerResponse);
+    req = null;
+  }
+  for (;;) {
+    const seq = Atomics.load(signal, 0);
+    const m = receiveMessageOnPort(init.port);
+    if (m) {
+      const r = m.message as WorkerRequest | { stop: true };
+      if ('stop' in r) return null;
+      if (!r.cmds.length) { init.port.postMessage({ id: r.id, outs: [] } satisfies WorkerResponse); continue; }
+      req = r;
+      t0 = performance.now();
+      if (r.segments) { segs = r.segments.slice().sort((a, b) => a.off - b.off); imageSize = r.imageSize ?? 0; }
+      if (r.image) for (const p of r.image) { const s = segs.find((x) => p.off >= x.off && p.off < x.off + x.len); if (s) s.data.set(p.bytes, p.off - s.off); }
+      if (r.state !== undefined) state = new TextEncoder().encode(r.state);
+      queue = [...r.cmds];
+      outs = [];
+      cur = '';
+      return queue.shift()! + '\n';
+    }
+    Atomics.wait(signal, 0, seq);
+  }
+}
+
+try {
+  const wasm = init.wasm ?? new WebAssembly.Module(readFileSync(join(enginesDir(), 'ghidra', 'decompile.wasm')));
+  host = new GhidraHost(wasm, { files, stdin: next, stdout: (s) => { cur += s; } });
+  host.run(['-s', '/spec']);
+} catch (e: any) {
+  init.port.postMessage({ id: (req as WorkerRequest | null)?.id ?? -1, error: String(e?.stack ?? e) + (cur ? `\n${cur.slice(-400)}` : '') } satisfies WorkerResponse);
+}
+init.port.close();
