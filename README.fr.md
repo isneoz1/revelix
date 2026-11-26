@@ -54,7 +54,7 @@ node bin/revelix.mjs app.exe         # ouvre n'importe quel fichier : identité,
 node bin/revelix.mjs ui              # interface web locale
 ```
 
-Une commande disponible partout : `npm install -g github:isneoz1/revelix`, puis simplement `revelix app.exe`.
+Une commande disponible partout : `npm install -g github:isneoz1/revelix` (ou le paquet joint à la [dernière version](https://github.com/isneoz1/revelix/releases/latest)), puis simplement `revelix app.exe`.
 
 **Trois commandes à retenir :** `revelix <fichier>` (résumé et suite conseillée), `revelix help <outil>`, `revelix tools`.
 

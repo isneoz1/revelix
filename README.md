@@ -54,7 +54,7 @@ node bin/revelix.mjs app.exe         # open any file: identity, protections, nex
 node bin/revelix.mjs ui              # local web interface
 ```
 
-Prefer a global command? `npm install -g github:isneoz1/revelix`, then simply `revelix app.exe`.
+Prefer a global command? `npm install -g github:isneoz1/revelix` (or the package attached to the [latest release](https://github.com/isneoz1/revelix/releases/latest)), then simply `revelix app.exe`.
 
 **Three commands to remember:** `revelix <file>` (summary + suggested next steps), `revelix help <tool>`, `revelix tools`.
 
