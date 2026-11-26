@@ -33,6 +33,7 @@
     "src",
     "engines",
     "docs",
+    "!docs/media",
     "README.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
@@ -50,7 +51,8 @@
     "prepack": "node scripts/build.mjs",
     "parity": "node scripts/parity.mjs",
     "docs": "node scripts/reference.mjs && node scripts/parity.mjs",
-    "media": "node scripts/media.ts"
+    "media": "node scripts/media.ts",
+    "prepare": "node scripts/build.mjs"
   },
   "dependencies": {
     "@run-slicer/vf": "0.7.0-1.12.0",
