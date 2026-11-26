@@ -1,0 +1,103 @@
+# Architecture
+
+Revelix is a single Node.js package written in TypeScript and executed directly by Node (type stripping, no build step needed). One registry of tools feeds three front ends; heavy engines run as WebAssembly in worker threads.
+
+```mermaid
+flowchart LR
+  subgraph Front["Front ends"]
+    AI["AI client<br/>MCP stdio / HTTP"]
+    CLI["revelix CLI"]
+    UI["Web UI<br/>(local, token)"]
+  end
+  subgraph Core["Core"]
+    REG["Registry<br/>120 tools · schemas · validation"]
+    SES["Session<br/>targets · policy · slots cache"]
+    DB[("Knowledge base<br/>SQLite: notes, evidence,<br/>questions, signatures")]
+  end
+  subgraph Readers["Readers (pure TypeScript)"]
+    FMT["formats/ · archive/<br/>300+ types, nested files"]
+    NAT["native/<br/>PE · ELF · Mach-O · raw"]
+    MAN["managed/ · mobile/ · web/<br/>.NET · Java/DEX · Python · Wasm ·<br/>Hermes · BEAM · Lua · LLVM · SWF · JS"]
+  end
+  subgraph Engines["Engines (WebAssembly / JS)"]
+    GH["Ghidra decompiler<br/>worker pool"]
+    SL["SLEIGH<br/>lifter · disassembler"]
+    OTH["iced-x86 · YARA-X · Z3 ·<br/>Vineflower · evmole"]
+  end
+  RUST["rust/<br/>C → Rust · verification"]
+  AI --> REG
+  CLI --> REG
+  UI --> REG
+  REG --> SES
+  SES --> DB
+  SES --> FMT
+  SES --> NAT
+  SES --> MAN
+  NAT --> SL
+  NAT --> GH
+  GH --> RUST
+  MAN --> OTH
+  NAT --> OTH
+```
+
+## One tool, three front ends
+
+A tool is one object in `src/tools/def-*.ts`:
+
+```ts
+{ name: 'call_args', group: 'flow', title: 'Arguments des appels', core: true, slow: true,
+  desc: '…', input: { target: TARGET, func: t.req('fonction ou import appelé'), … },
+  run: async (args, ctx) => ({ data, text, limits, next }) }
+```
+
+- `src/core/schema.ts` turns `input` into a JSON Schema (MCP), command-line options (CLI) and form fields (web UI), and validates every call.
+- `src/core/registry.ts` runs the tool, applies the permission it declares (`perm`), turns low-level read errors into clear messages, stores the result as evidence (`ev_…`) and computes the `next` suggestions.
+- `src/mcp/server.ts` (MCP over stdio/HTTP), `src/cli/main.ts` and `src/ui/` (HTTP API + static UI) are thin adapters around the registry.
+
+## Session and knowledge
+
+`src/core/session.ts` holds the open **targets** (a file, a nested entry such as `app.apk!lib/x86/libfoo.so`, or a raw image with a chosen processor). Each target lazily builds what tools need — program, analysis, strings, decompiler — and caches derived objects in **slots**, released under memory pressure. The **policy** (exec, network, device, write) is checked here.
+
+`src/core/db.ts` is a SQLite database (Node's built-in `node:sqlite`) in the data folder: annotations (names, comments, prototypes, types, bookmarks), evidence, open questions, function signatures. Everything is keyed by the file's SHA-256, so work survives across sessions and is re-applied to the decompiler.
+
+## Native pipeline
+
+1. **Loading** (`src/native/program.ts`, `loaders.ts`, `objects.ts`): PE, ELF, Mach-O (fat), COFF objects and archives, raw images, firmware maps. Imports, exports, relocations, PLT stubs, symbols.
+2. **Debug information** (`debuginfo.ts`, `pdb.ts`, `dwarf.ts`, `go.ts`, `linkmap.ts`): PDB, DWARF 2–5, dSYM, Go pclntab, MiniDebugInfo, linker map files.
+3. **Analysis** (`analyze.ts`): function discovery from entry points, symbols, exception tables and prologues; a fast x86/x64 decoder (`x86.ts`) and an ARM64 decoder; every other processor goes through SLEIGH p-code with constant propagation. Jump tables, tail calls, no-return functions, position-independent i386 code (`pic32.ts`), cross-references.
+4. **Decompilation** (`decompile.ts`, `src/engines/ghidra/`): the Ghidra decompiler compiled to WebAssembly runs in a pool of worker threads. Revelix sends it a state document (`state.ts`): functions, prototypes from the API database (`apidb.ts`: Win32, libc, JNI…), typed data, strings, jump tables, user annotations. The C output is post-processed (names, string literals, Objective-C syntax).
+5. **Rust** (`src/rust/`): the C output is parsed (`cparse.ts`) and rewritten as Rust (`emit.ts`, `control.ts`) with structures inferred from field accesses, panics rebuilt from their locations, then checked against the binary (`verify.ts`: calls, literals, positions, flow).
+
+## Managed and bytecode
+
+Each language has its own reader and decompiler in `src/managed/` (`.NET` IL → C#, Python, WebAssembly, Hermes, BEAM, Lua, LLVM bitcode, SWF/ABC, OCaml…) and `src/mobile/` (APK, AXML, DEX, DEX → class files for Vineflower). They share a control-flow structurer (`managed/structure.ts`) that rebuilds `if`, loops, `switch`, short-circuit conditions and ternaries.
+
+## Formats and containers
+
+`src/formats/identify.ts` recognises more than 300 types by signature, footer and structure. `src/archive/` opens containers recursively (archives, disk images, file systems, firmware, mobile packages) with codecs written in TypeScript (`codecs.ts`, `lzfse.ts`: LZMA/LZMA2/XZ, bzip2, LZ4, LZFSE, Snappy…) plus Node's built-in deflate, brotli and zstd. `src/formats/decode.ts` gives a structured view of data formats.
+
+## Performance
+
+- `node scripts/build.mjs` bundles everything into `dist/` (startup ≈ 0.1 s); without it, Node runs the TypeScript sources directly.
+- The Ghidra decompiler and Vineflower run in pools of worker threads (`src/util/workers.ts`, `REVELIX_WORKERS`), so several functions or classes are decompiled at once.
+- Analysis has a time budget (`REVELIX_ANALYSIS_MS`) and partial results are reported as such.
+- Results are cut at `REVELIX_MAX_TOKENS` for AI clients, with `offset`/`limit` and evidence to continue.
+
+## Directory map
+
+| Folder | Role |
+|---|---|
+| `bin/` | `revelix` launcher (`rea2` kept as an alias) |
+| `src/core/` | registry, schemas, session, database, rendering, settings |
+| `src/tools/` | the 120 tool definitions |
+| `src/native/` | binary loading, analysis, decompiler front end, types, symbols |
+| `src/engines/` | Ghidra WebAssembly host and SLEIGH |
+| `src/rust/` | Rust translation and verification |
+| `src/managed/`, `src/mobile/`, `src/web/` | managed languages, Android, JavaScript |
+| `src/archive/`, `src/formats/` | containers and file formats |
+| `src/dynamic/`, `src/external/` | emulator, DevTools, devices, external tools, federation |
+| `src/mcp/`, `src/cli/`, `src/ui/` | front ends |
+| `engines/` | WebAssembly decompiler, SLEIGH specifications, type databases |
+| `tests/` | automated tests (`npm test`) |
+| `scripts/` | build, documentation, media and data generators; `scripts/dev/` quality checkers |
+| `docs/` | reference, guides, media |

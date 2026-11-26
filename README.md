@@ -1,139 +1,177 @@
-# Revelix
+<p align="center">
+  <img src="docs/media/banner.svg" alt="Revelix — reverse engineer anything, natively, with AI" width="100%">
+</p>
 
-Plateforme de rétro-ingénierie qui tient dans un seul paquet Node.js : décompilateur natif pour 137 spécifications de processeur, décompilateur Rust, .NET, Java, Android, Python, WebAssembly, Flash, Hermes, Lua, Erlang, Ethereum, bitcode LLVM, nuanceurs graphiques, et plusieurs centaines de formats de fichiers.
+<p align="center">
+  <b>The open reverse-engineering platform built for humans <i>and</i> AI agents.</b><br>
+  Decompile, explore and explain any binary — native code, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware and 300+ file formats — from one engine, served as an <b>MCP server</b>, a <b>command line</b> and a <b>web interface</b>.
+</p>
 
-La même boîte à outils s'utilise de trois façons :
+<p align="center">
+  <a href="https://github.com/isneoz1/revelix/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/isneoz1/revelix/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-e0703a"></a>
+  <img alt="Node.js ≥ 22.18" src="https://img.shields.io/badge/node-%E2%89%A5%2022.18-3c873a">
+  <img alt="120 tools" src="https://img.shields.io/badge/tools-120-7b61ff">
+  <img alt="MCP ready" src="https://img.shields.io/badge/MCP-ready-0a84ff">
+  <img alt="No Java, no Python" src="https://img.shields.io/badge/no%20Java%20%C2%B7%20no%20Python-%E2%9C%93-2ea043">
+</p>
 
-- **serveur MCP** pour une IA (Claude Code, Cursor, VS Code…) ;
-- **ligne de commande** `revelix` ;
-- **interface web** locale.
+<p align="center">
+  <a href="docs/media/revelix-demo.mp4"><b>▶ Watch the 60-second video</b></a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="docs/MCP.md">Use with AI</a> ·
+  <a href="docs/REFERENCE.md">All 120 tools</a> ·
+  <a href="README.fr.md">🇫🇷 Version française</a>
+</p>
 
-Aucun Java, Python, compilateur ni service distant n'est nécessaire. Les moteurs (Ghidra, Vineflower, Z3, YARA-X…) sont embarqués en WebAssembly ou en JavaScript. Rien n'est exécuté ni envoyé sur le réseau sans autorisation.
+<p align="center">
+  <img src="docs/media/demo.png" alt="Revelix in action: decompiled C with exact JNI types, Android manifest, Rust decompilation, control-flow graph, call arguments, tool catalogue" width="92%">
+</p>
 
-Projet indépendant, inspiré de [REA](https://github.com/morluto/rea) (MIT). La correspondance avec ses 263 outils est dans [docs/PARITE.md](docs/PARITE.md).
+> **Real software, real output.** Every image on this page was produced by Revelix itself on open-source programs — the Termux Android app (GPL-3.0), Rollup's Rust native module (MIT) and esbuild (MIT) — by [`scripts/media.ts`](scripts/media.ts). Nothing is mocked.
 
-## Installation
+---
 
-Node.js 22.18 ou plus récent.
+## Why Revelix?
+
+- **One engine, three faces.** Every capability is a single tool definition served identically to an AI (MCP), to your terminal (`revelix …`) and to a local web UI. 120 tools, one behaviour.
+- **Real decompilers, zero heavy dependencies.** The Ghidra decompiler runs compiled to WebAssembly with 180 SLEIGH processor variants; a C#, Java, Python, Hermes, BEAM, WebAssembly, ActionScript and **Rust** decompiler sit beside it. No Java, no Python, no IDA licence: `npm install` and go.
+- **Made for AI agents.** A compact default profile (45 tools + `find_tools` / `call_tool` to reach the rest), every result stamped with an evidence id (`ev_…`) the model can re-read, content from targets flagged as untrusted, progress and cancellation over MCP.
+- **Rust decompilation that checks itself.** Panics rebuilt with `file:line`, `&str` literals, `match`, labelled loops, inferred structs — and each function is verified against the binary (calls, literals, positions, flow) and labelled *complete*, *partial* or *fallback*.
+- **Safe by default.** Samples are parsed, never executed. Network, execution, device access and writes are off until you allow them (`revelix policy`). Everything stays on your machine.
+- **Fluid.** Starts in about 0.1 s, analyses a 6 MB library in about 2 s, decompiles in parallel workers, and opens nested files straight from archives, APKs and firmware.
+
+## Quick start
+
+Requires **Node.js 22.18 or newer** (Windows, Linux, macOS).
 
 ```sh
+git clone https://github.com/isneoz1/revelix && cd revelix
 npm install
-node scripts/build.mjs      # facultatif : démarrage plus rapide (0,1 s)
-node bin/revelix.mjs doctor    # vérifie les moteurs
+node bin/revelix.mjs doctor          # checks every engine (≈ 2 s)
+node bin/revelix.mjs app.exe         # open any file: identity, protections, next steps
+node bin/revelix.mjs ui              # local web interface
 ```
 
-Pour disposer de la commande `revelix` partout : `npm link`.
+Prefer a global command? `npm install -g github:isneoz1/revelix`, then simply `revelix app.exe`.
 
-## Premiers pas
+**Three commands to remember:** `revelix <file>` (summary + suggested next steps), `revelix help <tool>`, `revelix tools`.
+
+## Use it with your AI (MCP)
 
 ```sh
-revelix open app.exe                       # identité et étapes conseillées
-revelix functions app.exe --sort size      # fonctions
-revelix decompile app.exe main             # pseudo-C
-revelix rust_info app.exe                  # rustc, crates, versions
-revelix rust_decompile app.exe ma_crate::run
-revelix rust_project app.exe --out sortie  # tout le code du projet en Rust
-revelix dotnet lib.dll --view type --name Espace.Classe
-revelix android app.apk --view manifest
-revelix unpack firmware.bin                # contenu d'une archive, d'une image, d'un micrologiciel
-revelix extract_firmware firmware.bin --out sortie
-revelix decode fichier                     # tout format de données
-revelix call_args app.exe GetProcAddress   # ce que reçoit chaque appel d'une API
-revelix read app.exe 0x140000000 --type IMAGE_DOS_HEADER   # mémoire lue selon un type C
-revelix cpu_guess dump.bin                 # processeur d'un code brut, puis open --lang
-revelix stack_strings app.exe              # chaînes construites sur la pile
-revelix xor_search app.exe                 # texte masqué par XOR ou addition d'un octet
-revelix export_names app.exe --format idapython   # noms et commentaires vers IDA, Ghidra, x64dbg…
-revelix help <outil>                       # aide d'un outil
-revelix tools                              # catalogue complet
+revelix setup                    # shows the configuration for each detected client
+revelix setup claude --write     # writes it (a backup of the previous file is kept)
 ```
 
-## Avec une IA (MCP)
+Supported out of the box: **Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline, LM Studio**, and any project via `.mcp.json` (already present in this repository). Then just ask:
 
-Le fichier `.mcp.json` du projet suffit pour Claude Code ouvert dans ce dossier. Ailleurs :
+> *“Open termux.apk, list the native methods and explain what `createSubprocess` does.”*
+> *“Which API names does this DLL resolve with GetProcAddress?”*
+> *“Decompile this Rust binary's project code and tell me where it panics.”*
 
-```sh
-revelix setup                  # montre la configuration de chaque client détecté
-revelix setup claude --write   # l'écrit (une copie de l'ancien fichier est gardée)
-```
+Details, profiles, the HTTP transport and the security model: **[docs/MCP.md](docs/MCP.md)**.
 
-Le serveur présente 45 outils essentiels, plus `find_tools` et `call_tool` pour atteindre les autres : le catalogue reste petit. `revelix mcp --profile full` les montre tous ; `revelix mcp --http` ouvre un point d'accès HTTP local protégé par jeton.
+## See it
 
-## Interface web
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/02-pseudo-c.png" alt="Decompiled C"><br><b>Readable C.</b> Exact JNI signature recovered from the APK's DEX, real strings, named imports.</td>
+    <td width="50%"><img src="docs/media/05-rust.png" alt="Rust decompilation"><br><b>Rust, verified.</b> Source file and line, inferred structs, checks passed.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/01-android.png" alt="Android"><br><b>Android & iOS.</b> Manifest, permissions, components, signatures, JNI map.</td>
+    <td><img src="docs/media/03-graph.png" alt="Graph"><br><b>Graphs.</b> Control flow and call graphs for every function.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/06-go.png" alt="Go"><br><b>Go.</b> Version, modules, functions by package.</td>
+    <td><img src="docs/media/07-tools.png" alt="Tools"><br><b>120 tools</b> in the UI, the CLI and over MCP.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/09-cli-call-args.png" alt="call_args"><br><b>What does each call receive?</b> <code>call_args</code></td>
+    <td><img src="docs/media/10-cli-cpu-guess.png" alt="cpu_guess"><br><b>Raw firmware?</b> <code>cpu_guess</code> finds the processor.</td>
+  </tr>
+</table>
 
-`revelix ui` ouvre une interface locale : arbre des fonctions ou des classes, pseudo-C, Rust, assembleur, graphes, références, chaînes, hexadécimal, annotations, et tous les outils.
+## What it does
 
-## Ce qui est couvert
-
-| Domaine | Contenu |
+| Area | Highlights |
 |---|---|
-| Natif | PE, ELF, Mach-O, COFF, bibliothèques statiques, DOS, NE, LE, Amiga, Mac classique, consoles, micrologiciels (Cortex-M, ESP32, RP2040…) ; désassemblage, pseudo-C, p-code, graphes, références, types, PDB, DWARF, dSYM, Go, RTTI C++, Objective-C, Swift |
-| Rust | version de rustc, crates, positions source, fonctions par origine, traduction en Rust vérifiée, projet complet ; aussi pour WebAssembly et les rlib |
-| Langages gérés | .NET (C#, IL, PDB portables), Java/Kotlin, DEX/smali, Python 2.7 à 3.14, WebAssembly, Hermes, Lua 5.1 à 5.4 et LuaJIT, BEAM, EVM, IL2CPP, Dart (instantanés), V8 (en-têtes), bitcode LLVM, Flash ActionScript 3 |
-| Formats | archives (ZIP, 7z, RAR, TAR, CAB, NSIS, UPX, MSI…), disques virtuels, systèmes de fichiers (ext, XFS, F2FS, FAT, exFAT, NTFS, HFS+, APFS, SquashFS, EROFS, UBIFS…), images Android et Apple, micrologiciels de constructeurs, documents Office et PDF, SQLite, Parquet, Avro, ORC, Arrow, HDF5, registre et journaux Windows, médias, polices, clés, modèles d'IA |
-| Graphique | SPIR-V (désassemblage et GLSL reconstitué), DXBC (SM4/SM5), DXIL, Metal, CUDA, AMD |
-| Mobile | APK (manifeste, ressources, signatures, JNI), IPA, NIB, Assets.car, HarmonyOS |
-| Web | JavaScript (débundlage, désobfuscation sans exécution, graphe), HAR, mitmproxy, Fiddler, qlog, OpenAPI, navigateur en direct (DevTools), Electron |
-| Réseau et matériel | pcap, Bluetooth HCI, protobuf, 23 décodeurs de signaux logiques (UART, I²C, SPI, CAN, USB…) |
-| Analyse | émulation, solveur Z3, YARA, constantes de chiffrement, comparaison de versions, transfert de noms, couverture, recherche de fonctions semblables |
-| Défense | protections compilées, secrets et traces laissés dans une version livrée |
-| Traçabilité | preuves identifiées par empreinte, questions ouvertes, export, import, comparaison, vérification d'attentes |
+| **Native code** | PE, ELF, Mach-O, COFF, raw images, 180 processor variants (x86/x64, ARM/Thumb, AArch64, MIPS, PowerPC, RISC-V, SPARC, 68k, AVR, MSP430, LoongArch, Xtensa, 6502, Z80…). Function discovery, jump tables, cross-references, position-independent i386 code, pseudo-C, assembly, p-code, CFG/call graphs, C++ RTTI classes, emulation of any function, Z3 solver, assembler and patching. |
+| **Rust** | `rust_info` (rustc version, crates, source files), `rust_decompile` with verification levels, `rust_project` rebuilds a whole source tree with `Cargo.toml`. |
+| **.NET** | C# decompiler (no-loss checked on 41,653 methods), IL, resources, P/Invoke, portable PDB. |
+| **Java & Android** | Vineflower embedded + fallback decompiler, DEX/APK/AAB, manifest, permissions, v1–v3 signatures, JNI map with exact C prototypes applied to the native libraries. |
+| **iOS & macOS** | IPA/app bundles, entitlements, provisioning, Objective-C classes, compiled NIBs, Assets.car. |
+| **Bytecode** | Python 2.7–3.14 (source rebuilt), WebAssembly (MVP→GC/exceptions), Hermes, BEAM/Erlang, Lua 5.1–5.4 & LuaJIT, LLVM bitcode, Flash/ActionScript 3, EVM, IL2CPP metadata, Dart and V8 snapshots, OCaml bytecode (disassembly). |
+| **Go** | Version, build settings, modules, functions by package, types. |
+| **Firmware & file systems** | Recursive extraction: UEFI, vendor headers, squashfs, ext2/3/4, XFS, F2FS, exFAT, APFS, HFS+, UBI/UBIFS, JFFS2, YAFFS, CPIO, Android sparse/super/boot images, UPX unpacking… |
+| **Archives & documents** | ZIP, 7z, RAR, TAR, CAB, ISO, WIM, DMG, VHD(X)/VMDK/QCOW2, PDF objects and scripts, Office/OLE macros, MSI. |
+| **Data & forensics** | Parquet, Avro, ORC, Arrow, HDF5, SQLite, LevelDB, ESE; EVTX, registry hives, Prefetch, LNK, USN, minidumps, browser and macOS artefacts, plists, protobuf without schema… |
+| **Network & web** | pcap/pcapng (flows, DNS, TLS SNI, HTTP), HAR, mitmproxy, Fiddler, QUIC qlog, OpenAPI; JavaScript beautify/deobfuscate/debundle (webpack, Metro, Browserify). |
+| **Hunting & triage** | YARA-X, crypto constants, secrets, stack strings, XOR/ADD-hidden text, CPU guessing for raw code, protections (ASLR, NX, RELRO, CFG, CET…), capabilities. |
+| **Interop** | Import PDB, DWARF, dSYM and linker `.map` files (MSVC, IDA, GNU ld, lld, ld64); export names and comments to **IDA, Ghidra, Binary Ninja, rizin/radare2, x64dbg** or CSV. Federate other MCP servers. |
 
-## Droits
+The complete list, with every parameter: **[docs/REFERENCE.md](docs/REFERENCE.md)** · one line per tool: **[docs/OUTILS.md](docs/OUTILS.md)**.
 
-Tout ce qui agit hors de l'analyse demande un accord explicite :
-
-| Droit | Par défaut | Permet |
-|---|---|---|
-| `write` | autorisé | écrire des fichiers (jamais par-dessus un fichier existant) |
-| `exec` | interdit | lancer un logiciel externe, un débogueur |
-| `network` | interdit | télécharger des symboles, monter un serveur distant |
-| `device` | interdit | agir sur un appareil Android |
+## Command line
 
 ```sh
-revelix policy                 # état
-revelix policy allow exec      # accorder
-revelix policy deny exec       # retirer
+revelix app.exe                                   # open & summarise (any format)
+revelix decompile app.exe main                    # pseudo-C
+revelix call_args app.exe GetProcAddress          # arguments at every call site
+revelix read app.exe 0x140000000 --type IMAGE_DOS_HEADER
+revelix rust_decompile app my_crate::run          # Rust
+revelix android app.apk --view jni                # native methods + exact C prototypes
+revelix unpack firmware.bin                       # what is inside
+revelix extract_firmware firmware.bin --out out   # everything, recursively
+revelix cpu_guess dump.bin                        # which CPU is this raw code for?
+revelix stack_strings malware.exe                 # strings built on the stack
+revelix export_names app.exe --format idapython   # names & comments for IDA
+revelix help <tool>                               # help for any tool
 ```
 
-Les droits ne se changent jamais depuis une IA. Le contenu des cibles est toujours traité comme des données : un texte qui ressemble à des instructions est signalé.
+Add `--json` for machine-readable output. The interface and tool output are in French; an English localisation is welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
-## Réglages
+## Security and privacy
 
-`revelix settings` montre et change les limites (processus, durée d'analyse, mémoire, longueur des résultats). Variables utiles : `REVELIX_HOME` (dossier de données), `REVELIX_WORKERS`, `REVELIX_ANALYSIS_MS`, `REVELIX_MAX_TOKENS`, `REVELIX_MAX_FILE`, `REVELIX_PORT`, `REVELIX_TOKEN`, `REVELIX_PROFILE`, `REVELIX_SYMBOL_SERVERS`, `REVELIX_DEBUG`.
+- **Untrusted input by design.** Files are parsed by memory-safe readers with bounds checks; fuzzed with more than 150,000 hostile inputs without an internal error or hang.
+- **Nothing runs, nothing leaves.** Execution, network, device access and file writes are separate permissions, off by default (`revelix policy allow exec|network|device|write`).
+- **AI-safe output.** Content extracted from targets is marked as untrusted data in MCP results, so agents do not follow instructions hidden in binaries.
+- Report a vulnerability: **[SECURITY.md](SECURITY.md)**.
 
-Les données (annotations, preuves, cache) sont dans le dossier indiqué par `revelix status`. `revelix forget` les efface.
+## Quality
 
-## Limites à connaître
-
-- Une décompilation ne rend pas le source d'origine : noms de variables, commentaires, macros et types effacés à la compilation sont perdus, sauf informations de débogage. Le Rust produit est vérifié (appels, littéraux, positions, flot), pas garanti compilable tel quel.
-- `rust_decompile` indique pour chaque fonction le niveau atteint (complet, partiel, secours) et ce qui manque.
-- Un binaire protégé par une machine virtuelle commerciale reste illisible sans travail manuel. Les contenus chiffrés demandent leur clé.
-- Reconnus mais non ouverts : StuffIt 5, ACE, cromfs, Pack200, bytecode mruby, YARV et GDScript, cache PHP. Le bytecode OCaml est désassemblé (exécutables ocamlrun, objets .cmo) mais pas décompilé. `revelix external` indique le logiciel adapté.
-- s390x : identification seulement, sans désassemblage.
-- L'observation d'interface graphique est limitée à Windows ; macOS et Linux ne sont pas couverts nativement.
-
-## Développement
-
-```sh
-npm run typecheck
-npm test                                     # essais autonomes
-REVELIX_SAMPLES=/chemin/echantillons npm test   # plus, sur de vrais fichiers
-npm run build
-```
-
-Le code est en TypeScript exécuté directement par Node. Un outil est une seule définition (`src/tools/def-*.ts`), reprise par MCP, la ligne de commande et l'interface web. Vérificateurs supplémentaires (fuzz, pertes de décompilation, protocole MCP) : [scripts/dev](scripts/dev/README.md).
-
-| Dossier | Rôle |
+| Check | Result |
 |---|---|
-| `src/core` | registre, schémas, session, base de connaissances, réglages |
-| `src/native`, `src/engines` | analyse native, SLEIGH, moteur Ghidra |
-| `src/rust` | décompilateur Rust |
-| `src/managed`, `src/mobile`, `src/web` | langages gérés, mobile, JavaScript |
-| `src/archive`, `src/formats` | conteneurs et formats |
-| `src/dynamic`, `src/external` | émulation, navigateur, appareils, logiciels externes |
-| `src/mcp`, `src/cli`, `src/ui` | serveur, ligne de commande, interface web |
+| Automated tests | 78 tests (`npm test`) on Linux, macOS and Windows in CI |
+| End-to-end scenario | 226 tool calls on real files |
+| C# decompiler | 0 lost calls/fields/strings on 41,653 methods |
+| Hermes / BEAM / WebAssembly | 0 losses on 72,116 / 13,983 / 2,432 functions |
+| Python | 4 imperfect functions out of 51,147 |
+| Rust decompiler | verification levels reported per function (calls, literals, positions, flow) |
+| CPU guessing | 49 / 49 real binaries, 0 false positive on random data |
+| Robustness | ≈ 150,000 fuzzed inputs, 0 internal error |
 
-## Licence
+How each number is measured: [CONTRIBUTING.md](CONTRIBUTING.md#quality-checks).
 
-[MIT](LICENSE). Composants tiers : [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+## Honest limits
+
+A decompiler cannot give back the original source: names, comments and types erased by the compiler stay lost unless debug information exists. Revelix does not open StuffIt 5, ACE, cromfs, Pack200, mruby, YARV, GDScript or the PHP opcache yet; s390x code is identified but not disassembled; GUI observation is Windows-only. Binaries protected by commercial virtualisation stay hard to read.
+
+## Documentation
+
+| Document | Content |
+|---|---|
+| [docs/REFERENCE.md](docs/REFERENCE.md) | every tool and parameter |
+| [docs/MCP.md](docs/MCP.md) | AI clients, profiles, HTTP transport, evidence |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | how it works inside |
+| [docs/PARITE.md](docs/PARITE.md) | mapping with the 263 tools of the original REA |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | development, tests, adding a tool |
+| [CHANGELOG.md](CHANGELOG.md) | versions |
+| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | embedded engines and licences |
+
+## Credits
+
+Revelix is an independent MIT-licensed rewrite inspired by [REA — Reverse Engineer Anything](https://github.com/morluto/rea). It embeds the [Ghidra](https://github.com/NationalSecurityAgency/ghidra) decompiler and SLEIGH specifications (Apache-2.0), [Vineflower](https://github.com/Vineflower/vineflower), [YARA-X](https://github.com/VirusTotal/yara-x), [Z3](https://github.com/Z3Prover/z3) and [iced](https://github.com/icedland/iced). Full list: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+**License:** [MIT](LICENSE). Use it only on software you are allowed to analyse.

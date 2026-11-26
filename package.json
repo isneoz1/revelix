@@ -35,7 +35,10 @@
     "docs",
     "README.md",
     "LICENSE",
-    "THIRD_PARTY_NOTICES.md"
+    "THIRD_PARTY_NOTICES.md",
+    "README.fr.md",
+    "CHANGELOG.md",
+    "SECURITY.md"
   ],
   "scripts": {
     "start": "node bin/revelix.mjs",

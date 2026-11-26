@@ -1,0 +1,21 @@
+name: Feature request / Proposer une amélioration
+description: A format, a processor, a tool or an improvement / Un format, un processeur, un outil, une amélioration
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like Revelix to do? / Que devrait faire Revelix ?
+      description: The problem you are solving, with an example file or format specification if possible.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today? / Comment faites-vous aujourd'hui ?
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contribution
+      options:
+        - label: I can help implement or test it / Je peux aider à le réaliser ou l'essayer
