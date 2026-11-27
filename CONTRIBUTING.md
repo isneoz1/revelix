@@ -8,7 +8,7 @@ Thank you for helping! Bug reports with a sample file, new format readers, decom
 git clone https://github.com/isneoz1/revelix && cd revelix
 npm install
 npm run typecheck      # TypeScript, no emit
-npm test               # automated tests (≈ 30 s)
+npm test               # automated tests (91, a few seconds to a minute)
 node bin/revelix.mjs doctor
 ```
 

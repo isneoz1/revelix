@@ -1,18 +1,18 @@
 # Référence des outils
 
-Les 120 outils de Revelix, groupe par groupe. Chacun s'appelle de la même façon depuis une IA (MCP), la ligne de commande (`revelix <outil> <fichier> --paramètre valeur`) et l'interface web. Document produit par `npm run docs` à partir du registre : il suit toujours le code.
+Les 128 outils de Revelix, groupe par groupe. Chacun s'appelle de la même façon depuis une IA (MCP), la ligne de commande (`revelix <outil> <fichier> --paramètre valeur`) et l'interface web. Document produit par `npm run docs` à partir du registre : il suit toujours le code.
 
 **Légende** — ⭐ présent dans le profil MCP par défaut (les autres restent joignables par `find_tools` puis `call_tool`, ou avec `--profile full`) · ⏳ long (progression, annulable) · ✍️ écrit un fichier ou la base locale · 🔒 demande un droit (`revelix policy allow …`).
 
 ## Sommaire
 
 - [Session et cibles](#session-et-cibles) —[`open`](#open), [`targets`](#targets), [`close`](#close), [`status`](#status), [`languages`](#languages), [`settings`](#settings), [`tools`](#tools)
-- [Code natif](#code-natif) —[`inspect`](#inspect), [`functions`](#functions), [`function`](#function), [`decompile`](#decompile), [`decompile_all`](#decompile_all), [`disassemble`](#disassemble), [`pcode`](#pcode), [`instruction`](#instruction), [`go`](#go)
+- [Code natif](#code-natif) —[`inspect`](#inspect), [`functions`](#functions), [`function`](#function), [`decompile`](#decompile), [`decompile_all`](#decompile_all), [`disassemble`](#disassemble), [`pcode`](#pcode), [`instruction`](#instruction), [`go`](#go), [`signature`](#signature)
 - [Flot et graphes](#flot-et-graphes) —[`xrefs`](#xrefs), [`callgraph`](#callgraph), [`cfg`](#cfg), [`call_args`](#call_args), [`calls`](#calls), [`trace`](#trace), [`slice`](#slice)
-- [Données et recherche](#données-et-recherche) —[`read`](#read), [`search_bytes`](#search_bytes), [`strings`](#strings), [`search_code`](#search_code), [`demangle`](#demangle), [`address`](#address), [`deps`](#deps), [`stack_strings`](#stack_strings), [`xor_search`](#xor_search)
-- [Types et annotations](#types-et-annotations) —[`annotate`](#annotate), [`types`](#types), [`symbols`](#symbols), [`pdb`](#pdb), [`dwarf`](#dwarf), [`classes`](#classes), [`export_names`](#export_names)
+- [Données et recherche](#données-et-recherche) —[`read`](#read), [`search_bytes`](#search_bytes), [`strings`](#strings), [`search_code`](#search_code), [`demangle`](#demangle), [`address`](#address), [`deps`](#deps), [`stack_strings`](#stack_strings), [`xor_search`](#xor_search), [`transform`](#transform)
+- [Types et annotations](#types-et-annotations) —[`annotate`](#annotate), [`types`](#types), [`symbols`](#symbols), [`pdb`](#pdb), [`dwarf`](#dwarf), [`classes`](#classes), [`export_names`](#export_names), [`infer_struct`](#infer_struct)
 - [Protections des binaires](#protections-des-binaires) —[`hardening`](#hardening), [`exposure`](#exposure), [`secrets`](#secrets)
-- [Triage et identification](#triage-et-identification) —[`identify`](#identify), [`cpu_guess`](#cpu_guess), [`yara`](#yara), [`crypto`](#crypto), [`triage`](#triage)
+- [Triage et identification](#triage-et-identification) —[`identify`](#identify), [`cpu_guess`](#cpu_guess), [`hashes`](#hashes), [`yara_gen`](#yara_gen), [`deobfuscate`](#deobfuscate), [`iocs`](#iocs), [`find_keys`](#find_keys), [`yara`](#yara), [`crypto`](#crypto), [`triage`](#triage)
 - [Émulation](#émulation) —[`coverage`](#coverage), [`emulate`](#emulate), [`solve`](#solve)
 - [Modification](#modification) —[`assemble`](#assemble), [`patch`](#patch)
 - [Comparaison](#comparaison) —[`image_diff`](#image_diff), [`har_diff`](#har_diff), [`diff`](#diff), [`diff_function`](#diff_function), [`similar`](#similar), [`port_names`](#port_names)
@@ -272,6 +272,25 @@ Binaire Go : version, modules et versions, options de construction, fonctions pa
 revelix go cible --view overview
 ```
 
+<a id="signature"></a>
+### `signature` — Signature d’octets
+
+Signature d’octets la plus courte qui désigne une fonction ou une adresse de façon unique, les octets dépendant des adresses remplacés par des jokers : écritures IDA, x64dbg / Cheat Engine, C (octets + masque) et YARA. in= la cherche dans une autre version ; find= cherche une signature existante.
+
+| Paramètre | Type | Défaut | Description |
+|---|---|---|---|
+| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `at` | string |  | fonction ou adresse |
+| `find` | string |  | signature à chercher (IDA « 48 8B ? ? », x64dbg « 48 8B ?? ?? » ou YARA « { 48 8B [2] } ») |
+| `in` | string |  | autre cible où chercher la signature |
+| `mode` | `strict` · `normal` · `loose` | `"normal"` | jokers : strict (adresses et appels lointains), normal (+ tous les sauts), loose (+ toutes les constantes) |
+| `max` | integer | `96` | longueur maximale (octets) (min 8, max 1024) |
+| `limit` | integer | `20` | résultats d’une recherche (min 1, max 1000) |
+
+```sh
+revelix signature cible
+```
+
 ## Flot et graphes
 
 <a id="xrefs"></a>
@@ -447,13 +466,13 @@ revelix strings cible
 <a id="search_code"></a>
 ### `search_code` — Chercher dans le code
 
-Regex dans les noms de fonctions, imports, chaînes, ou dans le pseudo-C (decompiled).
+Regex dans les noms de fonctions, imports, chaînes, dans les instructions de toutes les fonctions (instructions : mnémonique, opérandes et cible résolue, ex. « rdtsc|cpuid », « call.*VirtualAlloc ») ou dans le pseudo-C (decompiled).
 
 | Paramètre | Type | Défaut | Description |
 |---|---|---|---|
 | `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
 | `query` *(obligatoire)* | string |  | regex |
-| `where` | `names` · `imports` · `strings` · `all` · `decompiled` | `"all"` | où chercher |
+| `where` | `names` · `imports` · `strings` · `all` · `instructions` · `decompiled` | `"all"` | où chercher |
 | `max_functions` | integer | `400` | fonctions à décompiler |
 | `limit` | integer | `60` | résultats |
 
@@ -535,6 +554,27 @@ Texte masqué par un XOR ou une addition d’un octet (adresses, URL, API, chemi
 
 ```sh
 revelix xor_search cible
+```
+
+<a id="transform"></a>
+### `transform` — Transformer des données ⭐
+
+Décode, déchiffre et décompresse en chaîne, à la manière de CyberChef : Base64 (alphabet libre), Base32, Base58, Ascii85, hexadécimal, URL, échappements, codes de caractères, XOR, ROT, RC4, AES (ECB, CBC, CTR, CFB, OFB, GCM), DES, 3DES, ChaCha20, Salsa20, TEA, XTEA, empreintes, zlib, gzip, LZMA, XZ, bzip2, LZ4, Zstandard, Brotli, Snappy, LZNT1, Xpress, LZO, LZFSE, LZVN, LZW. « auto » retire seul les couches reconnues. Sur un texte (data=), la cible ou une plage (at=, size=) ; open=true analyse le résultat comme une nouvelle cible.
+
+| Paramètre | Type | Défaut | Description |
+|---|---|---|---|
+| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `ops` *(obligatoire)* | string |  | opérations séparées par « \| », ex. « base64 \| xor 0x5a \| zlib » ; « auto » devine les couches ; « list » donne la liste |
+| `data` | string |  | texte à transformer (au lieu de la cible) |
+| `at` | string |  | début dans la cible : adresse, nom ou file:0x… (défaut : début du fichier) |
+| `size` | integer |  | octets à lire (défaut : jusqu’à la fin du segment ou du fichier ; 512 Mio au plus, le reste est signalé) (min 1) |
+| `as` | `auto` · `text` · `hex` · `base64` · `strings` | `"auto"` | affichage du résultat |
+| `limit` | integer | `4096` | octets affichés (min 16, max 1048576) |
+| `out` | string |  | fichier où écrire le résultat |
+| `open` | boolean | `false` | ouvrir le résultat comme une nouvelle cible |
+
+```sh
+revelix transform cible --ops …
 ```
 
 ## Types et annotations
@@ -669,6 +709,24 @@ Noms, commentaires et prototypes (analyse et annotations) en script prêt à cha
 revelix export_names cible --format idapython --source all
 ```
 
+<a id="infer_struct"></a>
+### `infer_struct` — Reconstruire une structure ⏳
+
+Reconstruit la structure C pointée par un paramètre d’une fonction à partir de ses accès dans le pseudo-C (décalages, tailles, types, lectures/écritures, tableaux, table virtuelle), en suivant les fonctions appelées qui reçoivent ce pointeur ou une sous-structure. apply=true définit le type et l’applique au paramètre : le pseudo-C montre alors param->champ. Tous les processeurs.
+
+| Paramètre | Type | Défaut | Description |
+|---|---|---|---|
+| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `func` *(obligatoire)* | string |  | fonction |
+| `param` | string | `"1"` | paramètre : numéro (1 = premier) ou nom (param_1) |
+| `depth` | integer | `2` | profondeur de suivi dans les fonctions appelées (min 0, max 4) |
+| `name` | string |  | nom de la structure (défaut : s_<fonction>_<paramètre>) |
+| `apply` | boolean | `false` | définir la structure et typer le paramètre |
+
+```sh
+revelix infer_struct cible --func …
+```
+
 ## Protections des binaires
 
 <a id="hardening"></a>
@@ -745,6 +803,107 @@ Code brut (micrologiciel, extrait mémoire, code sans en-tête) : processeur et 
 
 ```sh
 revelix cpu_guess cible
+```
+
+<a id="hashes"></a>
+### `hashes` — Empreintes
+
+Toutes les empreintes d’un fichier : MD5, SHA-1, SHA-256, SHA-512, CRC32, ssdeep et TLSH (empreintes floues), imphash, authentihash et en-tête Rich (PE), identifiants de construction (PDB, build-id, UUID, Go). with= compare à une autre cible ou à une empreinte ssdeep/TLSH ; path= regroupe les fichiers semblables d’un dossier.
+
+| Paramètre | Type | Défaut | Description |
+|---|---|---|---|
+| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `with` | string |  | autre cible, ou empreinte ssdeep / TLSH, à comparer |
+| `path` | string |  | dossier : empreintes de chaque fichier et groupes de fichiers semblables |
+| `sections` | boolean | `false` | empreintes de chaque section |
+| `threshold` | integer | `70` | distance TLSH maximale pour regrouper (dossier) (min 0, max 400) |
+| `max` | integer | `500` | fichiers au maximum (dossier) (min 1, max 20000) |
+
+```sh
+revelix hashes cible
+```
+
+<a id="yara_gen"></a>
+### `yara_gen` — Générer une règle YARA ⏳ ✍️
+
+Écrit une règle YARA pour la cible : chaînes les plus caractéristiques (sans noms d’API ni chaînes des bibliothèques usuelles), motifs de code à jokers des fonctions qui les utilisent, en-tête et taille du fichier. La règle est compilée par YARA-X et vérifiée sur la cible ; exclude=dossier de fichiers sains écarte ce qui y figure aussi et y vérifie l’absence de faux positifs.
+
+| Paramètre | Type | Défaut | Description |
+|---|---|---|---|
+| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `name` | string |  | nom de la règle |
+| `strings` | integer | `10` | chaînes au plus (min 0, max 60) |
+| `code` | integer | `3` | motifs de code au plus (min 0, max 20) |
+| `funcs` | string |  | fonctions à signer, séparées par des virgules (sinon : choisies d’après les chaînes) |
+| `exclude` | string |  | dossier de fichiers sains (faux positifs à éviter) |
+| `condition` | `auto` · `all` · `any` | `"auto"` | condition : auto (moitié des chaînes ou les motifs de code), all, any |
+| `imphash` | boolean | `false` | ajouter « ou pe.imphash() == … » (PE) |
+| `mode` | `strict` · `normal` · `loose` | `"normal"` | jokers : strict (adresses et appels lointains), normal (+ tous les sauts), loose (+ toutes les constantes) |
+| `max` | integer | `1000` | fichiers sains au plus (min 1, max 100000) |
+| `out` | string |  | fichier .yar à écrire |
+
+```sh
+revelix yara_gen cible
+```
+
+<a id="deobfuscate"></a>
+### `deobfuscate` — Désobscurcir un script ✍️
+
+Désobscurcit sans rien exécuter un script PowerShell, VBScript/VBA (macros d’un document Office comprises), batch ou JavaScript simple : concaténations, [char], -f, -join, -replace, inversions, Base64, flux compressés, -EncodedCommand, constantes propagées, $env:ComSpec[4,15,25], Chr(), StrReverse(), carets et %VAR:~n,m%. Les charges décodées deviennent des couches, désobscurcies à leur tour ; comportements et indicateurs relevés.
+
+| Paramètre | Type | Défaut | Description |
+|---|---|---|---|
+| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `data` | string |  | script à désobscurcir (au lieu de la cible) |
+| `lang` | `auto` · `powershell` · `vbscript` · `batch` · `javascript` | `"auto"` | langage |
+| `layer` | integer |  | couche à afficher en entier (0 = le script) (min 0, max 100) |
+| `limit` | integer | `8000` | caractères affichés par couche (min 200, max 4194304) |
+| `out` | string |  | fichier où écrire le résultat (script et couches) |
+
+```sh
+revelix deobfuscate cible --lang auto
+```
+
+<a id="iocs"></a>
+### `iocs` — Indicateurs de compromission ⭐ ⏳ ✍️
+
+Indicateurs tirés de la cible ou d’un dossier : URL, domaines, IPv4/IPv6, courriels, clés de registre, chemins, mutex, tubes nommés, agents HTTP, portefeuilles (Bitcoin vérifiés par somme de contrôle, Ethereum, Monero), empreintes, CVE, y compris dans les chaînes masquées par XOR, construites sur la pile ou codées en Base64. Infrastructure bénigne et adresses privées écartées. Exports CSV, JSON, STIX 2.1 et règles Suricata.
+
+| Paramètre | Type | Défaut | Description |
+|---|---|---|---|
+| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `path` | string |  | dossier à analyser (au lieu de la cible) |
+| `type` | string |  | types à garder, séparés par des virgules (url, domaine, ipv4, ipv6, courriel, registre, chemin, objet_nomme, tube_nomme, user_agent, bitcoin, ethereum, monero, empreinte, cve) |
+| `format` | `table` · `csv` · `json` · `stix` · `suricata` | `"table"` | présentation ou export |
+| `defang` | boolean | `false` | neutraliser les valeurs (hxxp://, [.]) pour les partager sans lien actif |
+| `private` | boolean | `false` | garder les adresses IP privées ou réservées |
+| `benign` | boolean | `false` | garder l’infrastructure bénigne (Microsoft, autorités de certification, W3C…) |
+| `hidden` | boolean | `true` | chercher aussi dans les chaînes masquées (XOR, pile, Base64) |
+| `limit` | integer | `200` | valeurs affichées par type (min 1, max 100000) |
+| `max` | integer | `2000` | fichiers au plus (dossier) (min 1, max 100000) |
+| `out` | string |  | fichier d’export (csv, json, stix ou suricata) |
+
+```sh
+revelix iocs cible
+```
+
+<a id="find_keys"></a>
+### `find_keys` — Clés cryptographiques ⏳ ✍️
+
+Clés présentes dans un fichier ou un vidage mémoire : tables de clés AES-128/192/256 déroulées (ordre FIPS ou mots inversés), clés privées RSA, EC et Ed25519 (PKCS#1, PKCS#8, SEC1, PEM), certificats X.509, clés OpenSSH et PuTTY, clés Bitcoin WIF ; chacune validée. Valeurs masquées sauf reveal=true ; out=dossier les extrait (PEM, DER, hexadécimal).
+
+| Paramètre | Type | Défaut | Description |
+|---|---|---|---|
+| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `aes` | boolean | `true` | chercher les tables de clés AES |
+| `align` | `4` · `1` | `"4"` | pas de recherche AES : 4 (rapide, alignement usuel) ou 1 (tout décalage) |
+| `max_mb` | integer | `0` | mégaoctets examinés pour AES (0 = tout le fichier) (min 0, max 1048576) |
+| `reveal` | boolean | `false` | montrer les clés en entier |
+| `out` | string |  | dossier où extraire les clés trouvées |
+| `limit` | integer | `500` | résultats (min 1, max 100000) |
+
+```sh
+revelix find_keys cible --align 4
 ```
 
 <a id="yara"></a>

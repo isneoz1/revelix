@@ -35,8 +35,8 @@ From a clone without a global install, use `"command": "node", "args": ["/path/t
 
 | Profile | What the client sees | When |
 |---|---|---|
-| `core` (default) | 45 essential tools + `find_tools` + `call_tool` | most agents; keeps the context small |
-| `full` | all 120 tools | clients that handle large catalogues |
+| `core` (default) | 47 essential tools + `find_tools` + `call_tool` | most agents; keeps the context small |
+| `full` | all 128 tools | clients that handle large catalogues |
 | `native,flow,data,…` | the listed groups only | focused agents |
 
 Choose it with `revelix mcp --profile full`, the `REVELIX_PROFILE` variable or `revelix settings`. In the core profile the agent calls `find_tools {"query": "jni"}` and then `call_tool {"name": "...", "args": {...}}` for anything else.

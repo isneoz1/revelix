@@ -11,17 +11,17 @@
   <a href="https://github.com/isneoz1/revelix/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/isneoz1/revelix/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-e0703a"></a>
   <img alt="Node.js ≥ 22.18" src="https://img.shields.io/badge/node-%E2%89%A5%2022.18-3c873a">
-  <img alt="120 tools" src="https://img.shields.io/badge/tools-120-7b61ff">
+  <img alt="128 tools" src="https://img.shields.io/badge/tools-128-7b61ff">
   <img alt="MCP ready" src="https://img.shields.io/badge/MCP-ready-0a84ff">
   <img alt="No Java, no Python" src="https://img.shields.io/badge/no%20Java%20%C2%B7%20no%20Python-%E2%9C%93-2ea043">
 </p>
 
 <p align="center">
-  <a href="https://isneoz1.github.io/revelix/#video"><b>▶ Watch the 60-second video</b></a> ·
+  <a href="https://isneoz1.github.io/revelix/#video"><b>▶ Watch the 2-minute demo</b></a> ·
   <a href="https://isneoz1.github.io/revelix/">Website</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/MCP.md">Use with AI</a> ·
-  <a href="docs/REFERENCE.md">All 120 tools</a> ·
+  <a href="docs/REFERENCE.md">All 128 tools</a> ·
   <a href="README.fr.md">🇫🇷 Version française</a>
 </p>
 
@@ -29,15 +29,15 @@
   <img src="docs/media/demo.png" alt="Revelix in action: decompiled C with exact JNI types, Android manifest, Rust decompilation, control-flow graph, call arguments, tool catalogue" width="92%">
 </p>
 
-> **Real software, real output.** Every image on this page was produced by Revelix itself on open-source programs — the Termux Android app (GPL-3.0), Rollup's Rust native module (MIT) and esbuild (MIT) — by [`scripts/media.ts`](scripts/media.ts). Nothing is mocked.
+> **Real software, real output.** Every image on this page — and the demo video, a real recorded session with the mouse, the keyboard and the tools at work — was produced by Revelix itself on open-source programs (the Termux Android app, GPL-3.0; Rollup's Rust native module, MIT; esbuild, MIT) and on a harmless obfuscated PowerShell script written for the demo, by [`scripts/media.ts`](scripts/media.ts). Nothing is mocked.
 
 ---
 
 ## Why Revelix?
 
-- **One engine, three faces.** Every capability is a single tool definition served identically to an AI (MCP), to your terminal (`revelix …`) and to a local web UI. 120 tools, one behaviour.
+- **One engine, three faces.** Every capability is a single tool definition served identically to an AI (MCP), to your terminal (`revelix …`) and to a local web UI. 128 tools, one behaviour.
 - **Real decompilers, zero heavy dependencies.** The Ghidra decompiler runs compiled to WebAssembly with 180 SLEIGH processor variants; a C#, Java, Python, Hermes, BEAM, WebAssembly, ActionScript and **Rust** decompiler sit beside it. No Java, no Python, no IDA licence: `npm install` and go.
-- **Made for AI agents.** A compact default profile (45 tools + `find_tools` / `call_tool` to reach the rest), every result stamped with an evidence id (`ev_…`) the model can re-read, content from targets flagged as untrusted, progress and cancellation over MCP.
+- **Made for AI agents.** A compact default profile (47 tools + `find_tools` / `call_tool` to reach the rest), every result stamped with an evidence id (`ev_…`) the model can re-read, content from targets flagged as untrusted, progress and cancellation over MCP.
 - **Rust decompilation that checks itself.** Panics rebuilt with `file:line`, `&str` literals, `match`, labelled loops, inferred structs — and each function is verified against the binary (calls, literals, positions, flow) and labelled *complete*, *partial* or *fallback*.
 - **Safe by default.** Samples are parsed, never executed. Network, execution, device access and writes are off until you allow them (`revelix policy`). Everything stays on your machine.
 - **Fluid.** Starts in about 0.1 s, analyses a 6 MB library in about 2 s, decompiles in parallel workers, and opens nested files straight from archives, APKs and firmware.
@@ -86,11 +86,19 @@ Details, profiles, the HTTP transport and the security model: **[docs/MCP.md](do
   </tr>
   <tr>
     <td><img src="docs/media/06-go.png" alt="Go"><br><b>Go.</b> Version, modules, functions by package.</td>
-    <td><img src="docs/media/07-tools.png" alt="Tools"><br><b>120 tools</b> in the UI, the CLI and over MCP.</td>
+    <td><img src="docs/media/07-tools.png" alt="Tools"><br><b>128 tools</b> in the UI, the CLI and over MCP.</td>
   </tr>
   <tr>
     <td><img src="docs/media/09-cli-call-args.png" alt="call_args"><br><b>What does each call receive?</b> <code>call_args</code></td>
     <td><img src="docs/media/10-cli-cpu-guess.png" alt="cpu_guess"><br><b>Raw firmware?</b> <code>cpu_guess</code> finds the processor.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/12-yara-gen.png" alt="yara_gen"><br><b>A YARA rule in one click.</b> <code>yara_gen</code>, compiled and checked by YARA-X.</td>
+    <td><img src="docs/media/13-deobfuscate.png" alt="deobfuscate"><br><b>Obfuscated PowerShell, unwrapped.</b> <code>deobfuscate</code>, layer by layer, nothing executed.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/14-iocs.png" alt="iocs"><br><b>Indicators, even hidden ones.</b> <code>iocs</code> → STIX 2.1, Suricata, CSV.</td>
+    <td><img src="docs/media/15-cli-transform.png" alt="transform"><br><b>CyberChef-style chains.</b> <code>transform</code>: Base64, XOR, AES, ChaCha20, zlib…</td>
   </tr>
 </table>
 
@@ -110,6 +118,8 @@ Details, profiles, the HTTP transport and the security model: **[docs/MCP.md](do
 | **Data & forensics** | Parquet, Avro, ORC, Arrow, HDF5, SQLite, LevelDB, ESE; EVTX, registry hives, Prefetch, LNK, USN, minidumps, browser and macOS artefacts, plists, protobuf without schema… |
 | **Network & web** | pcap/pcapng (flows, DNS, TLS SNI, HTTP), HAR, mitmproxy, Fiddler, QUIC qlog, OpenAPI; JavaScript beautify/deobfuscate/debundle (webpack, Metro, Browserify). |
 | **Hunting & triage** | YARA-X, crypto constants, secrets, stack strings, XOR/ADD-hidden text, CPU guessing for raw code, protections (ASLR, NX, RELRO, CFG, CET…), capabilities. |
+| **Detection engineering** | `yara_gen` writes YARA rules (distinctive strings + wildcarded code, compiled and checked by YARA-X, false positives removed against a goodware folder); `signature` builds the shortest unique byte pattern (IDA, x64dbg, C, YARA) and finds it in another version; `iocs` extracts URLs, domains, IPs, registry keys, mutexes, pipes, wallets (checksums verified), hashes and CVEs — exported to CSV, JSON, **STIX 2.1** and **Suricata** rules; `hashes` gives MD5/SHA/CRC, **ssdeep** and **TLSH**, imphash, authentihash, Rich hash, build IDs, and clusters similar files. |
+| **Decoding & recovery** | `transform` chains CyberChef-style operations (Base64/32/58/85, XOR, RC4, AES, DES/3DES, ChaCha20, Salsa20, TEA/XTEA, 20 decompressors, `auto` layer detection) and opens the result as a new target; `deobfuscate` unwraps PowerShell, VBScript/VBA macros and batch without running them; `find_keys` recovers AES key schedules, RSA/EC/Ed25519 private keys, certificates and wallet keys from memory dumps; `infer_struct` rebuilds C structures from pointer accesses and applies them to the pseudo-C. |
 | **Interop** | Import PDB, DWARF, dSYM and linker `.map` files (MSVC, IDA, GNU ld, lld, ld64); export names and comments to **IDA, Ghidra, Binary Ninja, rizin/radare2, x64dbg** or CSV. Federate other MCP servers. |
 
 The complete list, with every parameter: **[docs/REFERENCE.md](docs/REFERENCE.md)** · one line per tool: **[docs/OUTILS.md](docs/OUTILS.md)**.
@@ -128,6 +138,14 @@ revelix extract_firmware firmware.bin --out out   # everything, recursively
 revelix cpu_guess dump.bin                        # which CPU is this raw code for?
 revelix stack_strings malware.exe                 # strings built on the stack
 revelix export_names app.exe --format idapython   # names & comments for IDA
+revelix yara_gen sample.exe --exclude goodware/   # YARA rule, checked against clean files
+revelix iocs sample.exe --format stix --out iocs.json   # indicators as a STIX 2.1 bundle
+revelix deobfuscate loader.ps1                    # PowerShell / VBScript / batch, layer by layer
+revelix transform blob.bin "base64 | xor 0x5a | zlib"   # CyberChef-style decoding chain
+revelix signature app.exe sub_401000 --in app-v2.exe   # unique byte pattern, found again in v2
+revelix infer_struct app.exe sub_401000 --apply   # rebuild the struct, get param->field in C
+revelix find_keys memory.dmp                      # AES schedules, private keys, certificates
+revelix hashes sample.exe --with variant.exe      # ssdeep + TLSH similarity
 revelix help <tool>                               # help for any tool
 ```
 
@@ -144,14 +162,16 @@ Add `--json` for machine-readable output. The interface and tool output are in F
 
 | Check | Result |
 |---|---|
-| Automated tests | 78 tests (`npm test`) on Linux, macOS and Windows in CI |
-| End-to-end scenario | 226 tool calls on real files |
+| Automated tests | 91 tests (`npm test`) on Linux, macOS and Windows in CI — none skipped: CI fetches the real files they need (Rust standard library, Newtonsoft.Json) from their official archives |
+| End-to-end scenario | 260 tool calls on real files: 258 results, 2 expected refusals checked word for word, 0 failure |
 | C# decompiler | 0 lost calls/fields/strings on 41,653 methods |
 | Hermes / BEAM / WebAssembly | 0 losses on 72,116 / 13,983 / 2,432 functions |
 | Python | 4 imperfect functions out of 51,147 |
 | Rust decompiler | verification levels reported per function (calls, literals, positions, flow) |
 | CPU guessing | 49 / 49 real binaries, 0 false positive on random data |
-| Robustness | ≈ 150,000 fuzzed inputs, 0 internal error |
+| Fuzzy hashes | TLSH: 80 / 80 hashes and 3,160 / 3,160 distances identical to Trend Micro's reference test set; ssdeep: published vectors, two independent formulations agreeing on 1,200 inputs |
+| Crypto & decoding | FIPS-197 (AES-128/192/256), RFC 8439 (ChaCha20), eSTREAM (Salsa20), RC4, TEA, XTEA, DES vectors |
+| Robustness | ≈ 150,000 fuzzed inputs, 0 internal error (new tools: 543 more calls on corrupted and real x64/x86/ARM binaries, 0 internal error) |
 
 How each number is measured: [CONTRIBUTING.md](CONTRIBUTING.md#quality-checks).
 
@@ -173,6 +193,6 @@ A decompiler cannot give back the original source: names, comments and types era
 
 ## Credits
 
-Revelix is an independent MIT-licensed rewrite inspired by [REA — Reverse Engineer Anything](https://github.com/morluto/rea). It embeds the [Ghidra](https://github.com/NationalSecurityAgency/ghidra) decompiler and SLEIGH specifications (Apache-2.0), [Vineflower](https://github.com/Vineflower/vineflower), [YARA-X](https://github.com/VirusTotal/yara-x), [Z3](https://github.com/Z3Prover/z3) and [iced](https://github.com/icedland/iced). Full list: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Revelix is an independent MIT-licensed rewrite inspired by [REA — Reverse Engineer Anything](https://github.com/morluto/rea). It embeds the [Ghidra](https://github.com/NationalSecurityAgency/ghidra) decompiler and SLEIGH specifications (Apache-2.0), [Vineflower](https://github.com/Vineflower/vineflower), [YARA-X](https://github.com/VirusTotal/yara-x), [Z3](https://github.com/Z3Prover/z3), [iced](https://github.com/icedland/iced) and a port of [TLSH](https://github.com/trendmicro/tlsh) (Apache-2.0); ssdeep-compatible hashing is an independent implementation. Full list: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 **License:** [MIT](LICENSE). Use it only on software you are allowed to analyse.

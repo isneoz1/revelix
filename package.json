@@ -1,6 +1,6 @@
 {
   "name": "revelix",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Revelix — plateforme de rétro-ingénierie universelle : serveur MCP pour IA, ligne de commande et interface web. Décompilateur Ghidra embarqué (180 processeurs), décompilateur Rust, .NET, Java/Android, Python, WebAssembly, micrologiciels et des centaines de formats, sans Java ni Python.",
   "type": "module",
   "license": "MIT",

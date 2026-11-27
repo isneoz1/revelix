@@ -9,6 +9,7 @@ import { isCore } from '../formats/crash.ts';
 import { isUpx } from '../archive/upx.ts';
 import { strip, type CType } from '../native/ctypes.ts';
 import { stringAt } from '../native/strings.ts';
+import { VERSION } from '../core/version.ts';
 
 /** Valeur d'un type C lue en mémoire : champs, éléments, pointeurs résolus, énumérations nommées. */
 function typedValue(x: Target, at: number, t0: CType, depth: number, budget: { n: number }): any {
@@ -93,13 +94,14 @@ export function identity(x: Target): any {
 }
 const NEXT: Record<string, string[]> = {
   pe: ['inspect', 'functions', 'strings', 'decompile'], elf: ['inspect', 'functions', 'strings', 'decompile'], macho: ['inspect', 'functions', 'strings', 'decompile'], dotnet: ['dotnet'], class: ['java'], jar: ['java'], apk: ['android'], dex: ['android'], pyc: ['python'], wasm: ['wasm'], zip: ['unpack'], sqlite: ['sqlite'],
-  aar: ['java'], war: ['java'], aab: ['android'], axml: ['android'], arsc: ['android'], ipa: ['ios'], pdb: ['pdb'], swf: ['swf', 'swf view=classes', 'unpack'], ppdb: ['pdb', 'pdb view=functions'], llvmbc: ['llvm', 'llvm view=functions'], llvmbcw: ['llvm'], lua: ['lua'], luac: ['lua'], luajit: ['lua'], hermes: ['hermes'], beam: ['beam'], evm: ['evm'], il2cpp: ['il2cpp'], js: ['js'], ts: ['js'], pdf: ['pdf'], ole: ['ole'], doc: ['ole'], xls: ['ole'], ppt: ['ole'], docx: ['ole'], xlsx: ['ole'], pptx: ['ole'], pcap: ['pcap'], pcapng: ['pcap'], uefi: ['uefi'], evtx: ['windows_artifact'], lnk: ['windows_artifact'], regf: ['windows_artifact'], minidump: ['windows_artifact'], gguf: ['model'], safetensors: ['model'], onnx: ['model'], har: ['har'], openapi: ['har'], graphql: ['har'], v8cache: ['v8cache'], bplist: ['decode'], plist: ['decode'], pem: ['decode'], cbor: ['decode'], javaser: ['decode'], pickle: ['decode'],
-  mitm: ['har', 'endpoints'], qlog: ['har'], saz: ['har', 'endpoints'],
+  aar: ['java'], war: ['java'], aab: ['android'], axml: ['android'], arsc: ['android'], ipa: ['ios'], pdb: ['pdb'], swf: ['swf', 'swf view=classes', 'unpack'], ppdb: ['pdb', 'pdb view=functions'], llvmbc: ['llvm', 'llvm view=functions'], llvmbcw: ['llvm'], lua: ['lua'], luac: ['lua'], luajit: ['lua'], hermes: ['hermes'], beam: ['beam'], evm: ['evm'], il2cpp: ['il2cpp'], js: ['js'], ts: ['js'], pdf: ['pdf'], ole: ['ole', 'deobfuscate'], doc: ['ole', 'deobfuscate'], xls: ['ole', 'deobfuscate'], ppt: ['ole'], docx: ['ole', 'deobfuscate'], xlsx: ['ole'], pptx: ['ole'], pcap: ['pcap'], pcapng: ['pcap'], uefi: ['uefi'], evtx: ['windows_artifact'], lnk: ['windows_artifact'], regf: ['windows_artifact'], minidump: ['windows_artifact'], gguf: ['model'], safetensors: ['model'], onnx: ['model'], har: ['har'], openapi: ['har'], graphql: ['har'], v8cache: ['v8cache'], bplist: ['decode'], plist: ['decode'], pem: ['decode'], cbor: ['decode'], javaser: ['decode'], pickle: ['decode'],
+  mitm: ['har', 'endpoints'],
+  powershell: ['deobfuscate', 'iocs'], batch: ['deobfuscate', 'iocs'], vbs: ['deobfuscate', 'iocs'], qlog: ['har'], saz: ['har', 'endpoints'],
   spirv: ['gpu', 'gpu view=code'], dxbc: ['gpu'], metallib: ['gpu'], gpuobj: ['gpu'], fatbin: ['gpu'], ptx: ['gpu'], sigrok: ['signal'], vcd: ['signal'], nib: ['apple_resources'], bom: ['apple_resources'], hap: ['harmony'], abc: ['harmony', 'harmony view=classes'], png: ['image_diff other=…'],
 };
 /** Cas qui priment sur le type : exécutable paqueté, installeur, vidage mémoire. */
 function special(x: Target): string[] | null {
-  if (isCore(x.data)) return ['windows_artifact', 'inspect view=notes', 'strings'];
+  if (isCore(x.data)) return ['windows_artifact', 'find_keys', 'iocs', 'strings'];
   if (x.ident.type === 'pe' || x.ident.type === 'elf') { if (isUpx(x.data)) return ['unpack action=open', 'inspect', 'triage']; if (x.data.indexOf('NullsoftInst', 0, 'latin1') > 0) return ['unpack', 'extract_firmware out=…', 'triage']; }
   return null;
 }
@@ -118,7 +120,7 @@ export const sessionTools: Tool[] = [
   },
   { name: 'targets', group: 'session', title: 'Cibles', core: true, desc: 'Liste les cibles ouvertes et celles déjà vues.', input: { known: t.bool('inclure les cibles des sessions passées', { def: false }) }, run: (a, c) => ({ data: { ouvertes: [...c.session.targets.values()].map((x) => ({ id: x.id, nom: x.name, type: x.ident.type, taille: x.data.length, courante: x === c.session.current, analysee: x.analyzed })), ...(a.known ? { connues: c.session.db.targets().map((x) => ({ nom: x.name, type: x.kind, sha: x.sha.slice(0, 12), chemin: x.path })) } : {}) } }) },
   { name: 'close', group: 'session', title: 'Fermer une cible', desc: 'Ferme une cible et libère sa mémoire (annotations et preuves conservées).', input: { target: TARGET }, run: (a, c) => { const x = c.target(); c.session.close(x.id); return { data: { ferme: x.name } }; } },
-  { name: 'status', group: 'session', title: 'État', desc: 'État de Revelix : cibles, base de connaissances, moteurs, politique.', input: {}, run: (_a, c) => ({ data: { version: '2.0.0', node: process.version, cibles: c.session.targets.size, base: c.session.db.stats(), politique: c.session.policy, memoire: human(process.memoryUsage().rss), fichier: c.session.db.path } }) },
+  { name: 'status', group: 'session', title: 'État', desc: 'État de Revelix : cibles, base de connaissances, moteurs, politique.', input: {}, run: (_a, c) => ({ data: { version: VERSION, node: process.version, cibles: c.session.targets.size, base: c.session.db.stats(), politique: c.session.policy, memoire: human(process.memoryUsage().rss), fichier: c.session.db.path } }) },
   {
     name: 'identify', group: 'triage', title: 'Identifier', core: true, desc: 'Identifie un fichier ou un dossier entier : format, empreintes, entropie.', input: { target: TARGET, path: t.str('dossier à inventorier'), limit: t.int('nombre maximal de fichiers', { def: 200 }) },
     run: async (a, c) => {

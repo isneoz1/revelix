@@ -113,7 +113,9 @@ async function openTarget(id, tab, at) {
   if (v.kind === 'native') { if (at) S.at = at; if (tab === 'tools') toolsView(); else show(tab && TABS_NATIVE.some(([k]) => k === tab) ? tab : 'over'); void loadFuncs(id); } else { setList(null); show('x0'); if (v.tree) void loadTree(id, v.tree); }
 }
 function drawTabs() {
-  const items = [...(S.tabsX ?? []).map((t, i) => [`x${i}`, t.label]), ...(S.tabs ?? []), ...(!isNative() && S.info ? [['item', S.item ? S.item.label : null], ['alt', S.item?.alt ? S.item.alt.label : null], ['hex', 'Octets'], ['sx', 'Chaînes']] : []), ['ev', 'Preuves']].filter(([, l]) => l);
+  // Les chaînes brutes du fichier portent un nom distinct quand le format a déjà son propre onglet « Chaînes ».
+  const raw = (S.tabsX ?? []).some((t) => t.label === 'Chaînes') ? 'Chaînes brutes' : 'Chaînes';
+  const items = [...(S.tabsX ?? []).map((t, i) => [`x${i}`, t.label]), ...(S.tabs ?? []), ...(!isNative() && S.info ? [['item', S.item ? S.item.label : null], ['alt', S.item?.alt ? S.item.alt.label : null], ['hex', 'Octets'], ['sx', raw]] : []), ['ev', 'Preuves']].filter(([, l]) => l);
   $('#tabs').replaceChildren(...items.map(([k, l]) => el('button', { role: 'tab', 'aria-selected': String(S.tab === k), onclick: () => show(k) }, l)));
 }
 
@@ -239,7 +241,14 @@ function resultView(r, lang = '', title = '', extra = []) {
   out.unshift(head);
   const d = r.data;
   if (r.body !== undefined && r.body !== null) out.push(new Code(r.body, { lang }).root);
-  else if (Array.isArray(d) && d.length > 1 && d.every((x) => x && typeof x === 'object' && !Array.isArray(x))) { const cols = [...new Set(d.slice(0, 400).flatMap((x) => Object.keys(x)))]; out.push(table(cols, d.map((x) => cols.map((c) => flat(x[c]))), { bare: true })); }
+  else if (Array.isArray(d) && d.length > 1 && d.every((x) => x && typeof x === 'object' && !Array.isArray(x))) {
+    const cols = [...new Set(d.slice(0, 400).flatMap((x) => Object.keys(x)))];
+    // Liste du contenu d'une archive (APK, ZIP, micrologiciel…) : un double-clic ouvre l'entrée comme nouvelle cible.
+    const fc = isNative() ? -1 : cols.findIndex((c) => /^(fichier|chemin|entree|entrée|path)$/.test(c)), id = S.cur;
+    const open = fc < 0 ? undefined : guard(async (row) => { const p = String(row[fc] ?? ''); if (!p || /\/$/.test(p)) return; const o = await busy('ouverture', () => call('unpack', { target: id, action: 'open', path: p })); const m = String(o.text ?? '').match(/^id: (t\d+)/m) ?? [null, o.data?.id]; await refreshTargets(); if (m[1]) await openTarget(m[1]); });
+    out.push(table(cols, d.map((x) => cols.map((c) => flat(x[c]))), { bare: true, open }));
+    if (open) notes.push('double-clic sur un fichier : l’ouvrir');
+  }
   else if (Array.isArray(d) && d.length > 1 && d.every((x) => typeof x !== 'object')) out.push(table(['valeur'], d.map((x) => [String(x)]), { bare: true, widths: [1200] }));
   else if (d && typeof d === 'object') out.push(el('div', { class: 'scroll' }, kv(d)));
   else out.push(el('pre', { class: 'pre' }, r.text ?? String(d ?? '')));
@@ -253,7 +262,7 @@ function table(cols, rows, o = {}) {
   const guess = cols.map((c, i) => { let m = c.length; for (let k = 0; k < Math.min(rows.length, 200); k++) m = Math.max(m, String(rows[k][i] ?? '').length); return Math.min(620, Math.max(70, m * 8 + 16)); });
   const widths = o.widths ?? guess, hd = el('div', { class: 'hd' }), body = el('div', { class: 'vlist', tabIndex: 0 }), info = el('span', {});
   const q = el('input', { type: 'search', placeholder: 'Filtrer', oninput: () => { clearTimeout(q.t); q.t = setTimeout(run, 80); } });
-  const list = new VList(body, { row: 21, render: (i, r) => { const row = data[i]; row.forEach((v, k) => { const s = flat(v), d = el('div', { title: s }, /^0x[0-9a-f]+$/i.test(s) && isNative() ? linkify(s) : s); d.style.width = widths[k] + 'px'; r.append(d); }); r.style.minWidth = widths.reduce((a, b) => a + b, 20) + 'px'; } });
+  const list = new VList(body, { row: 21, render: (i, r) => { const row = data[i]; row.forEach((v, k) => { const s = flat(v), d = el('div', { title: s }, /^0x[0-9a-f]+$/i.test(s) && isNative() ? linkify(s) : s); d.style.width = widths[k] + 'px'; r.append(d); }); r.style.minWidth = widths.reduce((a, b) => a + b, 20) + 'px'; if (o.open) { r.classList.add('open'); r.ondblclick = () => o.open(data[i]); } } });
   const run = () => { const w = q.value.toLowerCase().split(/\s+/).filter(Boolean); data = w.length ? rows.filter((r) => { const t = r.map(flat).join(' ').toLowerCase(); return w.every((k) => t.includes(k)); }) : rows; if (srt >= 0) data = data.slice().sort((a, b) => { const x = a[srt], y = b[srt], nx = Number(x), ny = Number(y); return (x !== '' && y !== '' && !Number.isNaN(nx) && !Number.isNaN(ny) ? nx - ny : String(x ?? '').localeCompare(String(y ?? ''))) * dir; }); list.set(data.length); info.textContent = `${data.length === rows.length ? '' : `${data.length} / `}${rows.length} lignes${o.note ? ` · ${o.note}` : ''}`; };
   cols.forEach((c, i) => { const d = el('div', { title: 'Trier', onclick: () => { dir = srt === i ? -dir : 1; srt = i; run(); } }, c); d.style.width = widths[i] + 'px'; hd.append(d); });
   body.addEventListener('scroll', () => { hd.scrollLeft = body.scrollLeft; });

@@ -1,0 +1,206 @@
+// Indicateurs de compromission tirés des chaînes d'un fichier : réseau (URL, domaines, IP, courriels), hôte
+// (registre, chemins, objets nommés, tubes), portefeuilles (validés par leur somme de contrôle), empreintes, CVE.
+// Les faux positifs courants sont écartés : numéros de version, noms de fichiers, paquets Java, espaces de noms.
+import { createHash, randomUUID } from 'node:crypto';
+import { fromBase58 } from './transforms.ts';
+
+export type IocType = 'url' | 'domaine' | 'ipv4' | 'ipv6' | 'courriel' | 'registre' | 'chemin' | 'objet_nomme' | 'tube_nomme' | 'user_agent' | 'bitcoin' | 'ethereum' | 'monero' | 'empreinte' | 'cve';
+export interface Ioc { type: IocType; value: string; where: string; context: string; count: number; benign?: boolean; note?: string }
+
+// Domaines de premier niveau courants (génériques et nouveaux) ; les codes pays à deux lettres sont acceptés à part.
+const GTLD = new Set(('com net org info biz edu gov mil int arpa name pro aero coop museum mobi asia tel travel jobs cat post xxx ' +
+  'app dev page xyz top site online club shop store tech space website live life world today email link click help win bid loan work men date party review trade science ' +
+  'racing download stream cricket accountant faculty webcam cloud host press fun icu buzz monster cyou rest bond sbs cfd quest beauty hair skin lol pics best uno ink kim wiki one zone ' +
+  'ltd group company services solutions systems network digital media news blog agency social design studio art global center support tools software codes computer expert guru ninja ' +
+  'rocks tips cam vip red blue pink green black gold plus run fit cool city land land money cash bank finance capital fund credit market trading exchange crypto bet casino poker game games ' +
+  'chat community dating love sex porn adult tube video photo photos pictures gallery music radio show events ticket tickets travel tours hotel cafe bar pub pizza food rent house homes ' +
+  'mail inc llc corp foundation ngo ong org gmbh onion bit i2p local localhost lan internal corp home ovh moe nyc paris london berlin tokyo amsterdam').split(' '));
+// Codes pays qui sont aussi des extensions de fichiers fréquentes : refusés quand le « domaine » n'a que deux étiquettes.
+const FILEISH = new Set(['py', 'md', 'so', 'rs', 'cc', 'sh', 'pl', 'ps', 'mk', 'la', 'mo', 'ml', 'tf', 'id', 'rc', 'sc', 'ts', 'cs', 'cr', 'hs', 'ex', 'gz', 'bz', 'xz', 'js', 'go', 'rb', 'kt', 'ui', 'db', 'ch', 'am', 'in', 'it', 'is', 'do', 'me', 'pm', 'vi', 'ko', 'ar', 'mp', 'ai', 'pk', 'nl', 'st', 'lu', 'im', 'ms', 'sx', 'tk', 'tm', 'tv', 'ws', 'zip', 'mov', 'app']);
+const REVERSED = /^(?:com|org|net|edu|gov|io|android|androidx|java|javax|kotlin|kotlinx|dalvik|sun|jdk|scala|groovy|okhttp3|retrofit2|dagger|butterknife|me|de|fr|uk|ru|cn|jp|br|it|nl|in)\./i;
+const BENIGN = /(?:^|\.)(?:microsoft|windows|windowsupdate|msftncsi|msftconnecttest|msn|live|office|office365|bing|azure|azureedge|xboxlive|skype|w3|xmlsoap|apple|icloud|digicert|verisign|globalsign|sectigo|comodo|comodoca|symantec|symcb|symcd|thawte|entrust|usertrust|letsencrypt|lencr|identrust|godaddy|starfieldtech|amazontrust|openssl|gnu|python|mozilla|unicode|ietf|iana|purl|openxmlformats|adobe|oracle|java|example|schemas|ocsp|crl)\.(?:com|org|net|io|edu)$/i;
+
+function validDomain(d: string, standalone: boolean): boolean {
+  if (d.length > 253 || d.length < 4) return false;
+  const labels = d.split('.');
+  if (labels.length < 2 || labels.some((l) => !l || l.length > 63 || /^-|-$/.test(l))) return false;
+  const tld = labels[labels.length - 1].toLowerCase();
+  if (/^xn--[a-z0-9-]{2,}$/.test(tld)) return true;
+  if (!/^[a-z]{2,24}$/i.test(tld)) return false;
+  if (!GTLD.has(tld) && tld.length !== 2) return false;
+  if (standalone) {
+    if (/[a-z][A-Z]/.test(d) || /^[A-Z][a-z]+\.[A-Z]/.test(d)) return false;               // Espace.De.Noms, identifiants
+    if (labels.some((l) => /[A-Z]/.test(l) && /[a-z]/.test(l))) return false;               // objet.Méthode (o.Run, wsh.Exec)
+    if (labels.length === 2 && labels[0].length < 3) return false;                       // x.dll, o.run
+    if (labels.length === 2 && FILEISH.has(tld)) return false;                          // setup.py, readme.md, file.zip
+    if (labels.length >= 3 && REVERSED.test(d)) return false;                           // com.google.gson, org.apache.io
+    if (!/[a-z]/i.test(labels[labels.length - 2])) return false;
+    if (labels.every((l) => /^\d+$/.test(l))) return false;
+  }
+  return true;
+}
+function ipv4Ok(ip: string, priv: boolean): { ok: boolean; reserved: boolean } {
+  const o = ip.split('.').map(Number);
+  if (o.length !== 4 || o.some((x) => !(x >= 0 && x <= 255))) return { ok: false, reserved: false };
+  if (o[2] === 0 && o[3] === 0) return { ok: false, reserved: false };                     // 2.0.0.0 : numéro de version
+  const reserved = o[0] === 0 || o[0] === 10 || o[0] === 127 || (o[0] === 169 && o[1] === 254) || (o[0] === 172 && o[1] >= 16 && o[1] <= 31) || (o[0] === 192 && o[1] === 168) || (o[0] === 100 && o[1] >= 64 && o[1] <= 127) || o[0] >= 224 || (o[0] === 192 && o[1] === 0 && o[2] === 2) || (o[0] === 198 && o[1] === 51 && o[2] === 100) || (o[0] === 203 && o[1] === 0 && o[2] === 113);
+  return { ok: priv || !reserved, reserved };
+}
+const sha256d = (b: Buffer) => createHash('sha256').update(createHash('sha256').update(b).digest()).digest();
+function btcLegacy(s: string): boolean {
+  try { const b = fromBase58(s); return b.length === 25 && (b[0] === 0 || b[0] === 5) && sha256d(b.subarray(0, 21)).subarray(0, 4).equals(b.subarray(21)); } catch { return false; }
+}
+const BECH = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+function bech32Ok(s: string): boolean {
+  const low = s.toLowerCase(), p = low.lastIndexOf('1');
+  if (p < 1 || p + 7 > low.length || s !== low && s !== s.toUpperCase()) return false;
+  const hrp = low.slice(0, p), data = [...low.slice(p + 1)].map((ch) => BECH.indexOf(ch));
+  if (data.some((v) => v < 0)) return false;
+  const G = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+  let chk = 1;
+  for (const v of [...[...hrp].map((ch) => ch.charCodeAt(0) >> 5), 0, ...[...hrp].map((ch) => ch.charCodeAt(0) & 31), ...data]) { const top = chk >>> 25; chk = ((chk & 0x1ffffff) << 5) ^ v; for (let i = 0; i < 5; i++) if ((top >>> i) & 1) chk ^= G[i]; }
+  return chk === 1 || chk === 0x2bc830a3;
+}
+
+interface Rule { type: IocType; re: RegExp; check?: (m: string, s: string, i: number) => boolean | string }
+const RULES: Rule[] = [
+  { type: 'url', re: /\b(?:https?|ftps?|wss?|sftp|smb|ldaps?|rtsp|irc|mqtt|tcp|udp|gopher):\/\/[^\s"'<>\\^`{|}\x00-\x1f\x7f]{3,2000}/gi, check: (m) => !/%(?![0-9a-f]{2})/i.test(m) },
+  { type: 'courriel', re: /\b[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,24}\b/g, check: (m) => validDomain(m.slice(m.indexOf('@') + 1), false) },
+  { type: 'ipv4', re: /(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?::\d{1,5})?(?![\w.]*\d)/g, check: (m, s, i) => !/(?:v|ver|version|build)\s*[:=]?\s*$/i.test(s.slice(Math.max(0, i - 12), i)) },
+  { type: 'ipv6', re: /(?<![\w:.])(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}(?![\w:])|(?<![\w:.])(?:[0-9a-f]{1,4}:){1,6}:(?:[0-9a-f]{1,4}:){0,5}[0-9a-f]{1,4}(?![\w:])/gi, check: (m) => m.split(':').filter(Boolean).length >= 3 && /[a-f]/i.test(m) || m.split(':').filter(Boolean).length >= 5 },
+  { type: 'domaine', re: /(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,24}|xn--[a-z0-9-]{2,30})(?![\w-]|\.[a-z0-9])/gi, check: (m, s, i) => validDomain(m, true) && s[i + m.length] !== '(' },
+  { type: 'registre', re: /\b(?:HKEY_(?:LOCAL_MACHINE|CURRENT_USER|CLASSES_ROOT|USERS|CURRENT_CONFIG)|HKLM|HKCU|HKCR|HKU)\\[^\s"'<>|\x00-\x1f]{2,400}|\b(?:SOFTWARE|SYSTEM)\\(?:Microsoft|CurrentControlSet|Classes|Policies|Wow6432Node|ControlSet00\d)\\[^\s"'<>|\x00-\x1f]{2,400}/gi },
+  { type: 'chemin', re: /(?<![\w\\])[A-Za-z]:\\(?:[^\\/:*?"<>|\r\n\x00-\x1f]+\\)*[^\\/:*?"<>|\r\n\x00-\x1f]*|%(?:APPDATA|LOCALAPPDATA|TEMP|TMP|USERPROFILE|PROGRAMDATA|ProgramFiles(?:\(x86\))?|SystemRoot|WINDIR|PUBLIC|ALLUSERSPROFILE|COMMONPROGRAMFILES|SystemDrive|HOMEPATH)%(?:\\[^\\/:*?"<>|\r\n\x00-\x1f]+)+|(?<![\w/])\/(?:etc|tmp|var|usr|bin|sbin|home|root|opt|dev\/shm|proc|Library|Users|private|System|Applications|data\/local)\/[^\s"'<>|:;,\x00-\x1f]{1,400}/g, check: (m) => m.length >= 6 },
+  { type: 'objet_nomme', re: /\b(?:Global|Local|Session\\\d+)\\[\w.{}\-$ ]{3,120}|\\BaseNamedObjects\\[\w.{}\-$]{3,120}/g },
+  { type: 'tube_nomme', re: /\\\\[.?]\\pipe\\[\w.{}\-$]{2,120}/gi },
+  { type: 'user_agent', re: /Mozilla\/\d\.\d \([^)\r\n]{5,200}\)[^"\r\n\x00]{0,200}|\b(?:curl|Wget|python-requests|python-urllib|Go-http-client|okhttp|libwww-perl|WinHTTP|Java)\/\d[\w.]*/g },
+  { type: 'bitcoin', re: /(?<![\w])(?:[13][a-km-zA-HJ-NP-Z1-9]{25,34}|bc1[ac-hj-np-z02-9]{11,71})(?![\w])/g, check: (m) => (m.startsWith('bc1') ? bech32Ok(m) : btcLegacy(m)) },
+  { type: 'ethereum', re: /(?<![\w])0x[a-fA-F0-9]{40}(?![\w])/g, check: (m) => /[a-f]/i.test(m.slice(2)) && /\d/.test(m.slice(2)) && new Set(m.slice(2).toLowerCase()).size > 6 },
+  { type: 'monero', re: /(?<![\w])[48][0-9AB][1-9A-HJ-NP-Za-km-z]{93}(?![\w])/g },
+  { type: 'empreinte', re: /(?<![\w])(?:[a-f0-9]{64}|[a-f0-9]{40}|[a-f0-9]{32}|[A-F0-9]{64}|[A-F0-9]{40}|[A-F0-9]{32})(?![\w])/g, check: (m) => /\d/.test(m) && /[a-f]/i.test(m) && new Set(m.toLowerCase()).size >= 10 },
+  { type: 'cve', re: /\bCVE-(?:19|20)\d{2}-\d{4,7}\b/gi },
+];
+const clean = (t: IocType, v: string) => {
+  if (t === 'url') return v.replace(/[.,;:!?)\]}>'"]+$/, '');
+  if (t === 'chemin') v = v.replace(/^((?:.*[\\/])?[^\\/\s]*\.[A-Za-z0-9]{1,8})\s.*$/, '$1');   // « updater.exe et la suite »
+  return t === 'chemin' || t === 'registre' ? v.replace(/[.,;)\]]+$/, '').replace(/\s+$/, '') : v;
+};
+
+/** Texte à fouiller ; `base` et `fmt` donnent l'emplacement exact de chaque trouvaille, `until` ignore ce qui commence
+ * au-delà (fenêtres qui se chevauchent). */
+export interface Source { text: string; where: string; base?: number; fmt?: (n: number) => string; scale?: number; until?: number }
+/** Ligne (ou fenêtre de 160 caractères) autour d'une trouvaille. */
+function around(t: string, i: number, n: number): string {
+  let a = t.lastIndexOf('\n', i - 1) + 1, b = t.indexOf('\n', i + n);
+  if (b < 0) b = t.length;
+  if (b - a > 160) { a = Math.max(a, i - 60); b = Math.min(b, Math.max(i + n + 60, a + 160)); }
+  return (a > 0 && t[a - 1] !== '\n' ? '…' : '') + t.slice(a, b).replace(/[\r\n\t]+/g, ' ').trim() + (b < t.length && t[b] !== '\n' ? '…' : '');
+}
+/** Services légitimes souvent détournés : une règle DNS sur eux déclencherait sans cesse. */
+export const SHARED = /(?:^|\.)(?:discord(?:app)?\.com|telegram\.org|t\.me|pastebin\.com|paste\.ee|github\.com|githubusercontent\.com|gitlab\.com|bitbucket\.org|dropbox(?:usercontent)?\.com|google\.com|googleapis\.com|googleusercontent\.com|live\.com|1drv\.ms|sharepoint\.com|mega\.nz|transfer\.sh|ngrok(?:-free)?\.(?:io|app)|cloudfront\.net|amazonaws\.com|azurewebsites\.net|blob\.core\.windows\.net|herokuapp\.com|firebaseio\.com|firebasestorage\.app|workers\.dev|pages\.dev|vercel\.app|netlify\.app|ipify\.org|ipinfo\.io|ip-api\.com|icanhazip\.com|ifconfig\.me|duckdns\.org|no-ip\.(?:com|org)|ddns\.net|hopto\.org)$/i;
+/** Indicateurs trouvés dans des chaînes ; `priv` garde les adresses privées ou réservées. */
+export function extractIocs(src: Iterable<Source>, o: { priv?: boolean; benign?: boolean } = {}): { iocs: Ioc[]; hidden: { benin: number; reserve: number } } {
+  const map = new Map<string, Ioc>(), hidden = { benin: 0, reserve: 0 };
+  const add = (type: IocType, value: string, where: string, context: string, extra: Partial<Ioc> = {}) => {
+    const k = `${type}:${type === 'domaine' || type === 'courriel' || type === 'empreinte' || type === 'ethereum' ? value.toLowerCase() : value}`, have = map.get(k);
+    if (have) { have.count++; return; }
+    map.set(k, { type, value, where, context: context.length > 160 ? context.slice(0, 157) + '…' : context, count: 1, ...extra });
+  };
+  for (const s of src) {
+    const t = s.text;
+    if (t.length < 6) continue;
+    const taken: [number, number][] = [], at = (i: number) => (s.fmt && s.base !== undefined ? s.fmt(s.base + Math.round(i * (s.scale ?? 1))) : s.where);
+    for (const r of RULES) {
+      r.re.lastIndex = 0;
+      for (let m = r.re.exec(t); m; m = r.re.exec(t)) {
+        const i = m.index, v = clean(r.type, m[0]);
+        if (v.length < 4 || (s.until !== undefined && i >= s.until)) continue;
+        const where = at(i), ctx = around(t, i, m[0].length);
+        // Un domaine ou une IP déjà compris dans une URL ou un courriel n'est pas compté deux fois.
+        if ((r.type === 'domaine' || r.type === 'ipv4' || r.type === 'empreinte' || r.type === 'ipv6') && taken.some(([a, b]) => i >= a && i < b)) continue;
+        if (r.check && !r.check(v, t, i)) continue;
+        let benign = false, note: string | undefined;
+        if (r.type === 'ipv4') { const q = ipv4Ok(v.replace(/:\d+$/, ''), !!o.priv); if (!q.ok) { if (q.reserved) hidden.reserve++; continue; } if (q.reserved) note = 'adresse privée ou réservée'; }
+        if (r.type === 'url' || r.type === 'domaine' || r.type === 'courriel') {
+          const host = r.type === 'url' ? (/^[a-z]+:\/\/(?:[^@/]*@)?([^/:?#]+)/i.exec(v)?.[1] ?? '') : r.type === 'courriel' ? v.slice(v.indexOf('@') + 1) : v;
+          benign = BENIGN.test(host);
+          if (r.type === 'url') {
+            if (/discord(?:app)?\.com\/api\/webhooks\//i.test(v)) note = 'webhook Discord';
+            else if (/api\.telegram\.org\/bot/i.test(v)) note = 'robot Telegram';
+            else if (/pastebin\.com|paste\.ee|hastebin|ghostbin|rentry\.co/i.test(v)) note = 'site de collage';
+            else if (/\.onion(?:[/:]|$)/i.test(host)) note = 'service Tor';
+            if (host && !benign) { if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) { if (ipv4Ok(host, !!o.priv).ok) add('ipv4', host, where, ctx, { note: 'hôte d’une URL' }); } else if (validDomain(host, false)) add('domaine', host, where, ctx, { note: SHARED.test(host) ? 'hôte d’une URL (service légitime souvent détourné)' : 'hôte d’une URL' }); }
+          }
+          if (benign && !o.benign) { hidden.benin++; taken.push([i, i + m[0].length]); continue; }
+        }
+        if (r.type === 'url' || r.type === 'courriel') taken.push([i, i + m[0].length]);
+        if (r.type === 'chemin' && /\.pdb$/i.test(v)) note = 'chemin du PDB (poste de compilation)';
+        add(r.type, v, where, ctx, { ...(benign ? { benign } : {}), ...(note ? { note } : {}) });
+      }
+    }
+  }
+  // Morceau d'un domaine plus long (« ple.xyz » dans « 'il.exam'+'ple.xyz' ») : fragment de concaténation, écarté.
+  const doms = [...map.values()].filter((q) => q.type === 'domaine').map((q) => q.value.toLowerCase());
+  for (const [k, q] of map) {
+    if (q.type !== 'domaine') continue;
+    const v = q.value.toLowerCase();
+    if (doms.some((d) => d.length > v.length && d.endsWith(v) && d[d.length - v.length - 1] !== '.')) map.delete(k);
+  }
+  return { iocs: [...map.values()], hidden };
+}
+
+// ───── présentation et exports ─────
+export function defang(t: IocType, v: string): string {
+  if (t === 'url') return v.replace(/^http/i, 'hxxp').replace(/^ftp/i, 'fxp').replace(/^([a-z]+:\/\/[^/]*)/i, (h) => h.replace(/\./g, '[.]'));
+  if (t === 'domaine' || t === 'ipv4') return v.replace(/\./g, '[.]');
+  if (t === 'courriel') return v.replace('@', '[@]').replace(/\.(?=[^.]*$)/, '[.]');
+  return v;
+}
+const csvCell = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+export function toCsv(list: Ioc[], fang: boolean): string {
+  return ['type,valeur,occurrences,emplacement,remarque,contexte', ...list.map((q) => [q.type, fang ? defang(q.type, q.value) : q.value, String(q.count), q.where, q.note ?? '', q.context].map(csvCell).join(','))].join('\r\n') + '\r\n';
+}
+const stixStr = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+function stixPattern(q: Ioc): string | null {
+  switch (q.type) {
+    case 'url': return `[url:value = ${stixStr(q.value)}]`;
+    case 'domaine': return `[domain-name:value = ${stixStr(q.value)}]`;
+    case 'ipv4': return `[ipv4-addr:value = ${stixStr(q.value.replace(/:\d+$/, ''))}]`;
+    case 'ipv6': return `[ipv6-addr:value = ${stixStr(q.value)}]`;
+    case 'courriel': return `[email-addr:value = ${stixStr(q.value)}]`;
+    case 'registre': return `[windows-registry-key:key = ${stixStr(q.value)}]`;
+    case 'objet_nomme': return `[mutex:name = ${stixStr(q.value)}]`;
+    case 'chemin': { const n = q.value.split(/[\\/]/).pop(); return n && /\.\w{1,8}$/.test(n) ? `[file:name = ${stixStr(n)}]` : null; }
+    case 'user_agent': return `[network-traffic:extensions.'http-request-ext'.request_header.'User-Agent' = ${stixStr(q.value)}]`;
+    case 'empreinte': return `[file:hashes.'${q.value.length === 32 ? 'MD5' : q.value.length === 40 ? 'SHA-1' : 'SHA-256'}' = ${stixStr(q.value.toLowerCase())}]`;
+    default: return null;
+  }
+}
+/** Lot STIX 2.1 : un indicateur par valeur exprimable en motif STIX. */
+export function toStix(list: Ioc[], source: { name: string; sha256: string }): string {
+  const now = new Date().toISOString(), objects: any[] = [];
+  for (const q of list) {
+    const pattern = stixPattern(q);
+    if (!pattern) continue;
+    objects.push({ type: 'indicator', spec_version: '2.1', id: `indicator--${randomUUID()}`, created: now, modified: now, name: `${q.type}: ${q.value.slice(0, 200)}`, description: `Extracted by Revelix from ${source.name} (sha256 ${source.sha256}) at ${q.where}${q.note ? ` (${q.note})` : ''}. Static extraction: review before blocking.`, indicator_types: ['unknown'], pattern, pattern_type: 'stix', valid_from: now });
+  }
+  return JSON.stringify({ type: 'bundle', id: `bundle--${randomUUID()}`, objects }, null, 2) + '\n';
+}
+const surStr = (s: string) => s.replace(/[;"\\|\x00-\x1f\x7f-\uffff]/g, (ch) => `|${[...Buffer.from(ch, 'utf8')].map((b) => b.toString(16).padStart(2, '0')).join(' ')}|`);
+const msg = (s: string) => s.replace(/[^\x20-\x7e]|[;"\\]/g, '_').slice(0, 120);
+/** Règles Suricata (7.x) : requêtes DNS, hôtes et chemins HTTP, adresses IP. À relire avant déploiement. */
+export function toSuricata(list: Ioc[], sid = 9_100_001): string {
+  const out: string[] = ['# Rules generated by Revelix from static indicators. Review before deployment.'];
+  for (const q of list) {
+    if (q.benign) continue;
+    if (q.type === 'domaine' && !SHARED.test(q.value)) out.push(`alert dns $HOME_NET any -> any any (msg:"Revelix IOC domain ${msg(q.value)}"; dns.query; content:"${surStr(q.value.toLowerCase())}"; nocase; endswith; classtype:trojan-activity; sid:${sid++}; rev:1;)`);
+    else if (q.type === 'ipv4') { const ip = q.value.replace(/:\d+$/, ''), port = /:(\d+)$/.exec(q.value)?.[1] ?? 'any'; out.push(`alert ip $HOME_NET any -> ${ip} ${port === 'any' ? 'any' : port} (msg:"Revelix IOC ip ${msg(q.value)}"; classtype:trojan-activity; sid:${sid++}; rev:1;)`); }
+    else if (q.type === 'url' && /^https?:\/\//i.test(q.value)) {
+      const m = /^https?:\/\/(?:[^@/]*@)?([^/:?#]+)(?::\d+)?([^#]*)/i.exec(q.value);
+      if (!m) continue;
+      const path = m[2] || '/';
+      out.push(`alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"Revelix IOC url ${msg(m[1] + path)}"; flow:established,to_server; http.host; content:"${surStr(m[1].toLowerCase())}"; nocase; endswith;${path !== '/' ? ` http.uri; content:"${surStr(path)}"; startswith;` : ''} classtype:trojan-activity; sid:${sid++}; rev:1;)`);
+    }
+  }
+  return out.join('\n') + '\n';
+}

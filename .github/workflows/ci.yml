@@ -34,6 +34,17 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      # Vrais fichiers pour les essais qui en ont besoin : bibliothèque standard de Rust (bitcode LLVM) et assemblée
+      # .NET Newtonsoft.Json (MIT), tirées de leurs archives officielles ; aucun essai n'est ainsi laissé de côté.
+      - name: Real-file samples (official Rust and NuGet archives)
+        shell: bash
+        run: |
+          D="${RUNNER_TEMP//\\//}/samples"
+          mkdir -p "$D/rlib/aarch64-apple-darwin"
+          curl -sSfL --retry 3 https://static.rust-lang.org/dist/rust-std-1.90.0-aarch64-apple-darwin.tar.xz | tar -xJ -C "$D/rlib/aarch64-apple-darwin"
+          curl -sSfL --retry 3 -o "$D/newtonsoft.nupkg" https://www.nuget.org/api/v2/package/Newtonsoft.Json/13.0.3
+          node --input-type=module -e "import { openArchive } from './src/archive/archive.ts'; import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'; const a = openArchive(readFileSync(process.argv[1]), 'zip', 'n.nupkg'); const e = a.entries.find((x) => x.path === 'lib/netstandard2.0/Newtonsoft.Json.dll'); mkdirSync(process.argv[2], { recursive: true }); writeFileSync(process.argv[2] + '/Newtonsoft.Json.dll', e.read());" "$D/newtonsoft.nupkg" "$D/nuget"
+          echo "REVELIX_SAMPLES=$D" >> "$GITHUB_ENV"
       - run: npm test
       - name: Build and smoke test
         run: |

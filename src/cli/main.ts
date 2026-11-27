@@ -28,7 +28,8 @@ function parseArgs(tool: Tool, argv: string[]): { args: any; json: boolean; toke
       else { if (i + 1 >= argv.length) throw new InputError(`« --${m[2]} » attend une valeur.`); push(argv[++i]); }
     } else pos.push(a);
   }
-  const order = [...(tool.input.path && !tool.input.path.opt ? ['path'] : tool.input.target ? ['target'] : []), ...Object.entries(tool.input).filter(([k, f]) => !f.opt && k !== 'path').map(([k]) => k)];
+  // Données fournies directement (--data) : pas de cible, le premier argument va au premier paramètre obligatoire.
+  const order = [...(tool.input.path && !tool.input.path.opt ? ['path'] : tool.input.target && !(tool.input.data && args.data !== undefined) ? ['target'] : []), ...Object.entries(tool.input).filter(([k, f]) => !f.opt && k !== 'path').map(([k]) => k)];
   const rest = Object.keys(tool.input).filter((k) => !order.includes(k));
   for (const k of [...order, ...rest]) { if (!pos.length) break; if (args[k] !== undefined) continue; const f = tool.input[k]; if (f.type === 'array') { args[k] = pos.splice(0); } else if (f.type === 'boolean') continue; else args[k] = pos.shift(); }
   if (pos.length) throw new InputError(`Argument en trop : ${pos.join(' ')}`);

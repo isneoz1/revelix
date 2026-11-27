@@ -4,7 +4,8 @@ import { Registry, GROUPS, type Tool, type Result } from '../core/registry.ts';
 import { Session, PolicyError } from '../core/session.ts';
 import { InputError, closest } from '../core/schema.ts';
 
-export const VERSION = '2.1.0';
+export { VERSION } from '../core/version.ts';
+import { VERSION } from '../core/version.ts';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05', '2024-10-07'];
 export type Send = (msg: any) => void;
 

@@ -1,7 +1,7 @@
 // Langages gérés : WebAssembly, Python, Lua, Java, EVM, LLVM ; restructuration du flot ; Rust.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT, call, cat, data, elf32, miniDex, put, sample, text, u16b, u32, u32b, u64, zip } from './helpers.ts';
 import { negate, structure, type SBlock } from '../src/managed/structure.ts';
@@ -80,9 +80,12 @@ test('LLVM, PDB portable, Hermes, .NET : vrais fichiers (REVELIX_SAMPLES)', { sk
   let bad = 0; for (const fn of m.funcs) if (/; enregistrement|illisible/.test(m.func(fn))) bad++;
   assert.ok(m.funcs.length > 50); assert.equal(bad, 0);
 });
-test('assemblage .NET de Windows : C# sans perte', { skip: process.platform !== 'win32' && 'Windows seulement' }, async () => {
-  const f = 'C:/Windows/Microsoft.NET/Framework64/v4.0.30319/System.Configuration.dll';
-  assert.match(await text('dotnet', { target: f }), /System\.Configuration/);
+// Vraie assemblée .NET : Newtonsoft.Json (MIT, fournie par l'intégration continue sur tous les systèmes) ou, sous
+// Windows, une DLL du .NET Framework installé.
+const realNet = sample('nuget', 'Newtonsoft.Json.dll') ?? (process.platform === 'win32' && existsSync('C:/Windows/Microsoft.NET/Framework64/v4.0.30319/System.Configuration.dll') ? 'C:/Windows/Microsoft.NET/Framework64/v4.0.30319/System.Configuration.dll' : null);
+test('vraie assemblée .NET : C# sans perte', { skip: !realNet && 'assemblée absente (REVELIX_SAMPLES ou Windows)' }, async () => {
+  const f = realNet!;
+  assert.match(await text('dotnet', { target: f }), /Newtonsoft\.Json|System\.Configuration/);
   const { DotNet } = await import('../src/managed/dotnet.ts'), n = new DotNet(readFileSync(f));
   let items = 0, lost = 0;
   for (const t of n.types) for (const m of t.methods) { let b: any; try { b = n.body(m); } catch { continue; } if (!b) continue; const c = n.csharp(m); for (const i of b.ins) if (i.op === 'ldstr') { items++; if (!c.includes(JSON.stringify(typeof i.arg === 'string' ? i.arg : n.userString(i.arg)))) lost++; } }

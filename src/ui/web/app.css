@@ -101,6 +101,7 @@ table.kv td{padding:3px 0;overflow-wrap:anywhere;font-family:var(--mono);font-si
 .grid .hd div{padding:4px 6px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none}
 .grid .hd div:hover{color:var(--fg)}
 .grid .r{font:12.5px/var(--row) var(--mono);gap:0}
+.grid .r.open{cursor:pointer}
 .grid .r div{padding:0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none}
 .hex .r{padding:0 12px;gap:2ch;font:13px/20px var(--mono);cursor:text;user-select:text}
 .hex .o{color:var(--dim)}

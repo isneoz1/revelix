@@ -206,9 +206,24 @@ export const nativeTools: Tool[] = [
     },
   },
   {
-    name: 'search_code', group: 'data', title: 'Chercher dans le code', desc: 'Regex dans les noms de fonctions, imports, chaînes, ou dans le pseudo-C (decompiled).', input: { target: TARGET, query: t.req('regex'), where: t.oneOf(['names', 'imports', 'strings', 'all', 'decompiled'], 'où chercher', { def: 'all' }), max_functions: t.int('fonctions à décompiler', { def: 400 }), limit: t.int('résultats', { def: 60 }) },
+    name: 'search_code', group: 'data', title: 'Chercher dans le code', desc: 'Regex dans les noms de fonctions, imports, chaînes, dans les instructions de toutes les fonctions (instructions : mnémonique, opérandes et cible résolue, ex. « rdtsc|cpuid », « call.*VirtualAlloc ») ou dans le pseudo-C (decompiled).', input: { target: TARGET, query: t.req('regex'), where: t.oneOf(['names', 'imports', 'strings', 'all', 'instructions', 'decompiled'], 'où chercher', { def: 'all' }), max_functions: t.int('fonctions à décompiler', { def: 400 }), limit: t.int('résultats', { def: 60 }) },
     run: async (a, c) => {
       const x = c.target(), an = x.analysis, f = rx(a.query)!, out: any[] = [];
+      if (a.where === 'instructions') {
+        const p = x.program, fns = an.list.filter((g) => !g.isImport);
+        let scanned = 0;
+        for (const g of fns) {
+          if (c.signal.aborted) break;
+          if (++scanned % 200 === 0) c.progress(scanned, fns.length, an.display(g));
+          for (const b of g.blocks) for (const l of disassemble(p, an, b.start, { end: b.end })) {
+            const line = l.note ? `${l.text}   ; ${l.note}` : l.text;
+            if (!f.test(line)) continue;
+            out.push({ adresse: p.fmt(l.addr), fonction: an.display(g), instruction: line.replace(/\s+/g, ' ').slice(0, 160) });
+            if (out.length >= a.limit) return { data: out, limits: [`résultats limités à ${a.limit} (limit)`], next: ['disassemble', 'decompile'] };
+          }
+        }
+        return { data: out.length ? out : 'aucune instruction correspondante', next: out.length ? ['disassemble', 'decompile'] : [] };
+      }
       if (a.where === 'decompiled') {
         const res = await decompileMany(x, an.list.filter((g) => !g.isImport).slice(0, a.max_functions), c);
         for (const r of res) { if (!r.c) continue; for (const l of r.c.split('\n')) if (f.test(l)) { out.push({ fonction: an.display(r.f), adresse: x.program.fmt(r.f.addr), ligne: l.trim().slice(0, 160) }); if (out.length >= a.limit) return { data: out, limits: ['résultats limités'] }; } }

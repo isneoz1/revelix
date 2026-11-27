@@ -44,4 +44,12 @@ Les lecteurs de formats sont écrits pour ce projet. Les dispositions suivantes 
 | [OCaml](https://github.com/ocaml/ocaml) (`runtime/caml/instruct.h`) | LGPL-2.1 avec exception (jeu d'instructions seulement, aucun code repris) | bytecode OCaml |
 | Spécification JNI (Oracle) et `jni.h` | — (interface publique) | prototypes des fonctions JNI |
 
+## Algorithmes repris ou réimplémentés
+
+| Projet | Licence | Usage |
+|---|---|---|
+| [TLSH](https://github.com/trendmicro/tlsh), Copyright 2013 Trend Micro Incorporated | Apache-2.0 ou BSD-3-Clause, au choix : Revelix suit l’Apache-2.0 (texte : `engines/ghidra/LICENSE-APACHE-2.0`) | `src/native/fuzzy.ts` en est une traduction en TypeScript (seule modification) ; `src/native/tlshtables.ts` reprend ses tables (`v_table`, `topval`) extraites automatiquement de `tlsh_impl.cpp` et `tlsh_util.cpp`. Résultats identiques au jeu d'essai de référence. |
+| [ssdeep](https://github.com/ssdeep-project/ssdeep) (algorithme CTPH de J. Kornblum, d'après spamsum d'A. Tridgell) | GPL-2.0 (aucun code repris) | `src/native/fuzzy.ts` est une implémentation indépendante de l'algorithme publié, vérifiée sur les vecteurs de la documentation de python-ssdeep. |
+| FIPS-197 (AES), RFC 8439 (ChaCha20), Salsa20 (D. J. Bernstein, domaine public), TEA et XTEA (Wheeler et Needham), RC4, Base58 et Bech32 (BIP-173, BIP-350), STIX 2.1 (OASIS), syntaxe des règles Suricata (OISF) | spécifications publiques | `transform`, `iocs`, `find_keys` |
+
 Les marques citées appartiennent à leurs propriétaires.
