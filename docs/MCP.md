@@ -1,6 +1,6 @@
 # Using Revelix with AI agents (MCP)
 
-Revelix is a [Model Context Protocol](https://modelcontextprotocol.io) server. Any MCP client — Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline, LM Studio… — can open files, decompile, search, compare and explain binaries through the same 120 tools you use on the command line.
+Revelix is a [Model Context Protocol](https://modelcontextprotocol.io) server. Any MCP client — Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline, LM Studio… — can open files, decompile, search, compare and explain binaries through the same 128 tools you use on the command line.
 
 ## 1. Connect your client
 
