@@ -48,7 +48,7 @@ function archive(x: Target, password?: string): Archive {
   return x.slot(`archive${password === undefined ? '' : ':' + password}`, () => wrapErr(() => {
     let a = openArchive(bytes(x), x.ident.type, x.name, { password, volumes: /^(rar|7z)$/.test(x.ident.type) ? volumes(x) : undefined });
     if (!a && x.isNative) { // exécutable auto-extractible : archive en fin de fichier
-      const z = bytes(x).lastIndexOf('PK\x05\x06', undefined, 'latin1');
+      const z = bytes(x).lastIndexOf('PK\x05\x06', -1, 'latin1');
       if (z > 0) a = openArchive(bytes(x), 'zip', x.name, { password });
       for (const [sig, ty] of [['7z\xbc\xaf\x27\x1c\0', '7z'], ['Rar!\x1a\x07', 'rar']] as const) { if (a) break; const q = bytes(x).indexOf(Buffer.from(sig, 'latin1')); if (q > 0) { try { a = openArchive(bytes(x).subarray(q), ty, x.name, { password, volumes: volumes(x) }); a?.notes.push(`archive à 0x${q.toString(16)} dans l’exécutable`); } catch { /* signature fortuite */ } } }
     }

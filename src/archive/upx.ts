@@ -3,7 +3,7 @@ import * as C from './codecs.ts';
 import { adler32 } from './crc.ts';
 import type { Archive } from './archive.ts';
 
-export const isUpx = (b: Buffer): boolean => { const i = b.indexOf('UPX!', 0, 'latin1'); return i > 0 && (isElfHead(b) ? i < 4096 || b.lastIndexOf('UPX!', undefined, 'latin1') > b.length - 64 : b.indexOf('UPX0', 0, 'latin1') > 0 || b.indexOf('UPX1', 0, 'latin1') > 0 || i < 4096); };
+export const isUpx = (b: Buffer): boolean => { const i = b.indexOf('UPX!', 0, 'latin1'); return i > 0 && (isElfHead(b) ? i < 4096 || b.lastIndexOf('UPX!', -1, 'latin1') > b.length - 64 : b.indexOf('UPX0', 0, 'latin1') > 0 || b.indexOf('UPX1', 0, 'latin1') > 0 || i < 4096); };
 const isElfHead = (b: Buffer) => b.readUInt32BE(0) === 0x7f454c46;
 // ---------- Décompression ----------
 /** Famille NRV2 : B, D ou E ; octets de commande lus par paquets de 8 ou 32 bits. */
@@ -117,7 +117,7 @@ function unpackElf(b: Buffer): { data: Buffer; note: string } {
   for (const start of [((saved + 3) & ~3) + lsize, saved, (saved + 3) & ~3]) { p = start; try { for (const [e, n] of gaps) place(e, n); note = ''; break; } catch { note = ' ; espaces entre segments non retrouvés (sections absentes)'; } }
   // En-tête final : somme Adler-32 des données d'origine
   let check = '';
-  for (let q = b.lastIndexOf('UPX!', undefined, 'latin1'); q > 0; q = b.lastIndexOf('UPX!', q - 1, 'latin1')) if (q + 32 <= b.length && u32(b, q + 24) === fsize) { check = u32(b, q + (b[q + 5] >= 128 ? 16 : 8)) === sum ? ', somme de contrôle vérifiée' : ', somme de contrôle différente'; break; }
+  for (let q = b.lastIndexOf('UPX!', -1, 'latin1'); q > 0; q = b.lastIndexOf('UPX!', q - 1, 'latin1')) if (q + 32 <= b.length && u32(b, q + 24) === fsize) { check = u32(b, q + (b[q + 5] >= 128 ? 16 : 8)) === sum ? ', somme de contrôle vérifiée' : ', somme de contrôle différente'; break; }
   return { data: out, note: `UPX ${ver}, méthode ${first!.m}${seen.size ? `, filtre ${[...seen].map((x) => '0x' + x.toString(16)).join(' ')}` : ''}${check}${note}` };
 }
 

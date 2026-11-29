@@ -49,6 +49,7 @@ The numbers in the README come from these tools (all in `scripts/dev/`, run from
 | Analysis coverage | `node scripts/dev/anstat.mjs <binaries…>` |
 | Rust verification levels | `node scripts/dev/ruststat.mjs <binary>` |
 | MCP protocol end to end | `node scripts/dev/mcptest.mjs` |
+| Property-based tests (fast-check: identification, Mach-O mutations, transform round trips, rendering, version order, API hashes) | `node --test tests/properties.test.ts` |
 | Code signatures, SBOM, API hashes, ATT&CK | `node --test tests/trust.test.ts` — reference signatures made once with OpenSSL (kernel modules, JAR, APK v2 with verity), Authenticode and Apple signatures on real files from `REVELIX_SAMPLES`, OSV.dev answers replayed |
 
 Screenshots and the demo video are regenerated with `npm run media -- --apk <termux.apk> --rust <rollup.node> --go <esbuild>`.

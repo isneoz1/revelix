@@ -27,7 +27,7 @@ Le fichier WebAssembly du décompilateur est modifié : le script `scripts/patch
 | [evmole](https://github.com/cdump/evmole) | MIT |
 | [iced-x86](https://github.com/icedland/iced) | MIT |
 | [z3-solver](https://github.com/Z3Prover/z3) | MIT |
-| esbuild, typescript, @types/node (développement) | MIT, Apache-2.0, MIT |
+| esbuild, typescript, @types/node, [fast-check](https://github.com/dubzzz/fast-check) (développement et essais) | MIT, Apache-2.0, MIT, MIT |
 
 ## Formats décrits par d'autres projets
 

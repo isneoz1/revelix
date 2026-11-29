@@ -4,6 +4,7 @@ dist/
 *.tgz
 *.tgz.sha256
 *.sigstore.json
+*.intoto.jsonl
 /notes.md
 /title.txt
 
