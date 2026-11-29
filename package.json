@@ -56,7 +56,7 @@
   },
   "dependencies": {
     "@run-slicer/vf": "0.7.0-1.12.0",
-    "@virustotal/yara-x": "1.24.0",
+    "@virustotal/yara-x": "1.25.0",
     "acorn": "^8.15.0",
     "astring": "^1.9.0",
     "evmole": "0.10.1",
@@ -64,8 +64,8 @@
     "z3-solver": "5.4.1"
   },
   "devDependencies": {
-    "@types/node": "^24.0.0",
-    "esbuild": "^0.25.0",
-    "typescript": "^5.9.0"
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
   }
 }
