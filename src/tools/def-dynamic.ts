@@ -1,5 +1,5 @@
 // Émulation, modification, assemblage et contraintes : rien n'est exécuté sur la machine, l'original n'est jamais modifié.
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { t, InputError } from '../core/schema.ts';
 import type { Tool } from '../core/registry.ts';
@@ -11,6 +11,7 @@ import { hexdump, parsePattern } from '../util/bin.ts';
 import { peChecksum } from '../formats/pe.ts';
 import { assembleX86, assembleA64, invertJump } from '../native/assemble.ts';
 import { solveSmt, proveEqual } from '../native/solver.ts';
+import { writeNew } from '../util/write.ts';
 
 const big = (s: string): bigint => { try { const u = s.trim(); return u.startsWith('-') ? BigInt.asUintN(64, -BigInt(u.slice(1))) : BigInt(u); } catch { throw new InputError(`Nombre invalide : ${s}`); } };
 /** Argument : nombre, adresse ou nom, str:texte, wstr:texte, hex:octets, buf:taille. */
@@ -90,7 +91,7 @@ export const dynamicTools: Tool[] = [
       const notes: string[] = [];
       if (p?.pe) { if (p.pe.checksum) { const o = data.readUInt32LE(0x3c) + 88; data.writeUInt32LE(0, o); data.writeUInt32LE(peChecksum(data), o); notes.push('somme de contrôle PE recalculée'); } if (p.pe.dirs[4]?.rva) notes.push('la signature Authenticode ne sera plus valide'); }
       if (p?.macho?.codeSign) notes.push('la signature Mach-O est rompue : re-signer (codesign -f -s -) pour macOS');
-      writeFileSync(out, data);
+      writeNew(out, data);
       return { data: { fichier: out, modifications: log, remarques: notes }, next: ['open', 'diff'] };
     },
   },

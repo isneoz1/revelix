@@ -8,6 +8,18 @@ import type { TryRegion } from './structure.ts';
 let T: { table: [string, string, string][]; versions: Record<string, number[]> } | undefined;
 interface Op { name: string; types: string[]; size: number; str: number[]; fn: number[]; big: number[] }
 const SZ: Record<string, number> = { Reg8: 1, UInt8: 1, Addr8: 1, UInt16: 2, Reg32: 4, UInt32: 4, Imm32: 4, Addr32: 4, Double: 8 };
+/** Littéral d'expression régulière : « / » échappée seulement hors classe et si elle ne l'est pas déjà, fins de ligne
+ *  écrites \n, motif vide (?:) — comme RegExp.prototype.toString. */
+export function regexLiteral(src: string, flags: string): string {
+  let o = '', esc = false, cls = false;
+  for (const ch of src) {
+    if (esc) { o += ch === '\n' ? 'n' : ch === '\r' ? 'r' : ch; esc = false; continue; }
+    if (ch === '\\') { o += ch; esc = true; continue; }
+    if (ch === '[') cls = true; else if (ch === ']') cls = false;
+    o += ch === '/' && !cls ? '\\/' : ch === '\n' ? '\\n' : ch === '\r' ? '\\r' : ch === ' ' ? '\\u2028' : ch === ' ' ? '\\u2029' : ch;
+  }
+  return `/${o || '(?:)'}/${flags}`;
+}
 function opsFor(v: number): { ops: Op[]; used: number } {
   T ??= JSON.parse(readFileSync(join(enginesDir(), 'types', 'hermes-opcodes.json'), 'utf8'));
   const l = Object.keys(T!.versions).map(Number).sort((a, b) => a - b), used = l.includes(v) ? v : l.filter((x) => x <= v && (v > 96 || x !== 90)).pop() ?? l[0];
@@ -188,7 +200,7 @@ export class Hermes {
       case 'NewArray': return R({ text: () => (a[1] ? `new Array(${a[1]})` : '[]') });
       case 'NewArrayWithBuffer': return R({ text: () => { const v = this.literals('arr', a[3], a[2]); return `[${v.slice(0, 200).join(', ')}${v.length > 200 ? ', …' : ''}]`; } });
       case 'NewObjectWithBuffer': return R({ text: () => { if (this.version >= 97) return '{ /* littéral */ }'; const ks = this.literals('key', a[3], a[2]), vs = this.literals('val', a[4], a[2]); return `{ ${ks.map((k, q) => `${/^"[A-Za-z_$][\w$]*"$/.test(k) ? k.slice(1, -1) : k}: ${vs[q] ?? '?'}`).join(', ')} }`; } });
-      case 'CreateRegExp': return R({ text: () => `/${S(1).replace(/\//g, '\\/')}/${S(2)}` });
+      case 'CreateRegExp': return R({ text: () => regexLiteral(S(1), S(2)) });
       case 'CreateClosure': case 'CreateGeneratorClosure': case 'CreateAsyncClosure': case 'CreateGenerator': return R({ uses: [a[1]], text: () => `fn_${this.fname(a[2]).replace(/[^\w$]+/g, '_')}` });
       case 'CreateEnvironment': case 'CreateFunctionEnvironment': return R({ text: () => `env${0}`, def: [a[0]] }); case 'CreateInnerEnvironment': return R({ uses: [a[1]], text: (x) => `nouvelEnv(${x[0]})` });
       case 'GetEnvironment': case 'GetParentEnvironment': return cst(`env_parent${a[a.length - 1]}`);

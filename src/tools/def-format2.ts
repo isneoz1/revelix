@@ -1,5 +1,5 @@
 // Formats spécialisés : GPU, signaux logiques, ressources Apple, HarmonyOS, comparaison d'images et de captures HAR.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { t, InputError } from '../core/schema.ts';
 import type { Tool } from '../core/registry.ts';
 import type { Target } from '../core/session.ts';
@@ -14,12 +14,13 @@ import { isNibArchive, nibSummary, nibObjects, nibKeyed, isBom, assetsCar } from
 import { isAbc, Abc, hapInfo } from '../formats/harmony.ts';
 import { readPng, writePng, compareImages } from '../formats/image.ts';
 import { parsePlistAny } from '../util/files.ts';
+import { writeNew } from '../util/write.ts';
 
 const rx = (s?: string) => { if (!s) return null; try { return new RegExp(s, 'i'); } catch { throw new InputError(`Expression régulière invalide : ${s}`); } };
 const PAGE = { offset: t.int('décalage', { def: 0, min: 0 }), limit: t.int('nombre', { def: 200, min: 1, max: 200_000 }) };
 const wrap = <T>(f: () => T, what = ''): T => { try { return f(); } catch (e: any) { if (e instanceof InputError) throw e; throw new InputError(`${what ? what + ' : ' : ''}${e.message}`); } };
 const hexDump = (ev: Ev[]) => Buffer.from(ev.filter((e) => e.byte !== undefined).map((e) => e.byte! & 255));
-function outPng(c: any, p: string, b: Buffer): string { c.session.need('write', 'l’image des différences'); const f = c.session.path(p); if (existsSync(f)) throw new InputError(`« ${f} » existe déjà.`); writeFileSync(f, b); return f; }
+function outPng(c: any, p: string, b: Buffer): string { c.session.need('write', 'l’image des différences'); const f = c.session.path(p); if (existsSync(f)) throw new InputError(`« ${f} » existe déjà.`); writeNew(f, b); return f; }
 const abc = (x: Target): Abc => x.slot('abc', () => new Abc(x.data));
 
 export const format2Tools: Tool[] = [
@@ -80,7 +81,7 @@ export const format2Tools: Tool[] = [
           case 'usb': ev = usb(cap, ch('dp'), ch('dm'), a.speed === 'auto' ? undefined : (a.speed as any)); break;
         }
       });
-      if (a.out) { if (!bytes) throw new InputError('Ce décodeur ne produit pas d’octets.'); c.session.need('write', 'les octets décodés'); const f = c.session.path(a.out); if (existsSync(f)) throw new InputError(`« ${f} » existe déjà.`); writeFileSync(f, bytes); extra.fichier = f; }
+      if (a.out) { if (!bytes) throw new InputError('Ce décodeur ne produit pas d’octets.'); c.session.need('write', 'les octets décodés'); const f = c.session.path(a.out); if (existsSync(f)) throw new InputError(`« ${f} » existe déjà.`); writeNew(f, bytes); extra.fichier = f; }
       return { data: { ...head, ...extra, evenements: ev.length, liste: ev.slice(a.offset, a.offset + a.limit).map((e) => `${(e.t * 1000).toFixed(4)} ms  ${e.text}`) }, limits: ev.length > a.offset + a.limit ? [`${ev.length} événements`] : [] };
     } },
   { name: 'apple_resources', group: 'mobile', title: 'Ressources Apple', desc: 'NIB compilé (arbre des vues, textes, connexions, classes) et catalogue Assets.car (images, couleurs, tailles, appareils) ; liste de fichiers BOM.', input: { target: TARGET, view: t.oneOf(['overview', 'objects'], 'vue', { def: 'overview' }), filter: t.str('regex sur le nom'), ...PAGE },

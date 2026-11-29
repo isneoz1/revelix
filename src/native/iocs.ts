@@ -125,10 +125,12 @@ export function extractIocs(src: Iterable<Source>, o: { priv?: boolean; benign?:
           const host = r.type === 'url' ? (/^[a-z]+:\/\/(?:[^@/]*@)?([^/:?#]+)/i.exec(v)?.[1] ?? '') : r.type === 'courriel' ? v.slice(v.indexOf('@') + 1) : v;
           benign = BENIGN.test(host);
           if (r.type === 'url') {
-            if (/discord(?:app)?\.com\/api\/webhooks\//i.test(v)) note = 'webhook Discord';
-            else if (/api\.telegram\.org\/bot/i.test(v)) note = 'robot Telegram';
-            else if (/pastebin\.com|paste\.ee|hastebin|ghostbin|rentry\.co/i.test(v)) note = 'site de collage';
-            else if (/\.onion(?:[/:]|$)/i.test(host)) note = 'service Tor';
+            // D'après l'hôte réel et le chemin, pas une sous-chaîne de l'adresse (https://piege.example/?api.telegram.org/bot…)
+            const h = host.toLowerCase(), path = /^[a-z]+:\/\/[^/?#]*(\/[^?#]*)?/i.exec(v)?.[1] ?? '';
+            if (/(?:^|\.)discord(?:app)?\.com$/.test(h) && /^\/api\/webhooks\//i.test(path)) note = 'webhook Discord';
+            else if (h === 'api.telegram.org' && /^\/bot/i.test(path)) note = 'robot Telegram';
+            else if (/(?:^|\.)(?:pastebin\.com|paste\.ee|hastebin\.[a-z]{2,}(?:\.[a-z]{2,})?|ghostbin\.[a-z]{2,}|rentry\.(?:co|org))$/.test(h)) note = 'site de collage';
+            else if (/\.onion$/.test(h)) note = 'service Tor';
             if (host && !benign) { if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) { if (ipv4Ok(host, !!o.priv).ok) add('ipv4', host, where, ctx, { note: 'hôte d’une URL' }); } else if (validDomain(host, false)) add('domaine', host, where, ctx, { note: SHARED.test(host) ? 'hôte d’une URL (service légitime souvent détourné)' : 'hôte d’une URL' }); }
           }
           if (benign && !o.benign) { hidden.benin++; taken.push([i, i + m[0].length]); continue; }

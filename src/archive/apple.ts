@@ -77,7 +77,7 @@ export function hfsPlus(b: Buffer): Archive {
     if ((mode & 0xf000) === 0xa000) { let l = '?'; try { l = read(it).toString('utf8'); } catch { /* lien illisible */ } entries.push({ path: q, size: 0, link: l, mode, read: none }); continue; }
     entries.push({ path: q, size: comp ? n64le(a!, 8) : n64(real.v, 88), mode, method: comp ? `compressé (${a!.readUInt32LE(4)})` : undefined, read: () => read(real) });
     const rsize = n64(it.v, 168);
-    if (rsize && !comp) entries.push({ path: `${q}/..namedfork/rsrc`.replace('/..', '._'), size: rsize, method: 'branche de ressources', read: () => readExt(fork(168, real.v), rest(real.id, true)) });
+    if (rsize && !comp) entries.push({ path: `${q}._namedfork/rsrc`, size: rsize, method: 'branche de ressources', read: () => readExt(fork(168, real.v), rest(real.id, true)) });
   }
   return { type: 'hfsplus', entries, notes: [`volume ${root?.name ?? ''}, blocs de ${bs}`] };
 }

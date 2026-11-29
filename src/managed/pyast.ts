@@ -64,7 +64,7 @@ function fstr(parts: E[], t = false): string {
   const list = parts.flatMap(flat);
   const lit = (s: string) => pyStr(s).slice(1, -1).replace(/\\'/g, "'").replace(/([{}])/g, '$1$1');
   for (const x of list) {
-    if (x.k === 'const' && typeof x.v === 'string') { let s = lit(x.v); if (pyStr(x.v)[0] === '"') s = s.replace(/"/g, '"'); body += s; continue; }
+    if (x.k === 'const' && typeof x.v === 'string') { body += lit(x.v); continue; }
     if (x.k === 'fval') { let e = ex(x.e, P.tern); if (e.startsWith('{')) e = ` ${e}`; if (x.e.k === 'lambda' || x.e.k === 'walrus') e = `(${e})`; body += `{${e}${x.conv ? '!' + x.conv : ''}${x.spec ? ':' + (x.spec.k === 'const' ? lit(String(x.spec.v)) : x.spec.k === 'fstr' ? fstr(x.spec.parts).slice(2, -1) : `{${ex(x.spec)}}`) : ''}}`; continue; }
     body += `{${ex(x, P.tern)}}`;
   }

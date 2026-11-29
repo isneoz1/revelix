@@ -1,5 +1,5 @@
 // Empreintes (cryptographiques et floues), signatures d'octets uniques et règles YARA générées puis vérifiées.
-import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { crc32 } from 'node:zlib';
 import { basename, join, relative } from 'node:path';
@@ -17,6 +17,7 @@ import { scanStrings, classify, type Str } from '../native/strings.ts';
 import { apiDecl } from '../native/apidb.ts';
 import { entropy, human } from '../util/bin.ts';
 import { render } from '../core/render.ts';
+import { writeNew } from '../util/write.ts';
 
 const MODES = ['strict', 'normal', 'loose'] as const;
 const MODE = t.oneOf(MODES, 'jokers : strict (adresses et appels lointains), normal (+ tous les sauts), loose (+ toutes les constantes)', { def: 'normal' });
@@ -445,7 +446,7 @@ function yaraGen(a: any, c: Ctx) {
     const o = c.session.path(a.out);
     if (existsSync(o)) throw new InputError(`« ${o} » existe déjà : choisissez un autre nom.`);
     c.session.need('write', 'l’écriture de la règle');
-    writeFileSync(o, rule);
+    writeNew(o, rule);
     written = o;
   }
   const verif = { cible: 'reconnue (compilée et vérifiée par YARA-X)', ...(good.length ? { fichiers_sains: `${good.length} analysés, ${fp.length} faux positif(s)${fp.length ? ' : ' + fp.slice(0, 5).join(', ') : ''}`, candidats_ecartes: dropped.size, ...(tooBig.size ? { non_examines: `${tooBig.size} fichier(s) de plus de 512 Mio ou illisible(s) : ${[...tooBig].slice(0, 3).map((g) => relative(c.session.path(a.exclude), g)).join(', ')}` } : {}) } : { fichiers_sains: 'non vérifié (exclude=dossier pour écarter les faux positifs)' }) };

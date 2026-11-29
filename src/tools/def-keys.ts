@@ -1,11 +1,12 @@
 // Clés cryptographiques présentes dans un fichier ou un vidage mémoire (rançongiciels, criminalistique).
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { t, InputError } from '../core/schema.ts';
 import type { Tool } from '../core/registry.ts';
 import type { Target } from '../core/session.ts';
 import { TARGET } from './def-session.ts';
 import { findAes, findDer, findText, type KeyHit } from '../native/keys.ts';
+import { writeNew } from '../util/write.ts';
 
 const mask = (s: string) => (s.length <= 12 ? '•'.repeat(s.length) : `${s.slice(0, 6)}…${s.slice(-4)} (${s.length / 2 | 0} octets ; reveal=true pour tout voir)`);
 function where(x: Target, off: number): string | undefined {
@@ -35,7 +36,7 @@ export const keyTools: Tool[] = [
         const dir = c.session.path(a.out);
         c.session.need('write', 'l’extraction des clés');
         mkdirSync(dir, { recursive: true });
-        const put = (name: string, data: string | Buffer) => { const f = join(dir, name); if (existsSync(f)) throw new InputError(`« ${f} » existe déjà : choisissez un dossier vide.`); writeFileSync(f, data); written.push(name); };
+        const put = (name: string, data: string | Buffer) => { const f = join(dir, name); if (existsSync(f)) throw new InputError(`« ${f} » existe déjà : choisissez un dossier vide.`); writeNew(f, data); written.push(name); };
         hits.forEach((h, i) => {
           const base = `${String(i + 1).padStart(3, '0')}_${h.type.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '_').replace(/^_|_$/g, '')}_0x${h.off.toString(16)}`;
           if (h.pem) put(`${base}.pem`, h.pem);

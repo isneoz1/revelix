@@ -145,7 +145,10 @@ export class LlvmModule {
         case 17: set(() => `${n[3] >= 32 ? 'icmp ' + IP[n[3] - 32] : 'fcmp ' + FP[n[3]]} (${this.ty(n[0])} ${at(n[1])}, ${at(n[2])})`); break;
         case 21: set(() => `blockaddress(${at(n[1])}, %bb${n[2]})`); break;
         case 22: { const et = this.types[t.e?.[0] ?? -1], one = (v: V): string => (et?.k === 'int' ? BigInt.asIntN(et.w!, BigInt(v)).toString() : et ? this.#fp(et, [v]) : String(v)); if (t.k === 'array' && et?.k === 'int' && et.w === 8) { const bf = Buffer.from(n); me.s = `c"${bf.toString('latin1').replace(/[^\x20-\x21\x23-\x5b\x5d-\x7e]/g, (c) => `\\${c.charCodeAt(0).toString(16).padStart(2, '0')}`)}"`; } else me.s = `${t.k === 'vec' ? '<' : '['}${o.map((v) => `${this.ty(t.e?.[0] ?? -1)} ${one(v)}`).join(', ')}${t.k === 'vec' ? '>' : ']'}`; break; }
-        case 18: case 23: case 28: case 30: { let i = r.code === 30 ? 1 : 0; i++; const al = n[i++], s = Buffer.from(n.slice(i, i + al)).toString('utf8'); i += al; const cl = n[i++], c = Buffer.from(n.slice(i, i + cl)).toString('utf8'); me.s = `asm "${s.replace(/"/g, '\\"')}", "${c}"`; break; }
+        case 18: case 23: case 28: case 30: { let i = r.code === 30 ? 1 : 0; i++; const al = n[i++], s = Buffer.from(n.slice(i, i + al)).toString('latin1'); i += al; const cl = n[i++], c = Buffer.from(n.slice(i, i + cl)).toString('latin1');
+          // Comme le texte LLVM : guillemet, barre oblique inverse et octets non imprimables en \XX
+          const q = (x: string) => x.replace(/[^\x20-\x21\x23-\x5b\x5d-\x7e]/g, (ch) => `\\${ch.charCodeAt(0).toString(16).padStart(2, '0')}`);
+          me.s = `asm "${q(s)}", "${q(c)}"`; break; }
         default: me.s = `constexpr_${r.code}`;
       }
     }

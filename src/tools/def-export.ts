@@ -1,12 +1,13 @@
 // Export des noms, commentaires et prototypes vers d'autres outils : IDA (IDC, IDAPython), Ghidra, Binary Ninja,
 // rizin/radare2, x64dbg (base de données JSON), CSV. Les adresses sont relatives à la base de l'image quand l'outil
 // le permet : le script reste juste si l'autre outil charge le binaire ailleurs (bibliothèque, PIE).
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
 import { t, InputError } from '../core/schema.ts';
 import type { Tool } from '../core/registry.ts';
 import type { Target } from '../core/session.ts';
 import { TARGET } from './def-session.ts';
+import { writeNew } from '../util/write.ts';
 
 interface Item { rva: number; va: number; kind: 'name' | 'comment' | 'fcomment' | 'proto'; text: string }
 const FORMATS = ['idc', 'idapython', 'ghidra', 'binja', 'rizin', 'x64dbg', 'csv'] as const;
@@ -71,7 +72,7 @@ export const exportTools: Tool[] = [
       const out = c.session.path(a.path);
       if (existsSync(out)) throw new InputError(`« ${out} » existe déjà : choisissez un autre nom.`);
       c.session.need('write', 'l’export');
-      writeFileSync(out, script);
+      writeNew(out, script);
       return { data: { fichier: out, format: a.format, ...counts }, noEvidence: true };
     },
     writes: true,

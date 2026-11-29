@@ -8,6 +8,7 @@ import { TARGET } from './def-session.ts';
 import { findBitcode, LlvmModule, type LFunc } from '../managed/llvmbc.ts';
 import { demangle } from '../native/demangle.ts';
 import { Abc, Swf, avm1 } from '../managed/swf.ts';
+import { writeNew } from '../util/write.ts';
 
 const PAGE = { offset: t.int('décalage', { def: 0, min: 0 }), limit: t.int('nombre', { def: 100, min: 1, max: 200_000 }) };
 const page = (l: any[], a: any) => ({ data: l.slice(a.offset ?? 0, (a.offset ?? 0) + (a.limit ?? 100)), limits: l.length > (a.offset ?? 0) + (a.limit ?? 100) ? [`${l.length} éléments au total (offset/limit)`] : [] });
@@ -74,7 +75,7 @@ export const bytecodeTools: Tool[] = [
         case 'globals': return page(sel.flatMap((m) => m.mod.globals.filter((g) => !f || f.test(g.name)).map((g) => ({ nom: g.name, genre: g.decl ? 'externe' : g.konst ? 'constante' : 'variable', valeur: m.mod.globalText(g).replace(/^[^=]+= /, '').slice(0, 300) }))), a);
         case 'types': return page(sel.flatMap((m) => m.mod.structs()).filter((s) => !f || f.test(s)).map((s) => ({ type: s })), a);
         case 'search': { if (!f) throw new InputError('Indiquez filter.'); const out: any[] = []; for (const { m, f: q } of funcs()) { if (q.proto) continue; if (out.length > 2000 || c.signal.aborted) break; m.mod.func(q).split('\n').forEach((l, i) => { if (i && f.test(l)) out.push({ fonction: dem(q.name) || q.name, ligne: i, texte: l.trim().slice(0, 240) }); }); } return page(out, a); }
-        case 'export': { if (!a.out) throw new InputError('Indiquez out.'); c.session.need('write', 'l’export'); const o = c.session.path(a.out); if (existsSync(o)) throw new InputError(`« ${o} » existe déjà.`); if (sel.length === 1) { mkdirSync(dirname(o), { recursive: true }); writeFileSync(o, sel[0].mod.text(1e9)); } else { mkdirSync(o, { recursive: true }); for (const m of sel) writeFileSync(join(o, `${m.name.replace(/[^\w.-]/g, '_')}.ll`), m.mod.text(1e9)); } return { data: { ecrit: o, modules: sel.length, fonctions: [...funcs()].length } }; }
+        case 'export': { if (!a.out) throw new InputError('Indiquez out.'); c.session.need('write', 'l’export'); const o = c.session.path(a.out); if (existsSync(o)) throw new InputError(`« ${o} » existe déjà.`); if (sel.length === 1) { mkdirSync(dirname(o), { recursive: true }); writeNew(o, sel[0].mod.text(1e9)); } else { mkdirSync(o, { recursive: true }); for (const m of sel) writeFileSync(join(o, `${m.name.replace(/[^\w.-]/g, '_')}.ll`), m.mod.text(1e9)); } return { data: { ecrit: o, modules: sel.length, fonctions: [...funcs()].length } }; }
       }
       if (sel.length === 1) return { data: { ...(sel[0].name !== 'module' ? { trouve: sel[0].name } : {}), ...sel[0].mod.overview() }, next: ['llvm view=functions', 'llvm view=function name=…'] };
       return { data: { modules: sel.length, fonctions: sel.reduce((s, m) => s + m.mod.funcs.filter((q) => !q.proto).length, 0), premier: sel[0].mod.overview() }, next: ['llvm view=modules', 'llvm view=functions'] };

@@ -177,7 +177,7 @@ revelix help <outil>                              # aide de chaque outil
 
 | Contrôle | Résultat |
 |---|---|
-| Essais automatiques | 110 essais (`npm test`) sous Linux, macOS et Windows en intégration continue — aucun laissé de côté : l’intégration continue télécharge les vrais fichiers nécessaires (bibliothèque standard de Rust, Newtonsoft.Json) depuis leurs archives officielles |
+| Essais automatiques | 114 essais (`npm test`) sous Linux, macOS et Windows en intégration continue — aucun laissé de côté : l’intégration continue télécharge les vrais fichiers nécessaires (bibliothèque standard de Rust, Newtonsoft.Json) depuis leurs archives officielles |
 | Scénario de bout en bout | 292 appels d’outils sur de vrais fichiers : 289 résultats, 3 refus attendus vérifiés mot pour mot, 0 échec |
 | Décompilateur C# | 0 appel, champ ou chaîne perdu sur 41 653 méthodes |
 | Hermes / BEAM / WebAssembly | 0 perte sur 72 116 / 13 983 / 2 432 fonctions |

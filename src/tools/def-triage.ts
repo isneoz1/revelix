@@ -16,6 +16,7 @@ import { autoDebug } from '../native/debuginfo.ts';
 import { entropy, human } from '../util/bin.ts';
 import { descriptors, protoSource } from '../formats/protodesc.ts';
 import { GROUPS } from '../core/registry.ts';
+import { writeNew } from '../util/write.ts';
 
 const rx = (s?: string) => { if (!s) return null; try { return new RegExp(s, 'i'); } catch { throw new InputError(`Expression régulière invalide : ${s}`); } };
 let yx: any;
@@ -99,7 +100,7 @@ export const triageTools = (reg: Registry): Tool[] => [
       let r = await buildReport(x, c, reg);
       if (a.sections?.length) r = Object.fromEntries(Object.entries(r).filter(([k]) => a.sections.some((s: string) => k.includes(s))));
       const body = a.format === 'html' ? html(x, r) : a.format === 'markdown' ? markdown(x, r) : a.format === 'json' ? JSON.stringify(r, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 1) : render(r);
-      if (a.out) { c.session.need('write', 'l’écriture du rapport'); const f = c.session.path(a.out); if (existsSync(f)) throw new InputError(`« ${f} » existe déjà.`); writeFileSync(f, body); return { data: { fichier: f, octets: Buffer.byteLength(body), sections: Object.keys(r) } }; }
+      if (a.out) { c.session.need('write', 'l’écriture du rapport'); const f = c.session.path(a.out); if (existsSync(f)) throw new InputError(`« ${f} » existe déjà.`); writeNew(f, body); return { data: { fichier: f, octets: Buffer.byteLength(body), sections: Object.keys(r) } }; }
       return a.format === 'text' ? { text: body, data: r } : { text: body };
     },
   },

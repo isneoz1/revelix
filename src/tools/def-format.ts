@@ -25,6 +25,7 @@ import { parseAsn1, asn1Text } from '../formats/asn1.ts';
 import { analyzeJs, parseJs, print, unbundle, deobfuscate, readSourceMap, original, safeSource, compareJs, walk } from '../web/js.ts';
 import { parseXml } from '../util/xml.ts';
 import { moduleGraph, functions as jsFunctionList, references as jsReferences, imports as jsImports, exportsOf as jsExports, compareExports, traceSemantics } from '../web/graph.ts';
+import { writeNew, writeIfAbsent } from '../util/write.ts';
 
 const PAGE = { offset: t.int('décalage', { def: 0, min: 0 }), limit: t.int('nombre', { def: 100, min: 1, max: 200_000 }) };
 const page = (l: any[], a: any) => ({ data: l.slice(a.offset ?? 0, (a.offset ?? 0) + (a.limit ?? 100)), limits: l.length > (a.offset ?? 0) + (a.limit ?? 100) ? [`${l.length} éléments au total (offset/limit)`] : [] });
@@ -114,7 +115,7 @@ function carve(b: Buffer, type: string, name: string, dir: string, depth: number
     if (e.offset < end || (e.offset === 0 && e.size === b.length && e.type === type)) continue;
     const s = b.subarray(e.offset, e.size ? e.offset + e.size : undefined);
     if (openable(e.type) || e.type.startsWith('fw-')) { const n0 = log.length; extractAll(s, e.type, `${e.offset.toString(16)}.${e.type}`, dir, depth + 1, c, log, max, seen, o); if (log.length > n0 && !log[n0].erreur && e.size) end = e.offset + e.size; }
-    else if (['elf', 'pe', 'pdf', 'sqlite', 'dex', 'wasm', 'macho', 'pem'].includes(e.type)) { mkdirSync(dir, { recursive: true }); const f = join(dir, `${e.offset.toString(16)}.${e.type}`); if (!existsSync(f)) { writeFileSync(f, s.subarray(0, Math.min(s.length, 64 << 20))); log.push({ niveau: depth, nom: f.split(/[\\/]/).pop(), type: e.type, position: '0x' + e.offset.toString(16), octets: e.size ?? s.length }); } if (e.size) end = e.offset + e.size; }
+    else if (['elf', 'pe', 'pdf', 'sqlite', 'dex', 'wasm', 'macho', 'pem'].includes(e.type)) { mkdirSync(dir, { recursive: true }); const f = join(dir, `${e.offset.toString(16)}.${e.type}`); if (writeIfAbsent(f, s.subarray(0, Math.min(s.length, 64 << 20)))) { log.push({ niveau: depth, nom: f.split(/[\\/]/).pop(), type: e.type, position: '0x' + e.offset.toString(16), octets: e.size ?? s.length }); } if (e.size) end = e.offset + e.size; }
   }
   void name;
 }
@@ -251,7 +252,7 @@ export const formatTools: Tool[] = [
     input: { target: TARGET, view: t.oneOf(['analyze', 'beautify', 'modules', 'module', 'graph', 'functions', 'refs', 'imports', 'exports', 'trace', 'deobfuscate', 'sourcemap', 'search', 'compare', 'unbundle'] as const, 'vue', { def: 'analyze' }), name: t.str('module, fonction, variable (refs), texte (trace), ou position ligne:colonne (sourcemap)'), filter: t.str('regex'), other: t.str('autre fichier (compare) ou source map'), out: t.str('dossier ou fichier de sortie'), ...PAGE },
     run: (a, c) => {
       const x = c.target(), src = text(x), f = rx(a.filter);
-      const write = (p: string, data: string) => { c.session.need('write', 'l’écriture'); const o = c.session.path(p); if (existsSync(o)) throw new InputError(`« ${o} » existe déjà.`); mkdirSync(dirname(o), { recursive: true }); writeFileSync(o, data); return o; };
+      const write = (p: string, data: string) => { c.session.need('write', 'l’écriture'); const o = c.session.path(p); if (existsSync(o)) throw new InputError(`« ${o} » existe déjà.`); mkdirSync(dirname(o), { recursive: true }); writeNew(o, data); return o; };
       const ub = () => x.slot('unbundle', () => wrapErr(() => unbundle(src)));
       switch (a.view) {
         case 'beautify': { const s = wrapErr(() => print(parseJs(src))); if (a.out) return { data: { fichier: write(a.out, s), lignes: s.split('\n').length } }; return { text: s }; }

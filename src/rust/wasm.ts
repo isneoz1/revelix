@@ -1,6 +1,7 @@
 // Rust compilé en WebAssembly : identité (rustc, crates, positions) et traduction en Rust, avec contrôle des appels.
 import { Wasm, Decomp, uses, term, type Node, type WFunc } from '../managed/wasm.ts';
 import { demangle } from '../native/demangle.ts';
+import { escapeRegExp } from '../util/bin.ts';
 
 export interface WasmLoc { addr: number; file: string; line: number; col: number }
 export interface WasmRust { isRust: boolean; rustc?: string; commit?: string; crates: { name: string; version: string }[]; files: string[]; locs: Map<number, WasmLoc>; confidence: string[] }
@@ -344,7 +345,7 @@ export function rustFromWasm(w: Wasm, f: WFunc): WasmRustFn {
     const got = [...want].filter((i) => em.seen.has(i)).length, gl = [...wantLocs].filter((a) => em.locs.has(a) || src.includes(String(a))).length;
     const full = got === want.size && gl === wantLocs.size;
     doc.push(`/// Vérification : ${full ? 'complète' : 'partielle'} (appels ${got}/${want.size}, positions ${gl}/${wantLocs.size}).`);
-    const code = `${doc.join('\n')}\nunsafe ${f.exports.length ? 'extern "C" ' : ''}fn ${local}(${names.slice(0, n).map((x, i) => `${new RegExp(`(?<![\\w.'])${ident(x).replace(/\$/g, '\\$')} (?:[-+*/%&|^]|<<|>>)?= `).test(src) ? 'mut ' : ''}${ident(x)}: ${ty.params[i]}`).join(', ')})${ret} {\n${lets.length ? lets.join('\n') + '\n\n' : ''}${src}\n}`;
+    const code = `${doc.join('\n')}\nunsafe ${f.exports.length ? 'extern "C" ' : ''}fn ${local}(${names.slice(0, n).map((x, i) => `${new RegExp(`(?<![\\w.'])${escapeRegExp(ident(x))} (?:[-+*/%&|^]|<<|>>)?= `).test(src) ? 'mut ' : ''}${ident(x)}: ${ty.params[i]}`).join(', ')})${ret} {\n${lets.length ? lets.join('\n') + '\n\n' : ''}${src}\n}`;
     return { code, path, ok: full, calls: [got, want.size], locs: [gl, wantLocs.size] };
   } catch (e: any) {
     return { code: `${doc.join('\n')}\n// Traduction Rust impossible (${e.message}) ; pseudo-code :\n${w.decompile(f).split('\n').map((l) => '// ' + l).join('\n')}`, path, ok: false, note: e.message, calls: [0, want.size], locs: [0, wantLocs.size] };

@@ -146,3 +146,5 @@ export function parseNum(s: string | number): number {
   if (Number.isNaN(v)) throw new Error(`Nombre invalide : « ${s} »`);
   return v;
 }
+/** Texte littéral à insérer dans une expression régulière : tous ses métacaractères sont échappés. */
+export const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

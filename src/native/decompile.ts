@@ -10,6 +10,7 @@ import { stringAt } from './strings.ts';
 import { demangle } from './demangle.ts';
 import { panicArity } from '../rust/protos.ts';
 import type { CType, FuncType } from './ctypes.ts';
+import { escapeRegExp } from '../util/bin.ts';
 
 export interface DecLine { text: string; addr?: number }
 export interface Decompiled {
@@ -415,7 +416,7 @@ export class Decompiler {
       if (close) {
         if (tag === 'funcproto') inProto = 0;
         if (tag === 'return_type') inRet = false;
-        if (tag === 'vardecl') { const name = declVar, type = decl.join('').replace(/;.*$/, '').trim(); const t = name ? type.replace(new RegExp(`\\b${name.replace(/[$]/g, '\\$')}\\b`), '').trim() : type; (inProto ? params : locals).push({ name, type: t }); inDecl = false; }
+        if (tag === 'vardecl') { const name = declVar, type = decl.join('').replace(/;.*$/, '').trim(); const t = name ? type.replace(new RegExp(`\\b${escapeRegExp(name)}\\b`), '').trim() : type; (inProto ? params : locals).push({ name, type: t }); inDecl = false; }
         if (body.trim()) cur.text += unescapeXml(body);
         continue;
       }

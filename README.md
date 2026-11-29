@@ -175,7 +175,7 @@ Add `--json` for machine-readable output. The interface and tool output are in F
 
 | Check | Result |
 |---|---|
-| Automated tests | 110 tests (`npm test`) on Linux, macOS and Windows in CI — none skipped: CI fetches the real files they need (Rust standard library, Newtonsoft.Json) from their official archives |
+| Automated tests | 114 tests (`npm test`) on Linux, macOS and Windows in CI — none skipped: CI fetches the real files they need (Rust standard library, Newtonsoft.Json) from their official archives |
 | End-to-end scenario | 292 tool calls on real files: 289 results, 3 expected refusals checked word for word, 0 failure |
 | C# decompiler | 0 lost calls/fields/strings on 41,653 methods |
 | Hermes / BEAM / WebAssembly | 0 losses on 72,116 / 13,983 / 2,432 functions |

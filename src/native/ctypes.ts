@@ -178,7 +178,7 @@ class CParser {
         if (p) out.push(` __pack ( ${p[1].replace(/,/g, ' ')} ) `);
       }
     }
-    this.t = out.join('\n').match(/[A-Za-z_$][\w$]*|0[xX][0-9a-fA-F]+[uUlL]*|\d+[uUlL]*|'(?:\\.|[^'])*'|"(?:\\.|[^"])*"|\.\.\.|<<|>>|[-+*/%&|^~!<>=?:;,.(){}[\]]/g) ?? [];
+    this.t = out.join('\n').match(/[A-Za-z_$][\w$]*|0[xX][0-9a-fA-F]+[uUlL]*|\d+[uUlL]*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|\.\.\.|<<|>>|[-+*/%&|^~!<>=?:;,.(){}[\]]/g) ?? [];
   }
   peek(o = 0) { return this.t[this.i + o]; }
   next() { return this.t[this.i++]; }

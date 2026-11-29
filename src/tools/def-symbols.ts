@@ -1,5 +1,5 @@
 // Symboles et langages natifs : informations de débogage, Go, classes C++ / Objective-C / Swift.
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { t, InputError } from '../core/schema.ts';
 import { Ppdb } from '../managed/ppdb.ts';
@@ -12,6 +12,7 @@ import { Dwarf } from '../native/dwarf.ts';
 import { GoTypes, goInfo, type GoInfo } from '../native/go.ts';
 import { msvcClasses, itaniumClasses, swiftTypes, swiftText, type CppClass } from '../native/classes.ts';
 import { subDir } from '../util/paths.ts';
+import { writeIfAbsent } from '../util/write.ts';
 
 const PAGE = { offset: t.int('décalage', { def: 0, min: 0 }), limit: t.int('nombre', { def: 100, min: 1, max: 200_000 }) };
 const page = (l: any[], a: any) => ({ data: l.slice(a.offset, a.offset + a.limit), limits: l.length > a.offset + a.limit ? [`${l.length} éléments au total (offset/limit)`] : [] });
@@ -37,7 +38,7 @@ async function fetchPdb(c: Ctx, x: Target): Promise<string> {
     const b = Buffer.from(await r.arrayBuffer());
     if (!isPdb(b)) continue;
     mkdirSync(dir, { recursive: true });
-    writeFileSync(out, b);
+    writeIfAbsent(out, b);
     return out;
   }
   throw new InputError(`Symboles introuvables sur ${servers.join(', ')} pour ${name} ${id}.`);

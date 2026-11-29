@@ -1,6 +1,7 @@
 // Décompilateur Java de secours : bytecode JVM → Java structuré, pour toute méthode que Vineflower refuse.
 import { JavaClass, javaType, splitDesc, type JMember } from './javaclass.ts';
 import { structure, negate, type SBlock, type Term, type TryRegion } from './structure.ts';
+import { escapeRegExp } from '../util/bin.ts';
 
 interface Ex { e: string; p: number; t: string; imp: boolean; reads: Set<string>; nw?: number; cmp?: [Ex, Ex]; str?: boolean }
 const short = (n: string) => n.replace(/\//g, '.').replace(/^.*\.(?=[^.]+$)/, '').replace(/\$/g, '.');
@@ -62,7 +63,7 @@ export function fallbackMethod(c: JavaClass, m: JMember, ind = '    '): string {
       if (op === 'aconst_null') push(atom('null', 'Object'));
       else if ((r = op.match(/^([ilfd])const_(m?\d)$/))) push(atom(r[2] === 'm1' ? '-1' : r[2] + (r[1] === 'l' ? 'L' : r[1] === 'f' ? '.0F' : r[1] === 'd' ? '.0' : ''), CT[r[1]]));
       else if (op === 'bipush' || op === 'sipush') push(atom(x.args, 'int'));
-      else if (op.startsWith('ldc')) { const isS = x.str !== undefined; const cls = !isS && !/^-?[\d.eE+]|NaN|Infinity/.test(x.args); push(atom(cls ? `${short(x.args)}.class` : x.args, isS ? 'String' : cls ? 'Class' : /L$/.test(x.args) ? 'long' : /f$/.test(x.args) ? 'float' : /[.eE]/.test(x.args) || op === 'ldc2_w' ? 'double' : 'int')); }
+      else if (op.startsWith('ldc')) { const isS = x.str !== undefined; const cls = !isS && !/^(?:[-+]?[\d.]|NaN$|-?Infinity$)/.test(x.args); push(atom(cls ? `${short(x.args)}.class` : x.args, isS ? 'String' : cls ? 'Class' : /L$/.test(x.args) ? 'long' : /f$/.test(x.args) ? 'float' : /[.eE]/.test(x.args) || op === 'ldc2_w' ? 'double' : 'int')); }
       else if ((r = op.match(/^(?:wide )?([ilfda])load(?:_(\d))?$/)) ) { const sl = r[2] !== undefined ? Number(r[2]) : parseInt(x.args), n = local(sl, x.pc); push(atom(n, types.get(n) ?? (r[1] === 'a' ? (n === 'this' ? short(c.name) : 'Object') : CT[r[1]]), false, [n])); }
       else if ((r = op.match(/^(?:wide )?([ilfda])store(?:_(\d))?$/))) { const sl = r[2] !== undefined ? Number(r[2]) : parseInt(x.args), n = local(sl, x.pc + 1), v = pop(); if (v.nw !== undefined) { st.push(v); continue; } setVar(n, v, r[1] === 'a' || r[1] === 'i' ? undefined : CT[r[1]]); }
       else if (/^(wide )?iinc$/.test(op)) { const [a, b] = x.args.split(', '); const n = local(parseInt(a), x.pc), v = Number(b); spill((y) => y.reads.has(n)); out.push(v === 1 ? `${n}++;` : v === -1 ? `${n}--;` : v < 0 ? `${n} -= ${-v};` : `${n} += ${v};`); }
@@ -142,7 +143,7 @@ export function fallbackMethod(c: JavaClass, m: JMember, ind = '    '): string {
   for (const g of [...groups.values()].sort((a, b) => (b[0].end - b[0].start) - (a[0].end - a[0].start))) tries.push({ start: g[0].start, blocks: new Set(starts.filter((x) => x >= g[0].start && x < g[0].end)), handlers: g.map((e) => ({ head: `catch (${e.type ? short(e.type) : 'Throwable /* finally */'} ex)`, block: e.handler })) });
   const body = structure(blocks, 0, tries, { labels: true }).filter((l) => !l.startsWith('\u0001'));
   if (/^\s*return;$/.test(body[body.length - 1] ?? '') && !/^\s/.test(body[body.length - 1])) body.pop();
-  const text = body.join('\n'), used = (n: string) => new RegExp(`(?<![\\w.$])${n.replace(/[$]/g, '\\$&')}(?![\\w$])`).test(text);
+  const text = body.join('\n'), used = (n: string) => new RegExp(`(?<![\\w.$])${escapeRegExp(n)}(?![\\w$])`).test(text);
   const pn = new Set([...names.values()]);
   const decl = [...types].filter(([n]) => !pn.has(n) && used(n)).map(([n, t]) => `${t} ${n};`).concat([...temps].filter(([n]) => used(n)).map(([n, t]) => `${t} ${n};`));
   const fl = c.decl(m).split(/ (?=\S+\()/)[0];

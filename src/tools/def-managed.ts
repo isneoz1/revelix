@@ -22,6 +22,7 @@ import { parseLua, luaDis, luaDecompile } from '../managed/lua.ts';
 import { Hermes, isHermes } from '../managed/hermes.ts';
 import { Beam, erl } from '../managed/beam.ts';
 import { Il2Cpp, dartInfo, v8Cache } from '../managed/il2cpp.ts';
+import { writeNew } from '../util/write.ts';
 
 const PAGE = { offset: t.int('décalage', { def: 0, min: 0 }), limit: t.int('nombre', { def: 100, min: 1, max: 200_000 }) };
 const page = <T>(l: T[], a: any) => ({ items: l.slice(a.offset ?? 0, (a.offset ?? 0) + (a.limit ?? 100)), more: l.length > (a.offset ?? 0) + (a.limit ?? 100) ? [`${l.length} éléments au total (offset/limit)`] : [] });
@@ -206,7 +207,7 @@ export const managedTools: Tool[] = [
         case 'callers': return { data: fns().map((q: any) => ({ fonction: q.name, appelants: w.callers(q.index).map((i) => `${w.funcs[i].name} (#${i})`), appelles: [...(w.calls.get(q.index) ?? [])].map((i) => `${w.funcs[i]?.name} (#${i})`) })) };
         case 'custom': return { data: { sections: w.customs, producteurs: w.producers, fonctionnalites: w.features, carte_source: w.sourceMap, debogage: w.debugInfo } };
         case 'compare': return { data: compareWasm(w, new Wasm(c.session.get(need(a.other, 'other')).data)) };
-        case 'export': { c.session.need('write', 'l’export'); const o = c.session.path(need(a.out, 'out')); if (existsSync(o)) throw new InputError(`« ${o} » existe déjà.`); const parts = w.funcs.filter((q) => !q.import && (!f || f.test(q.name))).map((q) => { try { return `// #${q.index}\n${w.decompile(q)}`; } catch (e: any) { return `// #${q.index} ${q.name} : ${e.message}`; } }); writeFileSync(o, parts.join('\n\n')); return { data: { fichier: o, fonctions: parts.length } }; }
+        case 'export': { c.session.need('write', 'l’export'); const o = c.session.path(need(a.out, 'out')); if (existsSync(o)) throw new InputError(`« ${o} » existe déjà.`); const parts = w.funcs.filter((q) => !q.import && (!f || f.test(q.name))).map((q) => { try { return `// #${q.index}\n${w.decompile(q)}`; } catch (e: any) { return `// #${q.index} ${q.name} : ${e.message}`; } }); writeNew(o, parts.join('\n\n')); return { data: { fichier: o, fonctions: parts.length } }; }
       }
       return { data: { module: w.moduleName || undefined, sections: w.sections.map((s) => `${s.name} ${s.size}`).join(', '), types: w.types.length, imports: w.imports.length, fonctions: w.funcs.length - w.nImports, exports: w.exports.length, tables: w.tables, memoires: w.mems, globales: w.globals.length, donnees: w.datas.length, demarrage: w.start >= 0 ? w.funcs[w.start]?.name : undefined, producteurs: w.producers, fonctionnalites: w.features, carte_source: w.sourceMap, avertissements: w.warnings }, next: ['wasm view=functions', 'wasm view=decompile name=…'] };
     },
@@ -241,7 +242,7 @@ export const managedTools: Tool[] = [
         case 'disassemble': return { text: fns().map((q: any) => h.disasm(q)).join('\n\n') };
         case 'strings': return L(h.strings.map((s, i) => ({ i, s })).filter((q) => q.s.length > 1 && (!f || f.test(q.s))).map((q) => ({ id: q.i, texte: q.s.slice(0, 300), identifiant: h.identifiers.has(q.i) ? 'oui' : '' })));
         case 'xrefs': return L(h.usesOf((s) => (rx(need(a.filter, 'filter'))!).test(s)).map((q) => ({ fonction: h.fname(q.f.id), chaine: q.s.slice(0, 160) })));
-        case 'export': { c.session.need('write', 'l’export'); const o = c.session.path(need(a.out, 'out')); if (existsSync(o)) throw new InputError(`« ${o} » existe déjà.`); const parts: string[] = []; for (const q of h.funcs) { if (f && !f.test(q.name)) continue; try { parts.push(h.decompile(q)); } catch (e: any) { parts.push(`// #${q.id} ${q.name} : ${e.message}`); } } writeFileSync(o, parts.join('\n\n')); return { data: { fichier: o, fonctions: parts.length } }; }
+        case 'export': { c.session.need('write', 'l’export'); const o = c.session.path(need(a.out, 'out')); if (existsSync(o)) throw new InputError(`« ${o} » existe déjà.`); const parts: string[] = []; for (const q of h.funcs) { if (f && !f.test(q.name)) continue; try { parts.push(h.decompile(q)); } catch (e: any) { parts.push(`// #${q.id} ${q.name} : ${e.message}`); } } writeNew(o, parts.join('\n\n')); return { data: { fichier: o, fonctions: parts.length } }; }
       }
       return { data: { version: h.version, fonctions: h.funcs.length, chaines: h.strings.length, identifiants: h.identifiers.size, empreinte_source: h.hash, entete: h.header, avertissements: h.warnings }, next: ['hermes view=xrefs filter=https', 'hermes view=decompile name=0'] };
     },

@@ -1,5 +1,5 @@
 // Transformations de données (décodage, déchiffrement, décompression en chaîne) et indicateurs de compromission.
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
 import { gunzipSync, inflateRawSync, inflateSync } from 'node:zlib';
 import { basename, join, relative } from 'node:path';
 import { t, InputError } from '../core/schema.ts';
@@ -15,6 +15,7 @@ import { entropy, hexdump, human, parseNum } from '../util/bin.ts';
 import { deobfuscate, type Lang } from '../native/deobf.ts';
 import { Ole } from '../formats/docs.ts';
 import { openArchive } from '../archive/archive.ts';
+import { writeNew } from '../util/write.ts';
 
 /** Texte d'un script : UTF-16 (avec ou sans BOM), UTF-8, sinon latin1. */
 function scriptText(b: Buffer): string {
@@ -172,7 +173,7 @@ export const transformTools: Tool[] = [
         const o = c.session.path(a.out);
         if (existsSync(o)) throw new InputError(`« ${o} » existe déjà : choisissez un autre nom.`);
         c.session.need('write', 'l’écriture du résultat');
-        writeFileSync(o, out);
+        writeNew(o, out);
         data.fichier = o;
       }
       if (a.open) {
@@ -210,7 +211,7 @@ export const transformTools: Tool[] = [
         const o = c.session.path(a.out);
         if (existsSync(o)) throw new InputError(`« ${o} » existe déjà : choisissez un autre nom.`);
         c.session.need('write', 'l’écriture du script désobscurci');
-        writeFileSync(o, [r.text, ...r.layers.map((q, i) => `\n\n${'#'.repeat(8)} couche ${i + 1} (${q.kind}, ${q.lang}) ${'#'.repeat(8)}\n${q.text}`)].join(''));
+        writeNew(o, [r.text, ...r.layers.map((q, i) => `\n\n${'#'.repeat(8)} couche ${i + 1} (${q.kind}, ${q.lang}) ${'#'.repeat(8)}\n${q.text}`)].join(''));
       }
       if (a.layer !== undefined) { const q = a.layer === 0 ? { text: r.text } : r.layers[a.layer - 1]; if (!q) throw new InputError(`Couche ${a.layer} absente (${r.layers.length} couche(s)).`); return { text: cut(q.text), data: { couche: a.layer, texte: q.text } }; }
       const data: any = {
@@ -259,7 +260,7 @@ export const transformTools: Tool[] = [
           const o = c.session.path(a.out);
           if (existsSync(o)) throw new InputError(`« ${o} » existe déjà : choisissez un autre nom.`);
           c.session.need('write', 'l’export des indicateurs');
-          writeFileSync(o, text);
+          writeNew(o, text);
           return { data: { fichier: o, format: a.format, indicateurs: list.length, par_type: counts }, limits: notes, noEvidence: true };
         }
         return { text, data: { format: a.format, indicateurs: list.length }, limits: notes };

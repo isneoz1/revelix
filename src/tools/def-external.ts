@@ -13,6 +13,7 @@ import { client, remotes, saveRemotes, PRESETS, opened, closeClients, type Remot
 import { cdpHar, cdpScenario, cdpWebMcp, cdpEnvironment, cdpScripts, cdpModules, STEPS } from '../external/scenario.ts';
 import { winUi, uiDiff, uiLine } from '../external/winui.ts';
 import { cdpTargets, cdpPage, cdpObserve, cdpCoverage, cdpListeners, cdpScreenshot, cdpSource, cdpEval, cdpStorage, type CdpTarget } from '../external/cdp.ts';
+import { writeNew } from '../util/write.ts';
 
 const ext = (id: string): Ext => { const e = CATALOG.find((x) => x.id === id || x.bin.includes(id) || x.name.toLowerCase() === id.toLowerCase()); if (!e) { const c = closest(id, CATALOG.map((x) => x.id), 3); throw new InputError(`Outil externe inconnu « ${id} »${c ? `. Vouliez-vous dire « ${c} » ?` : ''}`); } return e; };
 const show = (r: RunResult): string => [r.out.trim(), r.err.trim() && `--- erreurs ---\n${r.err.trim()}`, r.timedOut ? '[arrêté : délai dépassé]' : r.code ? `[code de sortie ${r.code}]` : '', r.cut ? '[sortie coupée]' : ''].filter(Boolean).join('\n') || '(aucune sortie)';
@@ -151,7 +152,7 @@ export const externalTools: Tool[] = [
     run: async (a, c) => {
       if (a.action === 'pages') return { data: (await cdpTargets(a.port)).map((x) => ({ id: x.id, type: x.type, titre: x.title, url: x.url })) };
       const p = await cdpPick(a);
-      const save = (what: string, body: string): string => { c.session.need('write', what); const f = c.session.path(a.out!); if (existsSync(f)) throw new InputError(`« ${f} » existe déjà.`); writeFileSync(f, body); return f; };
+      const save = (what: string, body: string): string => { c.session.need('write', what); const f = c.session.path(a.out!); if (existsSync(f)) throw new InputError(`« ${f} » existe déjà.`); writeNew(f, body); return f; };
       switch (a.action) {
         case 'inspect': return { data: await cdpPage(p) };
         case 'observe': return { data: await cdpObserve(p, a.seconds, c.signal, a.reload) };
@@ -288,7 +289,7 @@ export const externalTools: Tool[] = [
         const f = realPath(c), cwd = a.cwd ? c.session.path(a.cwd) : undefined, snap = (): Map<string, string> => { const m = new Map<string, string>(); if (!cwd) return m; const w = (d: string, n: number): void => { for (const e of readdirSync(d, { withFileTypes: true })) { if (m.size > 5000) return; const q = join(d, e.name); if (e.isDirectory()) { if (n < 8) w(q, n + 1); } else if (e.isFile() && statSync(q).size < 64 << 20) m.set(q, createHash('sha256').update(readFileSync(q)).digest('hex')); } }; w(cwd, 0); return m; };
         const before = snap(), r = await run(f, a.args ?? [], { signal: c.signal, timeoutMs: a.timeout * 1000, cwd, input: a.input }), after = snap(), changed = [...after].filter(([k, h]) => before.get(k) !== h);
         const rec = { programme: f, sha256: c.target().sha256, arguments: a.args ?? [], date: new Date().toISOString(), code: r.code, duree_ms: Math.round(r.ms), delai_depasse: r.timedOut, sortie: r.out, erreurs: r.err, fichiers: changed.map(([k, h]) => ({ chemin: k.slice((cwd ?? '').length + 1), sha256: h, nouveau: !before.has(k) })), supprimes: [...before.keys()].filter((k) => !after.has(k)).map((k) => k.slice((cwd ?? '').length + 1)) };
-        writeFileSync(dst, JSON.stringify(rec, null, 1));
+        writeNew(dst, JSON.stringify(rec, null, 1));
         return { data: { releve: dst, code: rec.code, duree_ms: rec.duree_ms, sortie: r.out.slice(0, 2000), fichiers: rec.fichiers.length, supprimes: rec.supprimes.length }, next: ['process action=compare out=… other=…'] };
       }
       if (a.action === 'run') { c.session.need('exec', 'le lancement d’un programme'); const f = realPath(c); const r = await run(f, a.args ?? [], { signal: c.signal, timeoutMs: a.timeout * 1000, cwd: a.cwd ? c.session.path(a.cwd) : undefined, input: a.input }); return { data: { programme: f, arguments: a.args ?? [], code: r.code, duree_ms: Math.round(r.ms), delai_depasse: r.timedOut, sortie: r.out, erreurs: r.err } }; }

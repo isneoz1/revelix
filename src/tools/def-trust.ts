@@ -1,6 +1,6 @@
 // Confiance et inventaire : signatures de code vérifiées, inventaire logiciel (SBOM) et vulnérabilités connues,
 // empreintes d'API des codes d'injection.
-import { existsSync, readdirSync, statSync, writeFileSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, statSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { t, InputError } from '../core/schema.ts';
 import type { Ctx, Tool } from '../core/registry.ts';
@@ -17,6 +17,7 @@ import { analyzeRust } from '../rust/info.ts';
 import { goInfo } from '../native/go.ts';
 import { DotNet } from '../managed/dotnet.ts';
 import { disassemble } from '../native/disasm.ts';
+import { writeNew } from '../util/write.ts';
 
 const ZIPLIKE = /^(?:zip|jar|apk|aab|aar|war|ear|xapk|apks|ipa|nupkg|whl|egg|crx|xpi|vsix|appx|msix)$/;
 function zipOf(x: Target): ReturnType<typeof openArchive> | null {
@@ -214,7 +215,7 @@ export const trustTools: Tool[] = [
           const o = c.session.path(a.out);
           if (existsSync(o)) throw new InputError(`« ${o} » existe déjà : choisissez un autre nom.`);
           c.session.need('write', 'l’export de l’inventaire');
-          writeFileSync(o, text);
+          writeNew(o, text);
           return { data: { fichier: o, format: a.format, composants: inv.comps.length }, limits: notes, noEvidence: true };
         }
         return { text, data: { format: a.format, composants: inv.comps.length }, limits: notes };
