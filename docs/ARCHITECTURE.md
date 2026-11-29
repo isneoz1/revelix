@@ -10,7 +10,7 @@ flowchart LR
     UI["Web UI<br/>(local, token)"]
   end
   subgraph Core["Core"]
-    REG["Registry<br/>128 tools · schemas · validation"]
+    REG["Registry<br/>131 tools · schemas · validation"]
     SES["Session<br/>targets · policy · slots cache"]
     DB[("Knowledge base<br/>SQLite: notes, evidence,<br/>questions, signatures")]
   end
@@ -89,7 +89,7 @@ Each language has its own reader and decompiler in `src/managed/` (`.NET` IL →
 |---|---|
 | `bin/` | `revelix` launcher (`rea2` kept as an alias) |
 | `src/core/` | registry, schemas, session, database, rendering, settings |
-| `src/tools/` | the 128 tool definitions |
+| `src/tools/` | the 131 tool definitions |
 | `src/native/` | binary loading, analysis, decompiler front end, types, symbols; fuzzy hashes (ssdeep, TLSH), byte signatures, transforms, IOC extraction, script deobfuscation, key recovery |
 | `src/engines/` | Ghidra WebAssembly host and SLEIGH |
 | `src/rust/` | Rust translation and verification |

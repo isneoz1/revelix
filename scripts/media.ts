@@ -178,7 +178,7 @@ if (!flag('no-stills')) {
   await ev(`window.revelix.show('t:go')`); await idle(2000);
   await shot('06-go', 'Go binaries: version, modules, functions by package', 'esbuild (Go, MIT)');
   await ev(`window.revelix.toolsView('triage', 'iocs')`); await idle(1200);
-  await shot('07-tools', '128 tools, one engine', 'MCP server for AI · command line · web interface');
+  await shot('07-tools', '131 tools, one engine', 'MCP server for AI · command line · web interface');
   await ev(`window.revelix.openPath('loader.ps1')`); await idle(1200);
   await ev(`window.revelix.toolsView('triage', 'deobfuscate')`); await sleep(600); await clickRun();
   await shot('13-deobfuscate', 'Deobfuscate PowerShell, VBA and batch — nothing runs', 'Layers unwrapped: -EncodedCommand → Deflate stream → final script');
@@ -188,8 +188,10 @@ if (!flag('no-stills')) {
   await term('08-cli-open', 'revelix libtermux.so', run(['libtermux.so']), 'One command to start', 'Identity, architecture, protections and the next steps', 34);
   await term('09-cli-call-args', 'revelix call_args libtermux.so __open_2', run(['call_args', 'libtermux.so', '__open_2']), 'What does each call receive?', 'call_args reads the arguments at every call site');
   await term('10-cli-cpu-guess', 'revelix cpu_guess dump.bin', run(['cpu_guess', 'dump.bin']), 'Raw firmware? Find the CPU', 'cpu_guess: 25 architectures, statistically checked');
-  await term('11-cli-mcp', 'claude mcp add revelix -- node bin/revelix.mjs mcp', 'Added stdio MCP server revelix\n\n> Ask your AI: "Open termux.apk, find the native methods and explain createSubprocess"\n\nrevelix · open → android view=jni → decompile → call_args\n  · 128 tools, 47 in the default profile + find_tools / call_tool\n  · every result carries an evidence id (ev_…) the AI can re-read\n  · nothing runs, nothing leaves your machine without permission', 'Built for AI agents (MCP)', 'Claude Code, Cursor, VS Code, Codex, Windsurf…');
+  await term('11-cli-mcp', 'claude mcp add revelix -- node bin/revelix.mjs mcp', 'Added stdio MCP server revelix\n\n> Ask your AI: "Open termux.apk, find the native methods and explain createSubprocess"\n\nrevelix · open → android view=jni → decompile → call_args\n  · 131 tools, 49 in the default profile + find_tools / call_tool\n  · every result carries an evidence id (ev_…) the AI can re-read\n  · nothing runs, nothing leaves your machine without permission', 'Built for AI agents (MCP)', 'Claude Code, Cursor, VS Code, Codex, Windsurf…');
   await term('15-cli-transform', 'revelix transform blob.txt "base64 | xor 0x5a | zlib"', run(['transform', 'blob.txt', 'base64 | xor 0x5a | zlib']), 'CyberChef-style decoding chains', 'Base64, XOR, RC4, AES, ChaCha20, 20 decompressors — or just « auto »');
+  await term('17-cli-verify-signature', 'revelix verify_signature termux.apk', run(['verify_signature', 'termux.apk']), 'Signed — and still intact?', 'Authenticode · Apple code signing · APK v1–v3.1 with verity · JAR · kernel modules — verified offline', 30);
+  await term('18-cli-sbom', 'revelix sbom rollup.node', run(['sbom', 'rollup.node']), 'What is inside? A software bill of materials', 'Rust crates, Go modules, Maven, npm, native libraries → CycloneDX 1.5 · SPDX 2.3 · OSV.dev vulnerabilities', 28);
   await term('16-cli-signature', 'revelix signature libtermux.so Java_com_termux_terminal_JNI_createSubprocess', run(['signature', 'libtermux.so', 'Java_com_termux_terminal_JNI_createSubprocess']), 'Unique byte signatures', 'IDA, x64dbg, C and YARA forms — found again in the next version');
 
   // ---------- Animation APNG (README) ----------
@@ -277,7 +279,7 @@ if (!flag('no-video')) {
   await H_.caption('Strings and the code that uses them', 'URLs, paths, keys, formats — classified');
   await H_.tap('#tabs button', 'Chaînes'); await idle(1500); await sleep(1200);
   // 6. Générer une règle YARA depuis la page des outils
-  await H_.caption('128 tools, a click away', 'The same tools for you, your scripts and your AI');
+  await H_.caption('131 tools, a click away', 'The same tools for you, your scripts and your AI');
   await H_.tap('#btn-tools'); await sleep(900);
   await H_.tap('.tools input[type=search]'); await H_.type('yara'); await sleep(700);
   await H_.tap('.tools button', 'yara_gen'); await sleep(900);
@@ -330,8 +332,12 @@ if (!flag('no-video')) {
   await typeCmd('revelix transform blob.txt "base64 | xor 0x5a | zlib"', run(['transform', 'blob.txt', 'base64 | xor 0x5a | zlib']), 12);
   await sleep(1800);
   await ev(`(() => { document.getElementById('o').textContent = ''; return true; })()`);
+  await H_.caption('Signed — and still intact?', 'Authenticode, Apple, APK v1–v3.1, JAR · SBOM in CycloneDX and SPDX · ATT&CK');
+  await typeCmd('revelix verify_signature termux.apk', run(['verify_signature', 'termux.apk']), 18);
+  await sleep(2400);
+  await ev(`(() => { document.getElementById('o').textContent = ''; return true; })()`);
   await H_.caption('And for your AI agents (MCP)', 'Claude Code, Cursor, VS Code, Codex, Windsurf…');
-  await typeCmd('claude mcp add revelix -- npx -y github:isneoz1/revelix mcp', 'Added stdio MCP server revelix with command: npx -y github:isneoz1/revelix mcp\n\n  · 128 tools, 47 in the default profile + find_tools / call_tool\n  · every result carries an evidence id (ev_…) the AI can re-read\n  · nothing runs, nothing leaves your machine without permission', 10);
+  await typeCmd('claude mcp add revelix -- npx -y github:isneoz1/revelix mcp', 'Added stdio MCP server revelix with command: npx -y github:isneoz1/revelix mcp\n\n  · 131 tools, 49 in the default profile + find_tools / call_tool\n  · every result carries an evidence id (ev_…) the AI can re-read\n  · nothing runs, nothing leaves your machine without permission', 10);
   await sleep(2600);
   await H_.caption('');
   // 10. Fin

@@ -2,6 +2,28 @@
 
 All notable changes. Versions follow [semantic versioning](https://semver.org).
 
+## 2.3.0 — 2026-11-29
+
+**Trust and supply chain.** Three new tools (131 in total, 49 in the default MCP profile), MITRE ATT&CK mapping, verifiable releases.
+
+### Added
+- `verify_signature`: code signatures verified offline. **Authenticode** — the file hash is recomputed and compared with the signed one, the CMS signature and certificate chain are checked, the RFC 3161 or Authenticode timestamp is read, the certificate is judged at the signing time, nested signatures and the program name and URL are reported. **Apple code signing** — every page of every slice against its CodeDirectory, then the CMS signature; ad hoc signatures recognised; universal binaries slice by slice. **Linux kernel modules** (appended PKCS#7). **APK schemes v2, v3 and v3.1**: content digests (chunked SHA-256 and the *verity* Merkle tree) and signatures, with the certificate. **JAR/APK v1** like jarsigner: each file against the manifest, the whole manifest or, when it was completed after signing, each signed section. The verdict says whether the file was modified after signing; `path=` checks a whole folder and lists alerts first.
+- `sbom`: software bill of materials — Rust crates (cargo-auditable when present), Go modules, .NET referenced assemblies, Maven/AndroidX/Kotlin libraries, npm, PyPI and NuGet packages inside archives, native libraries recognised by their version strings (OpenSSL, zlib, SQLite, curl, FFmpeg, Qt, Electron, Unity, about 30 more), JavaScript library banners, dynamic dependencies and build tools. Exports **CycloneDX 1.5** and **SPDX 2.3** with package URLs; `vulns=true` asks **OSV.dev** (component names and versions only, `network` right required) and gives, for each vulnerability, the closest fixed version on the component's own branch, plus the version that fixes them all.
+- `api_hashes`: Windows APIs resolved by hash, as shellcode and many malware families do — ROR13 (classic and Metasploit `block_api`), CRC32, DJB2, FNV-1/1a, SDBM, ROL5-XOR, ROR7 and variants, computed for 20,600 known APIs and searched in instruction immediates and data tables; confidence is high when several APIs share one algorithm; `apply=true` comments each instruction.
+- `triage` and `report`: each capability carries its **MITRE ATT&CK** techniques, and the report lists them. Techniques are attributed only on APIs that really imply them (reading another process is not injection; `IsDebuggerPresent`, `GetKeyState`, `BitBlt` or `OpenSCManager` alone imply nothing).
+- Verifiable releases: the release workflow runs the whole test suite on the three systems, packs, attaches the SHA-256 and a **build provenance attestation** signed through Sigstore (`gh attestation verify revelix-2.3.0.tgz --repo isneoz1/revelix`). CodeQL and OpenSSF Scorecard workflows, Dependabot, actions pinned by commit, `CITATION.cff`, `CODEOWNERS`.
+
+### Improved
+- Go: module list read even when the build-info header is gone (as in esbuild's published binaries), from the `modinfo` string framed by `cmd/go`'s sentinels — something `go version -m` cannot do; the main module version enters the inventory.
+- `disassemble` shows your comments (from `annotate` or `api_hashes apply=true`) next to the instructions.
+- Universal Mach-O slices are named like `lipo` does: `x86_64h`, `arm64e`, `armv7s`…
+- APK signatures (`android view=signature`): the *verity* content digest of schemes v2/v3 is now verified too (SHA-256 Merkle tree of 4 KiB blocks, as apksig computes it), instead of being reported as unchecked.
+- JAR v1 verification (`android`, `java`, `verify_signature`) follows jarsigner when the manifest was completed after signing, reports a damaged entry as modified instead of failing, and states when its lists are shortened.
+- Command line: boolean options also accept an explicit value (`--vulns true`, `--all non`, `--x=oui`).
+- `triage`: no more silent cut in capability evidence; long lists end with their total.
+- Text output (CLI and MCP): a list whose table rows would exceed 300 characters is shown item by item instead of as an unreadable wide table.
+- Certificate chains: code-signing roots of the public authorities (DigiCert, Sectigo, GlobalSign, SSL.com, Entrust, Certum) are recognised beside Microsoft's and Apple's, with clearer wording on what is confirmed offline.
+
 ## 2.2.0 — 2026-11-27
 
 **Detection, decoding and recovery.** Eight new tools (128 in total, 47 in the default MCP profile).

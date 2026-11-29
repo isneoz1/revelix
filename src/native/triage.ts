@@ -99,17 +99,81 @@ const CAP: [string, string, RegExp | null, RegExp | null][] = [
   ['interface', 'fenêtres et dialogues', /^(CreateWindow|DialogBox|MessageBox|XOpenDisplay|gtk_init|UIApplicationMain|NSApplicationMain)/, null], ['interface', 'capture d’écran', /^(BitBlt|PrintWindow|XGetImage|CGWindowListCreateImage|CGDisplayCreateImage)/, null], ['interface', 'clavier et souris (observation globale)', /^(SetWindowsHookEx|GetAsyncKeyState|GetKeyState|RegisterRawInputDevices|CGEventTapCreate)/, null], ['interface', 'presse-papiers', /^(OpenClipboard|GetClipboardData|SetClipboardData)/, null], ['média', 'micro, caméra, son', /^(waveInOpen|capCreateCaptureWindow|MFCreateDeviceSource|AVAudio|snd_pcm_open|IMMDeviceEnumerator)/, null],
   ['anti-analyse', 'détection de débogueur', /^(IsDebuggerPresent|CheckRemoteDebuggerPresent|NtQueryInformationProcess|OutputDebugString|DebugActiveProcess)/, null], ['anti-analyse', 'détection de machine virtuelle (textes)', null, /VBoxGuest|VMware Tools|vmtoolsd|QEMU HARDDISK|Xen HVM|SbieDll/i], ['système', 'informations machine', /^(GetSystemInfo|GetComputerName|GetUserName|GetVersionEx|GetVolumeInformation|GetAdaptersInfo|uname|sysinfo|sysctlbyname|gethostname)/, null], ['système', 'WMI / COM', /^(CoCreateInstance|CoInitialize)/, /ROOT\\\\?CIMV2|IWbemServices/i], ['système', 'redémarrage ou arrêt', /^(ExitWindowsEx|InitiateSystemShutdown|reboot)/, null], ['synchronisation', 'mutex nommé', /^(CreateMutex|OpenMutex)/, null], ['fils', 'fils d’exécution', /^(CreateThread|_beginthreadex|pthread_create|dispatch_async)/, null], ['données', 'SQLite', /^sqlite3_/, /SQLite format 3/], ['données', 'compression', /^(compress2?|uncompress|inflate|deflate|LZ4_|ZSTD_|RtlDecompressBuffer)/, null], ['pilote', 'pilote ou périphérique', /^(DeviceIoControl|IoCreateDevice|WdfDriverCreate|ioctl|KeStackAttachProcess)/, null], ['calcul', 'GPU (OpenCL, CUDA, Vulkan, Direct3D)', /^(clCreateContext|cuInit|vkCreateInstance|D3D1[12]CreateDevice|MTLCreateSystemDefaultDevice)/, null],
 ];
-export function capabilities(x: Target): { famille: string; capacite: string; indices: string[]; fonctions: string[] }[] {
+/** Techniques MITRE ATT&CK que trahit chaque capacité (indices statiques, pas des preuves d'usage malveillant).
+ *  Seules les correspondances nettes sont retenues : fichiers, mémoire, fils, chiffrement ou compression n'en ont pas ;
+ *  l'injection et l'anti-débogage exigent des API qui les signent (voir attackOf). */
+const ATTACK: Record<string, string[]> = {
+  'connexions réseau (sockets)': ['T1095 Non-Application Layer Protocol'],
+  'HTTP (WinINet, WinHTTP, libcurl, NSURLSession)': ['T1071.001 Application Layer Protocol: Web Protocols'],
+  TLS: ['T1573.002 Encrypted Channel: Asymmetric Cryptography'],
+  DNS: ['T1071.004 Application Layer Protocol: DNS'],
+  'parcours de dossiers': ['T1083 File and Directory Discovery'],
+  'lecture du registre': ['T1012 Query Registry'],
+  'écriture du registre': ['T1112 Modify Registry'],
+  'clé de démarrage automatique citée': ['T1547.001 Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder'],
+  'services Windows': ['T1543.003 Create or Modify System Process: Windows Service'],
+  'création de processus': ['T1106 Native API'],
+  'énumération de processus': ['T1057 Process Discovery'],
+  'jetons et privilèges': ['T1134 Access Token Manipulation'],
+  'résolution dynamique d’API': ['T1129 Shared Modules'],
+  'magasin de secrets du système': ['T1555 Credentials from Password Stores'],
+  'capture d’écran': ['T1113 Screen Capture'],
+  'clavier et souris (observation globale)': ['T1056.001 Input Capture: Keylogging'],
+  'presse-papiers': ['T1115 Clipboard Data'],
+  'micro, caméra, son': ['T1123 Audio Capture', 'T1125 Video Capture'],
+  'détection de machine virtuelle (textes)': ['T1497.001 Virtualization/Sandbox Evasion: System Checks'],
+  'informations machine': ['T1082 System Information Discovery'],
+  'redémarrage ou arrêt': ['T1529 System Shutdown/Reboot'],
+};
+/** Techniques d'une capacité, affinées par les indices quand une même capacité couvre plusieurs mécanismes. */
+export function attackOf(desc: string, apis: string[], texts: string[], all: Set<string>): string[] {
+  const any = (re: RegExp) => apis.some((n) => re.test(n.replace(/^_+/, '')));
+  const only = (re: RegExp, l: string[]) => (any(re) ? l : []);
+  switch (desc) {
+    // Lire la mémoire d'un autre processus n'est pas l'injecter : il faut y écrire ou y faire exécuter du code
+    case 'mémoire d’un autre processus': return [...only(/^(WriteProcessMemory|VirtualAllocEx|CreateRemoteThread|QueueUserAPC|SetThreadContext|NtMapViewOfSection|process_vm_writev|task_for_pid)/, ['T1055 Process Injection']), ...only(/^ptrace$/, ['T1055.008 Process Injection: Ptrace System Calls'])];
+    // IsDebuggerPresent et OutputDebugString viennent de la bibliothèque d'exécution de presque tout programme MSVC
+    case 'détection de débogueur': return only(/^(CheckRemoteDebuggerPresent|DebugActiveProcess)/, ['T1622 Debugger Evasion']);
+    // GetKeyState sert à toute interface (touches de modification) ; l'observation globale passe par un crochet ou une scrutation
+    case 'clavier et souris (observation globale)': return only(/^(SetWindowsHookEx|GetAsyncKeyState|CGEventTapCreate)/, ['T1056.001 Input Capture: Keylogging']);
+    // BitBlt dessine dans toute fenêtre ; la capture se voit à PrintWindow, aux API dédiées, ou à BitBlt depuis le bureau
+    case 'capture d’écran': return any(/^(PrintWindow|XGetImage|CGWindowListCreateImage|CGDisplayCreateImage)/) || (any(/^BitBlt$/) && all.has('GetDesktopWindow')) ? ['T1113 Screen Capture'] : [];
+    // Écrire dans le presse-papiers n'est pas le collecter
+    case 'presse-papiers': return only(/^GetClipboardData$/, ['T1115 Clipboard Data']);
+    // Ouvrir le gestionnaire de services ou démarrer un service existant ne crée ni ne modifie de service
+    case 'services Windows': return only(/^(CreateService|ChangeServiceConfig)/, ['T1543.003 Create or Modify System Process: Windows Service']);
+    // Lire son jeton n'est pas le manipuler
+    case 'jetons et privilèges': return only(/^(AdjustTokenPrivileges|setuid|setresuid|cap_set_proc)$/, ['T1134 Access Token Manipulation']);
+  }
+  if (desc === 'tâches planifiées') {
+    const t = texts.join('\n'), l: string[] = [];
+    if (/schtasks|ITaskService/i.test(t)) l.push('T1053.005 Scheduled Task/Job: Scheduled Task');
+    if (/\/etc\/cron/i.test(t)) l.push('T1053.003 Scheduled Task/Job: Cron');
+    if (/systemd\/system/i.test(t)) l.push('T1543.002 Create or Modify System Process: Systemd Service');
+    if (/LaunchAgents/i.test(t)) l.push('T1543.001 Create or Modify System Process: Launch Agent');
+    return l;
+  }
+  // COM seul est banal ; WMI se reconnaît à ses espaces de noms (ROOT\CIMV2, IWbemServices)
+  if (desc === 'WMI / COM') return texts.some((s) => /CIMV2|IWbem/i.test(s)) ? ['T1047 Windows Management Instrumentation'] : [];
+  return ATTACK[desc] ?? [];
+}
+const capped = (l: string[], n: number) => (l.length > n ? [...l.slice(0, n), `… ${l.length} en tout`] : l);
+export function capabilities(x: Target): { famille: string; capacite: string; attack: string[]; indices: string[]; fonctions: string[] }[] {
   if (!x.isNative) return [];
-  const p = x.program, an = x.analysis, out: any[] = [], strs = x.strings.list;
+  const p = x.program, an = x.analysis, out: any[] = [], strs = x.strings.list, all = new Set(p.imports.map((i) => i.name.replace(/^_+/, '')));
   for (const [fam, desc, api, str] of CAP) {
     const hits = api ? p.imports.filter((i) => api.test(i.name.replace(/^_+/, ''))) : [], fs = new Set<string>();
-    for (const h of hits.slice(0, 20)) { const tg = [h.addr, ...an.list.filter((f) => f.isImport && f.name === h.name).map((f) => f.addr)].filter(Boolean); for (const t of tg) for (const r of an.xrefs.toRange(t).slice(0, 30)) { const f = an.containing(r.from); if (f && !f.isImport) fs.add(an.display(f)); } }
-    const st = str ? strs.filter((s) => str.test(s.text)).slice(0, 4) : [];
-    if (hits.length || st.length) out.push({ famille: fam, capacite: desc, indices: [...new Set(hits.map((h) => h.name))].slice(0, 8).concat(st.map((s) => JSON.stringify(s.text.slice(0, 60)))), fonctions: [...fs].slice(0, 8) });
+    for (const h of hits) { const tg = [h.addr, ...an.list.filter((f) => f.isImport && f.name === h.name).map((f) => f.addr)].filter(Boolean); for (const t of tg) for (const r of an.xrefs.toRange(t)) { const f = an.containing(r.from); if (f && !f.isImport) fs.add(an.display(f)); } }
+    const st = str ? strs.filter((s) => str.test(s.text)) : [];
+    if (hits.length || st.length) {
+      const names = [...new Set(hits.map((h) => h.name))];
+      out.push({ famille: fam, capacite: desc, attack: attackOf(desc, names, st.map((s) => s.text), all), indices: [...capped(names, 8), ...capped(st.map((s) => JSON.stringify(s.text.slice(0, 60))), 4)], fonctions: capped([...fs], 8) });
+    }
   }
   return out;
 }
+/** Techniques ATT&CK distinctes, triées par identifiant. */
+export const attackSummary = (caps: { attack: string[] }[]) => [...new Set(caps.flatMap((k) => k.attack))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
 
 const SECRETS: [string, RegExp][] = [
   ['clé privée PEM', /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----/], ['clé d’accès AWS', /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/], ['clé d’API Google', /\bAIza[0-9A-Za-z_-]{35}\b/], ['jeton GitHub', /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{40,}\b/], ['jeton GitLab', /\bglpat-[A-Za-z0-9_-]{20,}\b/], ['jeton Slack', /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/], ['crochet Slack', /hooks\.slack\.com\/services\/T[A-Z0-9]+\/B[A-Z0-9]+\/[A-Za-z0-9]+/], ['clé Stripe', /\b[sr]k_live_[A-Za-z0-9]{20,}\b/], ['clé Twilio', /\bSK[0-9a-f]{32}\b/], ['clé SendGrid', /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\b/], ['jeton JWT', /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/], ['jeton Discord', /\b[MN][A-Za-z\d]{23}\.[\w-]{6}\.[\w-]{27,}\b/], ['jeton Telegram', /\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/], ['jeton npm', /\bnpm_[A-Za-z0-9]{36}\b/], ['jeton PyPI', /\bpypi-[A-Za-z0-9_-]{50,}\b/], ['clé OpenAI / Anthropic', /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}\b/], ['clé Azure Storage', /AccountKey=[A-Za-z0-9+/=]{60,}/], ['adresse avec mot de passe', /\b[a-z][a-z0-9+.-]{2,}:\/\/[^\s:@/]{1,60}:[^\s:@/]{3,80}@[\w.-]+/i], ['mot de passe en clair', /\b(?:password|passwd|pwd|secret|api[_-]?key|token)\s*[=:]\s*["']?[^\s"'&;<>{}$%]{8,80}/i], ['URL Firebase', /[\w-]+\.firebaseio\.com/],

@@ -5,12 +5,13 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -27,15 +28,19 @@ jobs:
           - os: ubuntu-latest
             node: 22
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      # Actions épinglées par empreinte de commit (Dependabot les tient à jour)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      # Vrais fichiers pour les essais qui en ont besoin : bibliothèque standard de Rust (bitcode LLVM) et assemblée
-      # .NET Newtonsoft.Json (MIT), tirées de leurs archives officielles ; aucun essai n'est ainsi laissé de côté.
+      # Vrais fichiers pour les essais qui en ont besoin : bibliothèque standard de Rust (bitcode LLVM, Mach-O signés)
+      # et assemblée .NET Newtonsoft.Json (MIT, signée Authenticode), tirées de leurs archives officielles ;
+      # aucun essai n'est ainsi laissé de côté.
       - name: Real-file samples (official Rust and NuGet archives)
         shell: bash
         run: |

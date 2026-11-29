@@ -9,9 +9,12 @@
 
 <p align="center">
   <a href="https://github.com/isneoz1/revelix/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/isneoz1/revelix/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/isneoz1/revelix/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://github.com/isneoz1/revelix/actions/workflows/codeql.yml/badge.svg"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/isneoz1/revelix"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/isneoz1/revelix/badge"></a>
+  <a href="https://github.com/isneoz1/revelix/releases/latest"><img alt="Dernière version" src="https://img.shields.io/github/v/release/isneoz1/revelix?color=e0703a&label=version"></a>
   <a href="LICENSE"><img alt="Licence MIT" src="https://img.shields.io/badge/licence-MIT-e0703a"></a>
   <img alt="Node.js ≥ 22.18" src="https://img.shields.io/badge/node-%E2%89%A5%2022.18-3c873a">
-  <img alt="128 outils" src="https://img.shields.io/badge/outils-128-7b61ff">
+  <img alt="131 outils" src="https://img.shields.io/badge/outils-131-7b61ff">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-pr%C3%AAt-0a84ff">
   <img alt="Ni Java ni Python" src="https://img.shields.io/badge/ni%20Java%20ni%20Python-%E2%9C%93-2ea043">
 </p>
@@ -21,7 +24,7 @@
   <a href="https://isneoz1.github.io/revelix/">Site</a> ·
   <a href="#démarrage-rapide">Démarrage rapide</a> ·
   <a href="docs/MCP.md">Avec une IA</a> ·
-  <a href="docs/REFERENCE.md">Les 128 outils</a> ·
+  <a href="docs/REFERENCE.md">Les 131 outils</a> ·
   <a href="README.md">🇬🇧 English</a>
 </p>
 
@@ -35,9 +38,9 @@
 
 ## Pourquoi Revelix ?
 
-- **Un moteur, trois visages.** Chaque capacité est une seule définition d'outil, servie à l'identique à une IA (MCP), à votre terminal (`revelix …`) et à une interface web locale. 128 outils, un seul comportement.
+- **Un moteur, trois visages.** Chaque capacité est une seule définition d'outil, servie à l'identique à une IA (MCP), à votre terminal (`revelix …`) et à une interface web locale. 131 outils, un seul comportement.
 - **De vrais décompilateurs, sans dépendance lourde.** Le décompilateur de Ghidra tourne compilé en WebAssembly avec 180 variantes de processeur SLEIGH ; à côté : décompilateurs C#, Java, Python, Hermes, BEAM, WebAssembly, ActionScript et **Rust**. Ni Java, ni Python, ni licence IDA : `npm install` et c'est parti.
-- **Pensé pour les agents d'IA.** Un profil par défaut compact (47 outils, plus `find_tools` et `call_tool` pour atteindre les autres), chaque résultat marqué d'une preuve (`ev_…`) que le modèle peut relire, le contenu des cibles signalé comme non fiable, progression et annulation par MCP.
+- **Pensé pour les agents d'IA.** Un profil par défaut compact (49 outils, plus `find_tools` et `call_tool` pour atteindre les autres), chaque résultat marqué d'une preuve (`ev_…`) que le modèle peut relire, le contenu des cibles signalé comme non fiable, progression et annulation par MCP.
 - **Une décompilation Rust qui se vérifie.** Paniques reconstruites avec `fichier:ligne`, littéraux `&str`, `match`, boucles étiquetées, structures déduites — et chaque fonction est confrontée au binaire (appels, littéraux, positions, flot) puis classée *complète*, *partielle* ou *secours*.
 - **Sûr par défaut.** Les fichiers sont lus, jamais exécutés. Réseau, exécution, appareils et écritures restent fermés tant que vous ne les ouvrez pas (`revelix policy`). Tout reste sur votre machine.
 - **Fluide.** Démarre en environ 0,1 s, analyse une bibliothèque de 6 Mo en environ 2 s, décompile en parallèle, et ouvre directement les fichiers imbriqués dans les archives, APK et micrologiciels.
@@ -88,7 +91,7 @@ Profils, transport HTTP, preuves et sécurité : **[docs/MCP.md](docs/MCP.md)**.
   </tr>
   <tr>
     <td><img src="docs/media/06-go.png" alt="Go"><br><b>Go.</b> Version, modules, fonctions par paquet.</td>
-    <td><img src="docs/media/07-tools.png" alt="Outils"><br><b>128 outils</b> dans l'interface, la ligne de commande et par MCP.</td>
+    <td><img src="docs/media/07-tools.png" alt="Outils"><br><b>131 outils</b> dans l'interface, la ligne de commande et par MCP.</td>
   </tr>
   <tr>
     <td><img src="docs/media/09-cli-call-args.png" alt="call_args"><br><b>Que reçoit chaque appel ?</b> <code>call_args</code></td>
@@ -101,6 +104,10 @@ Profils, transport HTTP, preuves et sécurité : **[docs/MCP.md](docs/MCP.md)**.
   <tr>
     <td><img src="docs/media/14-iocs.png" alt="iocs"><br><b>Les indicateurs, même cachés.</b> <code>iocs</code> → STIX 2.1, Suricata, CSV.</td>
     <td><img src="docs/media/15-cli-transform.png" alt="transform"><br><b>Chaînes de décodage à la CyberChef.</b> <code>transform</code> : Base64, XOR, AES, ChaCha20, zlib…</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/17-cli-verify-signature.png" alt="verify_signature"><br><b>Signé — et toujours intact ?</b> <code>verify_signature</code> : APK v1 à v3.1 avec verity, Authenticode, Apple, JAR, modules du noyau.</td>
+    <td><img src="docs/media/18-cli-sbom.png" alt="sbom"><br><b>Qu’y a-t-il dedans ?</b> <code>sbom</code> → CycloneDX 1.5, SPDX 2.3, vulnérabilités connues d’OSV.dev.</td>
   </tr>
 </table>
 
@@ -119,7 +126,8 @@ Profils, transport HTTP, preuves et sécurité : **[docs/MCP.md](docs/MCP.md)**.
 | **Archives et documents** | ZIP, 7z, RAR, TAR, CAB, ISO, WIM, DMG, VHD(X)/VMDK/QCOW2, objets et scripts PDF, macros Office/OLE, MSI. |
 | **Données et investigation** | Parquet, Avro, ORC, Arrow, HDF5, SQLite, LevelDB, ESE ; EVTX, ruches de registre, Prefetch, LNK, USN, vidages mémoire, artefacts de navigateurs et de macOS, plists, protobuf sans schéma… |
 | **Réseau et web** | pcap/pcapng (conversations, DNS, TLS SNI, HTTP), HAR, mitmproxy, Fiddler, qlog QUIC, OpenAPI ; JavaScript mis en forme, désobfusqué, débundlé (webpack, Metro, Browserify). |
-| **Chasse et triage** | YARA-X, constantes cryptographiques, secrets, chaînes construites sur la pile, texte masqué par XOR ou addition, processeur d'un code brut, protections (ASLR, NX, RELRO, CFG, CET…), capacités. |
+| **Chasse et triage** | YARA-X, constantes cryptographiques, secrets, chaînes construites sur la pile, texte masqué par XOR ou addition, processeur d'un code brut, protections (ASLR, NX, RELRO, CFG, CET…), capacités rattachées aux techniques **MITRE ATT&CK** (seulement quand les API les impliquent vraiment : lire un autre processus n'est pas l'injecter), `api_hashes` pour les API Windows résolues par empreinte (ROR13, `block_api` de Metasploit, CRC32, DJB2, FNV… sur 20 600 API). |
+| **Confiance et chaîne d'approvisionnement** | `verify_signature` vérifie vraiment les signatures de code : **Authenticode** (empreinte du fichier recalculée, signature CMS, chaîne de certificats, horodatage RFC 3161, signatures imbriquées), **signature de code Apple** (chaque page contre le CodeDirectory, puis le CMS), modules du noyau Linux, **APK v2/v3/v3.1** (empreintes SHA-256 par tranches et verity) et **JAR/APK v1** (comme jarsigner, section par section) — et dit si le fichier a été modifié après la signature, pour un fichier ou tout un dossier. `sbom` inventorie ce qui est embarqué (crates Rust, cargo-auditable compris, modules Go même sans en-tête buildinfo, références .NET, Maven/AndroidX/Kotlin, npm, PyPI, NuGet, bibliothèques natives reconnues à leur chaîne de version, dépendances dynamiques, outils de construction) et exporte en **CycloneDX 1.5** ou **SPDX 2.3** ; `vulns=true` interroge **OSV.dev** (noms et versions seulement) et donne pour chaque branche la version corrigée la plus proche. |
 | **Détection** | `yara_gen` écrit des règles YARA (chaînes caractéristiques et code à jokers, compilées et vérifiées par YARA-X, faux positifs écartés grâce à un dossier de fichiers sains) ; `signature` produit la signature d'octets unique la plus courte (IDA, x64dbg, C, YARA) et la retrouve dans une autre version ; `iocs` extrait URL, domaines, IP, clés de registre, mutex, tubes nommés, portefeuilles (sommes de contrôle vérifiées), empreintes et CVE, exportés en CSV, JSON, **STIX 2.1** et règles **Suricata** ; `hashes` donne MD5/SHA/CRC, **ssdeep** et **TLSH**, imphash, authentihash, empreinte Rich, identifiants de construction, et regroupe les fichiers semblables. |
 | **Décodage et récupération** | `transform` enchaîne des opérations à la CyberChef (Base64/32/58/85, XOR, RC4, AES, DES/3DES, ChaCha20, Salsa20, TEA/XTEA, 20 décompresseurs, détection automatique des couches) et ouvre le résultat comme une nouvelle cible ; `deobfuscate` déroule PowerShell, VBScript et macros VBA, batch, sans rien exécuter ; `find_keys` retrouve tables de clés AES, clés privées RSA/EC/Ed25519, certificats et clés de portefeuille dans un vidage mémoire ; `infer_struct` reconstruit une structure C à partir des accès à un pointeur et l'applique au pseudo-C. |
 | **Interopérabilité** | Import de PDB, DWARF, dSYM et fichiers `.map` (MSVC, IDA, GNU ld, lld, ld64) ; export des noms et commentaires vers **IDA, Ghidra, Binary Ninja, rizin/radare2, x64dbg** ou CSV. Fédération d'autres serveurs MCP. |
@@ -148,6 +156,10 @@ revelix signature app.exe sub_401000 --in app-v2.exe   # signature unique, retro
 revelix infer_struct app.exe sub_401000 --apply   # structure reconstruite : param->champ dans le C
 revelix find_keys memoire.dmp                     # tables AES, clés privées, certificats
 revelix hashes echantillon.exe --with variante.exe   # ressemblance ssdeep et TLSH
+revelix verify_signature setup.exe                # Authenticode : intact ? qui a signé ? quand ?
+revelix sbom app.apk --vulns                      # composants embarqués et vulnérabilités connues
+revelix sbom app --format cyclonedx --out app.cdx.json   # CycloneDX 1.5 (ou --format spdx)
+revelix api_hashes shellcode.bin                  # API résolues par empreinte ROR13 / CRC32 / DJB2
 revelix help <outil>                              # aide de chaque outil
 ```
 
@@ -158,14 +170,15 @@ revelix help <outil>                              # aide de chaque outil
 - **Des entrées non fiables par construction.** Les lecteurs vérifient chaque borne ; environ 150 000 entrées hostiles passées au fuzz, sans erreur interne ni blocage.
 - **Rien ne s'exécute, rien ne sort.** Exécution, réseau, appareils et écritures sont des droits distincts, fermés par défaut (`revelix policy allow exec|network|device|write`).
 - **Des résultats sûrs pour l'IA.** Le contenu tiré des cibles est marqué comme donnée non fiable dans les réponses MCP : un agent ne suit pas des instructions cachées dans un binaire.
-- Signaler une vulnérabilité : **[SECURITY.md](SECURITY.md)**.
+- **Publications vérifiables.** Chaque paquet publié porte une provenance de construction signée par GitHub Actions via Sigstore — à vérifier par `gh attestation verify revelix-<version>.tgz --repo isneoz1/revelix` — et son SHA-256 à côté. CodeQL et l'OpenSSF Scorecard passent sur chaque changement ; les actions sont épinglées par commit et les dépendances suivies par Dependabot.
+- Signaler une vulnérabilité : **[SECURITY.md](SECURITY.md)** (signalement privé par GitHub). Citer Revelix : **[CITATION.cff](CITATION.cff)**.
 
 ## Qualité
 
 | Contrôle | Résultat |
 |---|---|
-| Essais automatiques | 91 essais (`npm test`) sous Linux, macOS et Windows en intégration continue — aucun laissé de côté : l’intégration continue télécharge les vrais fichiers nécessaires (bibliothèque standard de Rust, Newtonsoft.Json) depuis leurs archives officielles |
-| Scénario de bout en bout | 260 appels d’outils sur de vrais fichiers : 258 résultats, 2 refus attendus vérifiés mot pour mot, 0 échec |
+| Essais automatiques | 103 essais (`npm test`) sous Linux, macOS et Windows en intégration continue — aucun laissé de côté : l’intégration continue télécharge les vrais fichiers nécessaires (bibliothèque standard de Rust, Newtonsoft.Json) depuis leurs archives officielles |
+| Scénario de bout en bout | 292 appels d’outils sur de vrais fichiers : 289 résultats, 3 refus attendus vérifiés mot pour mot, 0 échec |
 | Décompilateur C# | 0 appel, champ ou chaîne perdu sur 41 653 méthodes |
 | Hermes / BEAM / WebAssembly | 0 perte sur 72 116 / 13 983 / 2 432 fonctions |
 | Python | 4 fonctions imparfaites sur 51 147 |
@@ -173,13 +186,15 @@ revelix help <outil>                              # aide de chaque outil
 | Processeur d'un code brut | 49 binaires réels sur 49, aucun faux positif sur des données aléatoires |
 | Empreintes floues | TLSH : 80 empreintes sur 80 et 3 160 distances sur 3 160 identiques au jeu d'essai de référence de Trend Micro ; ssdeep : vecteurs publiés, deux formulations indépendantes d'accord sur 1 200 contenus |
 | Chiffrement et décodage | vecteurs FIPS-197 (AES-128/192/256), RFC 8439 (ChaCha20), eSTREAM (Salsa20), RC4, TEA, XTEA, DES |
+| Signatures de code | Authenticode valide sur Newtonsoft.Json, node.exe et msedge.exe, un seul octet changé détecté ; signatures Apple ad hoc : 2 305 pages sur 2 305 contrôlées ; trois APK F-Droid : schémas v1, v2 et v3 intacts, empreintes verity comprises (735, 1 248 et 1 610 fichiers) ; signatures de référence faites avec OpenSSL pour les modules du noyau et les JAR (intacts, altérés, manifeste complété ou falsifié) |
+| SBOM et empreintes d'API | exports CycloneDX 1.5 et SPDX 2.3 de structure valide (champs requis, identifiants, références) sur des cibles Rust, Go, Android et .NET ; valeurs publiées de ROR13 et de Metasploit retrouvées ; aucune correspondance sûre d'empreinte d'API sur cmd.exe |
 | Robustesse | ≈ 150 000 entrées passées au fuzz, 0 erreur interne (nouveaux outils : 543 appels de plus sur des fichiers abîmés et de vrais binaires x64, x86, ARM, 0 erreur interne) |
 
 Méthode de chaque mesure : [CONTRIBUTING.md](CONTRIBUTING.md#quality-checks).
 
 ## Limites, en toute honnêteté
 
-Une décompilation ne rend pas le source d'origine : noms, commentaires et types effacés à la compilation restent perdus, sauf informations de débogage. Revelix n'ouvre pas encore StuffIt 5, ACE, cromfs, Pack200, mruby, YARV, GDScript ni le cache PHP ; le code s390x est identifié mais pas désassemblé ; l'observation d'interface graphique est limitée à Windows. Un binaire protégé par une machine virtuelle commerciale reste difficile à lire.
+Une décompilation ne rend pas le source d'origine : noms, commentaires et types effacés à la compilation restent perdus, sauf informations de débogage. Revelix n'ouvre pas encore StuffIt 5, ACE, cromfs, Pack200, mruby, YARV, GDScript ni le cache PHP ; le code s390x est identifié mais pas désassemblé ; l'observation d'interface graphique est limitée à Windows. Les signatures sont vérifiées hors ligne : la révocation des certificats n'est pas interrogée, et les fichiers système de Windows signés par catalogue (`.cat`) sont signalés comme tels, sans être vérifiés. Un binaire protégé par une machine virtuelle commerciale reste difficile à lire.
 
 ## Documentation
 

@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Revelix — reverse engineer anything, natively, with AI</title>
-<meta name="description" content="Open reverse-engineering platform for humans and AI agents: 128-tool MCP server, command line and web UI. Ghidra decompiler built in (180 CPUs), Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware and 300+ formats. No Java, no Python.">
+<meta name="description" content="Open reverse-engineering platform for humans and AI agents: 131-tool MCP server, command line and web UI. Ghidra decompiler built in (180 CPUs), Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware and 300+ formats. No Java, no Python.">
 <meta property="og:title" content="Revelix — reverse engineer anything, natively, with AI">
-<meta property="og:description" content="128 tools · MCP server · CLI · Web UI · Ghidra decompiler built in · Rust decompiler · 300+ formats · MIT">
+<meta property="og:description" content="131 tools · MCP server · CLI · Web UI · Ghidra decompiler built in · Rust decompiler · 300+ formats · MIT">
 <meta property="og:image" content="https://isneoz1.github.io/revelix/media/social-preview.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0b1020">
@@ -61,7 +61,7 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;color:var(--mut);fon
     <a href="https://github.com/isneoz1/revelix">GitHub</a>
   </nav>
   <header>
-    <div class="chips"><span class="chip">Open source · MIT</span><span class="chip">128 tools</span><span class="chip">MCP · CLI · Web</span><span class="chip">No Java · No Python</span></div>
+    <div class="chips"><span class="chip">Open source · MIT</span><span class="chip">131 tools</span><span class="chip">MCP · CLI · Web</span><span class="chip">No Java · No Python</span></div>
     <h1><span>Reverse engineer anything.</span><br>Natively. With AI.</h1>
     <p class="lead">Revelix decompiles, explores and explains any binary — native code on 180 processors, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware and 300+ file formats — from one engine, served as an MCP server for your AI, a command line and a web interface.</p>
     <div class="cta"><a class="btn main" href="#start">Get started →</a><a class="btn" href="https://github.com/isneoz1/revelix">★ Star on GitHub</a><a class="btn" href="#video">▶ Watch the demo</a></div>
@@ -75,7 +75,7 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;color:var(--mut);fon
     <div class="grid faces">
       <div class="card"><span class="ic">🤖</span><h3>MCP server for AI agents</h3><p>Claude Code, Cursor, VS Code, Windsurf, Gemini CLI, Codex… A compact profile, evidence ids the model can re-read, untrusted content flagged, progress and cancellation.</p></div>
       <div class="card"><span class="ic">⌨️</span><h3>Command line</h3><p><code>revelix app.exe</code> summarises any file and suggests the next step. Every tool, every parameter, <code>--json</code> for scripts.</p></div>
-      <div class="card"><span class="ic">🖥️</span><h3>Local web interface</h3><p>Function tree, pseudo-C, Rust, assembly, graphs, cross-references, strings, hex, annotations — and all 128 tools as forms.</p></div>
+      <div class="card"><span class="ic">🖥️</span><h3>Local web interface</h3><p>Function tree, pseudo-C, Rust, assembly, graphs, cross-references, strings, hex, annotations — and all 131 tools as forms.</p></div>
     </div>
   </section>
 
@@ -88,7 +88,8 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;color:var(--mut);fon
       <div class="card"><span class="ic">📱</span><h3>Mobile</h3><p>APK, AAB, DEX, IPA: manifest, permissions, signatures, native methods with exact JNI prototypes.</p></div>
       <div class="card"><span class="ic">🧩</span><h3>Managed &amp; bytecode</h3><p>C#, Java, Python 2.7–3.14, WebAssembly, Hermes, BEAM, Lua, LLVM, ActionScript, Go, OCaml.</p></div>
       <div class="card"><span class="ic">🔌</span><h3>Firmware &amp; file systems</h3><p>UEFI, squashfs, ext4, XFS, F2FS, APFS, UBI, JFFS2, Android images, UPX — extracted recursively.</p></div>
-      <div class="card"><span class="ic">🔎</span><h3>Hunting &amp; triage</h3><p>YARA-X, crypto constants, secrets, stack strings, XOR-hidden text, CPU guessing, call arguments.</p></div>
+      <div class="card"><span class="ic">🔎</span><h3>Hunting &amp; triage</h3><p>YARA-X, crypto constants, secrets, stack strings, XOR-hidden text, CPU guessing, call arguments, MITRE ATT&amp;CK techniques, APIs resolved by hash.</p></div>
+      <div class="card"><span class="ic">✅</span><h3>Trust &amp; supply chain</h3><p>Authenticode, Apple code signing, kernel modules, APK v1–v3.1 and JAR signatures verified offline — modified after signing? SBOM in CycloneDX 1.5 or SPDX 2.3, known vulnerabilities from OSV.dev.</p></div>
       <div class="card"><span class="ic">🛡️</span><h3>Detection engineering</h3><p>YARA rules generated and checked by YARA-X, unique byte signatures, IOCs exported to STIX 2.1 and Suricata, ssdeep &amp; TLSH similarity.</p></div>
       <div class="card"><span class="ic">🔓</span><h3>Decode &amp; recover</h3><p>CyberChef-style chains (AES, ChaCha20, RC4, XOR, 20 decompressors), PowerShell/VBA/batch deobfuscation, keys in memory dumps, struct recovery.</p></div>
       <div class="card"><span class="ic">🗂️</span><h3>Data &amp; forensics</h3><p>Parquet, Avro, HDF5, SQLite, ESE, EVTX, registry, Prefetch, LNK, pcap, HAR, qlog — structured views.</p></div>
@@ -111,6 +112,8 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;color:var(--mut);fon
       <figure><img loading="lazy" src="media/14-iocs.png" alt="iocs"><figcaption><b>iocs.</b> Indicators, even hidden ones → STIX 2.1, Suricata.</figcaption></figure>
       <figure><img loading="lazy" src="media/15-cli-transform.png" alt="transform"><figcaption><b>transform.</b> CyberChef-style decoding chains.</figcaption></figure>
       <figure><img loading="lazy" src="media/16-cli-signature.png" alt="signature"><figcaption><b>signature.</b> Unique byte patterns for IDA, x64dbg, C, YARA.</figcaption></figure>
+      <figure><img loading="lazy" src="media/17-cli-verify-signature.png" alt="verify_signature"><figcaption><b>verify_signature.</b> Signed and still intact? APK, Authenticode, Apple, JAR.</figcaption></figure>
+      <figure><img loading="lazy" src="media/18-cli-sbom.png" alt="sbom"><figcaption><b>sbom.</b> CycloneDX, SPDX and known vulnerabilities from OSV.dev.</figcaption></figure>
     </div>
   </section>
 
@@ -137,13 +140,14 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;color:var(--mut);fon
   <section>
     <h2>Measured, not promised</h2>
     <table>
-      <tr><td>Automated tests on Linux, macOS and Windows (none skipped)</td><td>91 tests</td></tr>
-      <tr><td>End-to-end tool calls on real files, without a failure</td><td>260</td></tr>
+      <tr><td>Automated tests on Linux, macOS and Windows (none skipped)</td><td>103 tests</td></tr>
+      <tr><td>End-to-end tool calls on real files, without a failure</td><td>292</td></tr>
       <tr><td>C# decompiler: lost calls, fields or strings on 41,653 methods</td><td>0</td></tr>
       <tr><td>Hermes / BEAM / WebAssembly losses on 72,116 / 13,983 / 2,432 functions</td><td>0</td></tr>
       <tr><td>CPU guessing on real binaries</td><td>49 / 49</td></tr>
       <tr><td>TLSH hashes and distances identical to Trend Micro's reference test set</td><td>80 / 80 · 3,160 / 3,160</td></tr>
       <tr><td>Crypto vectors passed (FIPS-197, RFC 8439, eSTREAM, RC4, TEA, XTEA, DES)</td><td>all</td></tr>
+      <tr><td>Apple code-signature pages checked on a real ad hoc signed library</td><td>2,305 / 2,305</td></tr>
       <tr><td>Hostile inputs fuzzed without an internal error</td><td>≈ 150,000</td></tr>
       <tr><td>Startup time</td><td>≈ 0.1 s</td></tr>
     </table>

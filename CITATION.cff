@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use Revelix in published work, please cite it as below."
+title: "Revelix: universal reverse-engineering platform for humans and AI agents"
+type: software
+authors:
+  - alias: isneoz1
+repository-code: "https://github.com/isneoz1/revelix"
+url: "https://isneoz1.github.io/revelix/"
+abstract: >-
+  Revelix decompiles, explores and explains binaries (native code for 180
+  processors through an embedded Ghidra decompiler, Rust, .NET, Java/Android,
+  iOS, Python, WebAssembly, Go, firmware and 300+ file formats) from a single
+  TypeScript engine, served as an MCP server for AI agents, a command line and a
+  local web interface. It verifies code signatures, builds software bills of
+  materials, maps capabilities to MITRE ATT&CK and generates YARA rules, without
+  Java or Python.
+keywords:
+  - reverse engineering
+  - decompiler
+  - binary analysis
+  - malware analysis
+  - model context protocol
+  - software bill of materials
+license: MIT
+version: 2.3.0
+date-released: "2026-11-29"

@@ -17,7 +17,7 @@ Liste produite par `revelix tools`. Aide détaillée : `revelix help <outil>` ; 
 - **function** — Tout sur une fonction : pseudo-C, appelants, appelés, chaînes, mesures.
 - **decompile** — Pseudo-C (moteur Ghidra embarqué, 180 processeurs) d’une ou plusieurs fonctions natives, avec l’adresse de chaque ligne au besoin.
 - **decompile_all** — Décompile toutes les fonctions en parallèle et écrit des fichiers C dans un nouveau dossier.
-- **disassemble** — Assembleur d’une fonction ou d’une adresse (180 processeurs), avec noms et chaînes en commentaire.
+- **disassemble** — Assembleur d’une fonction ou d’une adresse (180 processeurs), avec noms, chaînes et vos commentaires en regard des instructions.
 - **pcode** — Représentation intermédiaire SLEIGH (p-code) d’une plage, pour tout processeur.
 - **instruction** — Une instruction en détail : octets, opérandes lus et écrits, drapeaux, jeu d’instructions requis, effet sur la pile, p-code.
 - **go** — Binaire Go : version, modules et versions, options de construction, fonctions par paquet avec fichier:ligne, types (structures, interfaces, méthodes), implémentations.
@@ -57,6 +57,8 @@ Liste produite par `revelix tools`. Aide détaillée : `revelix help <outil>` ; 
 ## Protections des binaires (security)
 - **hardening** — Protections compilées dans un binaire : ASLR/PIE, DEP/NX, RELRO, CFG, CET, canari, signature.
 - **exposure** — Ce qu’un fichier ou un dossier livré laisse voir et qu’il vaut mieux retirer avant publication : symboles et cartes source, chemins et noms d’utilisateur, clés, fichiers .env/.git, adresses internes, protections absentes.
+- **verify_signature** — Vérifie une signature de code : Authenticode des exécutables Windows (empreinte du fichier recalculée, signature contrôlée, chaîne de certificats, horodatage, signatures imbriquées), signature de code Apple (chaque page du code contre le CodeDirectory, puis le CMS), modules du noyau Linux, APK (schémas v2, v3 et v3.1 : empreintes SHA-256 et verity), archives JAR et APK v1 (comme jarsigner). Dit si le fichier a été modifié après la signature. path= vérifie tout un dossier.
+- **sbom** — Inventaire des composants embarqués, avec leurs versions : crates Rust (cargo-auditable compris), modules Go, assemblées .NET référencées, bibliothèques Maven/AndroidX/Kotlin, paquets npm, PyPI et NuGet d’une archive, bibliothèques natives reconnues à leur chaîne de version (OpenSSL, zlib, SQLite, curl, FFmpeg, Qt, Electron, Unity…), dépendances dynamiques, outils de construction. Exports CycloneDX 1.5 et SPDX 2.3 ; vulns=true interroge OSV.dev (noms et versions seulement, autorisation réseau requise).
 - **secrets** — Cherche des secrets laissés dans un fichier (clés privées, jetons, mots de passe) pour les faire retirer ; valeurs masquées. Accepte un dossier.
 
 ## Triage et identification (triage)
@@ -67,9 +69,10 @@ Liste produite par `revelix tools`. Aide détaillée : `revelix help <outil>` ; 
 - **deobfuscate** — Désobscurcit sans rien exécuter un script PowerShell, VBScript/VBA (macros d’un document Office comprises), batch ou JavaScript simple : concaténations, [char], -f, -join, -replace, inversions, Base64, flux compressés, -EncodedCommand, constantes propagées, $env:ComSpec[4,15,25], Chr(), StrReverse(), carets et %VAR:~n,m%. Les charges décodées deviennent des couches, désobscurcies à leur tour ; comportements et indicateurs relevés.
 - **iocs** — Indicateurs tirés de la cible ou d’un dossier : URL, domaines, IPv4/IPv6, courriels, clés de registre, chemins, mutex, tubes nommés, agents HTTP, portefeuilles (Bitcoin vérifiés par somme de contrôle, Ethereum, Monero), empreintes, CVE, y compris dans les chaînes masquées par XOR, construites sur la pile ou codées en Base64. Infrastructure bénigne et adresses privées écartées. Exports CSV, JSON, STIX 2.1 et règles Suricata.
 - **find_keys** — Clés présentes dans un fichier ou un vidage mémoire : tables de clés AES-128/192/256 déroulées (ordre FIPS ou mots inversés), clés privées RSA, EC et Ed25519 (PKCS#1, PKCS#8, SEC1, PEM), certificats X.509, clés OpenSSH et PuTTY, clés Bitcoin WIF ; chacune validée. Valeurs masquées sauf reveal=true ; out=dossier les extrait (PEM, DER, hexadécimal).
+- **api_hashes** — Reconnaît les API Windows résolues par empreinte, procédé des codes d’injection et de nombreux logiciels malveillants : ROR13 (classique et Metasploit), CRC32, DJB2, FNV-1/1a, SDBM, ROL5/XOR, ROR7… calculées pour 20 600 API connues et cherchées dans les instructions et les données. Confiance forte quand plusieurs API partagent le même algorithme. apply=true commente chaque instruction concernée.
 - **yara** — Analyse avec des règles YARA (moteur YARA-X embarqué) : règles en texte, fichier ou dossier ; sur la cible ou sur tous les fichiers d’un dossier.
 - **crypto** — Constantes de chiffrement, d’empreinte, de contrôle, de codage et de compression, avec les fonctions qui les utilisent.
-- **triage** — Première lecture d’un binaire : compilateur, empaqueteur, capacités (réseau, fichiers, processus, registre…) avec les fonctions concernées.
+- **triage** — Première lecture d’un binaire : compilateur, empaqueteur, capacités (réseau, fichiers, processus, registre…) avec les fonctions concernées et les techniques MITRE ATT&CK qu’elles trahissent.
 
 ## Émulation (dynamic)
 - **coverage** — Importe une trace (drcov de DynamoRIO/Frida/Lighthouse, ou liste d’adresses) et montre fonctions et blocs exécutés ; différence entre deux traces.

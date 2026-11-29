@@ -2,6 +2,10 @@
 node_modules/
 dist/
 *.tgz
+*.tgz.sha256
+*.sigstore.json
+/notes.md
+/title.txt
 
 # Données locales et sorties d'essais
 .revelix/

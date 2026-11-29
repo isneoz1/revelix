@@ -1,6 +1,6 @@
 # Référence des outils
 
-Les 128 outils de Revelix, groupe par groupe. Chacun s'appelle de la même façon depuis une IA (MCP), la ligne de commande (`revelix <outil> <fichier> --paramètre valeur`) et l'interface web. Document produit par `npm run docs` à partir du registre : il suit toujours le code.
+Les 131 outils de Revelix, groupe par groupe. Chacun s'appelle de la même façon depuis une IA (MCP), la ligne de commande (`revelix <outil> <fichier> --paramètre valeur`) et l'interface web. Document produit par `npm run docs` à partir du registre : il suit toujours le code.
 
 **Légende** — ⭐ présent dans le profil MCP par défaut (les autres restent joignables par `find_tools` puis `call_tool`, ou avec `--profile full`) · ⏳ long (progression, annulable) · ✍️ écrit un fichier ou la base locale · 🔒 demande un droit (`revelix policy allow …`).
 
@@ -11,8 +11,8 @@ Les 128 outils de Revelix, groupe par groupe. Chacun s'appelle de la même faço
 - [Flot et graphes](#flot-et-graphes) —[`xrefs`](#xrefs), [`callgraph`](#callgraph), [`cfg`](#cfg), [`call_args`](#call_args), [`calls`](#calls), [`trace`](#trace), [`slice`](#slice)
 - [Données et recherche](#données-et-recherche) —[`read`](#read), [`search_bytes`](#search_bytes), [`strings`](#strings), [`search_code`](#search_code), [`demangle`](#demangle), [`address`](#address), [`deps`](#deps), [`stack_strings`](#stack_strings), [`xor_search`](#xor_search), [`transform`](#transform)
 - [Types et annotations](#types-et-annotations) —[`annotate`](#annotate), [`types`](#types), [`symbols`](#symbols), [`pdb`](#pdb), [`dwarf`](#dwarf), [`classes`](#classes), [`export_names`](#export_names), [`infer_struct`](#infer_struct)
-- [Protections des binaires](#protections-des-binaires) —[`hardening`](#hardening), [`exposure`](#exposure), [`secrets`](#secrets)
-- [Triage et identification](#triage-et-identification) —[`identify`](#identify), [`cpu_guess`](#cpu_guess), [`hashes`](#hashes), [`yara_gen`](#yara_gen), [`deobfuscate`](#deobfuscate), [`iocs`](#iocs), [`find_keys`](#find_keys), [`yara`](#yara), [`crypto`](#crypto), [`triage`](#triage)
+- [Protections des binaires](#protections-des-binaires) —[`hardening`](#hardening), [`exposure`](#exposure), [`verify_signature`](#verify_signature), [`sbom`](#sbom), [`secrets`](#secrets)
+- [Triage et identification](#triage-et-identification) —[`identify`](#identify), [`cpu_guess`](#cpu_guess), [`hashes`](#hashes), [`yara_gen`](#yara_gen), [`deobfuscate`](#deobfuscate), [`iocs`](#iocs), [`find_keys`](#find_keys), [`api_hashes`](#api_hashes), [`yara`](#yara), [`crypto`](#crypto), [`triage`](#triage)
 - [Émulation](#émulation) —[`coverage`](#coverage), [`emulate`](#emulate), [`solve`](#solve)
 - [Modification](#modification) —[`assemble`](#assemble), [`patch`](#patch)
 - [Comparaison](#comparaison) —[`image_diff`](#image_diff), [`har_diff`](#har_diff), [`diff`](#diff), [`diff_function`](#diff_function), [`similar`](#similar), [`port_names`](#port_names)
@@ -211,7 +211,7 @@ revelix decompile_all cible --out …
 <a id="disassemble"></a>
 ### `disassemble` — Désassembler ⭐
 
-Assembleur d’une fonction ou d’une adresse (180 processeurs), avec noms et chaînes en commentaire.
+Assembleur d’une fonction ou d’une adresse (180 processeurs), avec noms, chaînes et vos commentaires en regard des instructions.
 
 | Paramètre | Type | Défaut | Description |
 |---|---|---|---|
@@ -757,6 +757,38 @@ Ce qu’un fichier ou un dossier livré laisse voir et qu’il vaut mieux retire
 revelix exposure cible
 ```
 
+<a id="verify_signature"></a>
+### `verify_signature` — Vérifier la signature ⭐
+
+Vérifie une signature de code : Authenticode des exécutables Windows (empreinte du fichier recalculée, signature contrôlée, chaîne de certificats, horodatage, signatures imbriquées), signature de code Apple (chaque page du code contre le CodeDirectory, puis le CMS), modules du noyau Linux, APK (schémas v2, v3 et v3.1 : empreintes SHA-256 et verity), archives JAR et APK v1 (comme jarsigner). Dit si le fichier a été modifié après la signature. path= vérifie tout un dossier.
+
+| Paramètre | Type | Défaut | Description |
+|---|---|---|---|
+| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `path` | string |  | dossier : vérifier chaque fichier signable |
+| `max` | integer | `2000` | fichiers au plus (dossier) (min 1, max 100000) |
+
+```sh
+revelix verify_signature cible
+```
+
+<a id="sbom"></a>
+### `sbom` — Inventaire logiciel (SBOM) ⭐ ⏳ ✍️
+
+Inventaire des composants embarqués, avec leurs versions : crates Rust (cargo-auditable compris), modules Go, assemblées .NET référencées, bibliothèques Maven/AndroidX/Kotlin, paquets npm, PyPI et NuGet d’une archive, bibliothèques natives reconnues à leur chaîne de version (OpenSSL, zlib, SQLite, curl, FFmpeg, Qt, Electron, Unity…), dépendances dynamiques, outils de construction. Exports CycloneDX 1.5 et SPDX 2.3 ; vulns=true interroge OSV.dev (noms et versions seulement, autorisation réseau requise).
+
+| Paramètre | Type | Défaut | Description |
+|---|---|---|---|
+| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `format` | `table` · `cyclonedx` · `spdx` | `"table"` | présentation ou export |
+| `vulns` | boolean | `false` | chercher les vulnérabilités connues (OSV.dev, réseau) |
+| `out` | string |  | fichier d’export (cyclonedx ou spdx) |
+| `limit` | integer | `300` | composants affichés (min 1, max 100000) |
+
+```sh
+revelix sbom cible --format table
+```
+
 <a id="secrets"></a>
 ### `secrets` — Secrets oubliés
 
@@ -906,6 +938,22 @@ Clés présentes dans un fichier ou un vidage mémoire : tables de clés AES-128
 revelix find_keys cible --align 4
 ```
 
+<a id="api_hashes"></a>
+### `api_hashes` — Empreintes d’API ⏳
+
+Reconnaît les API Windows résolues par empreinte, procédé des codes d’injection et de nombreux logiciels malveillants : ROR13 (classique et Metasploit), CRC32, DJB2, FNV-1/1a, SDBM, ROL5/XOR, ROR7… calculées pour 20 600 API connues et cherchées dans les instructions et les données. Confiance forte quand plusieurs API partagent le même algorithme. apply=true commente chaque instruction concernée.
+
+| Paramètre | Type | Défaut | Description |
+|---|---|---|---|
+| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `all` | boolean | `false` | montrer aussi les correspondances isolées (confiance faible) |
+| `apply` | boolean | `false` | commenter les instructions (API trouvée et algorithme) |
+| `limit` | integer | `300` | résultats (min 1, max 100000) |
+
+```sh
+revelix api_hashes cible
+```
+
 <a id="yara"></a>
 ### `yara` — YARA ⭐
 
@@ -940,7 +988,7 @@ revelix crypto cible
 <a id="triage"></a>
 ### `triage` — Triage ⭐
 
-Première lecture d’un binaire : compilateur, empaqueteur, capacités (réseau, fichiers, processus, registre…) avec les fonctions concernées.
+Première lecture d’un binaire : compilateur, empaqueteur, capacités (réseau, fichiers, processus, registre…) avec les fonctions concernées et les techniques MITRE ATT&CK qu’elles trahissent.
 
 | Paramètre | Type | Défaut | Description |
 |---|---|---|---|

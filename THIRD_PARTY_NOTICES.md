@@ -51,5 +51,15 @@ Les lecteurs de formats sont écrits pour ce projet. Les dispositions suivantes 
 | [TLSH](https://github.com/trendmicro/tlsh), Copyright 2013 Trend Micro Incorporated | Apache-2.0 ou BSD-3-Clause, au choix : Revelix suit l’Apache-2.0 (texte : `engines/ghidra/LICENSE-APACHE-2.0`) | `src/native/fuzzy.ts` en est une traduction en TypeScript (seule modification) ; `src/native/tlshtables.ts` reprend ses tables (`v_table`, `topval`) extraites automatiquement de `tlsh_impl.cpp` et `tlsh_util.cpp`. Résultats identiques au jeu d'essai de référence. |
 | [ssdeep](https://github.com/ssdeep-project/ssdeep) (algorithme CTPH de J. Kornblum, d'après spamsum d'A. Tridgell) | GPL-2.0 (aucun code repris) | `src/native/fuzzy.ts` est une implémentation indépendante de l'algorithme publié, vérifiée sur les vecteurs de la documentation de python-ssdeep. |
 | FIPS-197 (AES), RFC 8439 (ChaCha20), Salsa20 (D. J. Bernstein, domaine public), TEA et XTEA (Wheeler et Needham), RC4, Base58 et Bech32 (BIP-173, BIP-350), STIX 2.1 (OASIS), syntaxe des règles Suricata (OISF) | spécifications publiques | `transform`, `iocs`, `find_keys` |
+| Authenticode (spécification Microsoft), signature de code Apple (structures publiées dans les sources libres de Security et de ld64), signature des modules du noyau Linux (`scripts/sign-file.c`, GPL-2.0, format seulement, aucun code repris), signature JAR (spécification du format JAR d'Oracle), CMS (RFC 5652), horodatage (RFC 3161) | spécifications publiques | `verify_signature` |
+| [CycloneDX](https://cyclonedx.org) 1.5, [SPDX](https://spdx.dev) 2.3, [Package URL](https://github.com/package-url/purl-spec) | spécifications publiques | exports de `sbom` |
+| Empreintes d'API : ROR13 et `block_api` de Metasploit (BSD-3-Clause, algorithme seulement), noms d'algorithmes repris des catalogues [shellcode_hashes](https://github.com/mandiant/flare-ida) (Apache-2.0) et [HashDB](https://github.com/OALabs/hashdb) | algorithmes publiés, aucun code repris | `api_hashes` |
+
+## Données et services
+
+| Source | Conditions | Usage |
+|---|---|---|
+| [MITRE ATT&CK®](https://attack.mitre.org) | © The MITRE Corporation. Ce travail reproduit des identifiants et des noms de techniques d'ATT&CK avec l'autorisation de The MITRE Corporation ([conditions d'utilisation](https://attack.mitre.org/resources/legal-and-branding/terms-of-use/)). | techniques rattachées aux capacités (`triage`, `report`, `api_hashes`) |
+| [OSV.dev](https://osv.dev) (Google, base ouverte de vulnérabilités) | API publique ; données sous les licences de leurs sources ([conditions](https://google.github.io/osv.dev/faq/)) | `sbom vulns=true`, sur autorisation réseau : seuls les noms et versions des composants sont envoyés |
 
 Les marques citées appartiennent à leurs propriétaires.

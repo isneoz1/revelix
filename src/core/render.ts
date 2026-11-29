@@ -32,7 +32,9 @@ export function render(v: any, depth = 0): string {
     if (flat && keys.length <= 12 && v.length > 1) {
       const used = keys.filter((k) => v.some((o) => o[k] !== undefined && o[k] !== null && o[k] !== '' && !(Array.isArray(o[k]) && !o[k].length)));
       const rows = v.map((o) => used.map((k) => (Array.isArray(o[k]) ? o[k].map(scalar).join(';') : scalar(o[k])).replace(/\r?\n/g, '⏎').replace(/\|/g, '¦')));
-      return [pad + used.join(' | '), ...rows.map((r) => pad + r.join(' | ').replace(/( \| )+$/, ''))].join('\n');
+      const lines = rows.map((r) => pad + r.join(' | ').replace(/( \| )+$/, ''));
+      // Lignes trop larges pour un terminal (longues valeurs) : un bloc par élément se lit mieux, pour un coût minime
+      if (lines.every((l) => l.length <= 300)) return [pad + used.join(' | '), ...lines].join('\n');
     }
     return v.map((x) => { const s = render(x, depth + 1); return `${pad}- ${s.trimStart()}`; }).join('\n');
   }

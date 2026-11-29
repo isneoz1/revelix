@@ -4,7 +4,7 @@ import type { Tool, Ctx } from '../core/registry.ts';
 import { TARGET } from './def-session.ts';
 import { hex } from '../util/bin.ts';
 import { XK, XK_NAME, type Func, type Analysis } from '../native/analyze.ts';
-import { disassemble, formatAsm, pcode } from '../native/disasm.ts';
+import { disassemble, formatAsm, pcode, type AsmLine } from '../native/disasm.ts';
 import { classify } from '../native/strings.ts';
 import { peCertificates, peVersion, peManifest, authentihash, peChecksum } from '../formats/pe.ts';
 import { fatSlices, isFat } from '../formats/macho.ts';
@@ -16,6 +16,9 @@ import type { Target } from '../core/session.ts';
 const page = <T>(l: T[], a: any): { items: T[]; more: string[] } => { const off = a.offset ?? 0, lim = a.limit ?? 100; return { items: l.slice(off, off + lim), more: l.length > off + lim ? [`${l.length} éléments au total, affichés ${off}–${off + lim} (offset/limit)`] : [] }; };
 const PAGE = { offset: t.int('décalage', { def: 0, min: 0 }), limit: t.int('nombre', { def: 100, min: 1, max: 200_000 }) };
 const rx = (s?: string) => { if (!s) return null; try { return new RegExp(s, 'i'); } catch { throw new InputError(`Expression régulière invalide : ${s}`); } };
+
+/** Commentaires de l'utilisateur (annotate, api_hashes apply…) placés en tête de la note de chaque instruction. */
+const withComments = (c: Ctx, x: Target, lines: AsmLine[]): AsmLine[] => { const m = new Map(c.session.db.notes(x.sha256, 'comment').map((n) => [n.addr, n.value])); return m.size ? lines.map((l) => (m.has(l.addr) ? { ...l, note: l.note ? `${m.get(l.addr)} ; ${l.note}` : m.get(l.addr)! } : l)) : lines; };
 
 /** Protections du binaire (défense). */
 export function hardening(x: Target): any {
@@ -137,12 +140,12 @@ export const nativeTools: Tool[] = [
     },
   },
   {
-    name: 'disassemble', group: 'native', title: 'Désassembler', core: true, desc: 'Assembleur d’une fonction ou d’une adresse (180 processeurs), avec noms et chaînes en commentaire.', input: { target: TARGET, at: t.req('fonction ou adresse', { alias: ['func', 'address'] }), count: t.int('instructions (sinon toute la fonction)'), bytes: t.bool('afficher les octets', { def: false }), syntax: t.oneOf(['intel', 'nasm', 'masm', 'gas'], 'syntaxe x86', { def: 'intel' }) },
+    name: 'disassemble', group: 'native', title: 'Désassembler', core: true, desc: 'Assembleur d’une fonction ou d’une adresse (180 processeurs), avec noms, chaînes et vos commentaires en regard des instructions.', input: { target: TARGET, at: t.req('fonction ou adresse', { alias: ['func', 'address'] }), count: t.int('instructions (sinon toute la fonction)'), bytes: t.bool('afficher les octets', { def: false }), syntax: t.oneOf(['intel', 'nasm', 'masm', 'gas'], 'syntaxe x86', { def: 'intel' }) },
     run: (a, c) => {
       const x = c.target(), p = x.program, an = x.analysis, at = x.addr(a.at), f = an.funcs.get(at);
-      if (a.count || !f) return { text: formatAsm(p, disassemble(p, an, at, { count: a.count ?? 60, syntax: a.syntax, thumb: an.isThumb(an.containing(at)?.addr ?? at) }), a.bytes) };
+      if (a.count || !f) return { text: formatAsm(p, withComments(c, x, disassemble(p, an, at, { count: a.count ?? 60, syntax: a.syntax, thumb: an.isThumb(an.containing(at)?.addr ?? at) })), a.bytes) };
       const out: string[] = [`; ${an.display(f)} — ${f.size} octets, ${f.blocks.length} blocs`];
-      for (const b of f.blocks.slice().sort((m, n) => m.start - n.start)) { out.push(`${p.fmt(b.start)}:`); out.push(formatAsm(p, disassemble(p, an, b.start, { end: b.end, syntax: a.syntax, thumb: an.isThumb(f.addr) }), a.bytes)); if (b.succ.length) out.push(`    ; → ${b.succ.map((s) => p.fmt(s)).join(', ')}`); }
+      for (const b of f.blocks.slice().sort((m, n) => m.start - n.start)) { out.push(`${p.fmt(b.start)}:`); out.push(formatAsm(p, withComments(c, x, disassemble(p, an, b.start, { end: b.end, syntax: a.syntax, thumb: an.isThumb(f.addr) })), a.bytes)); if (b.succ.length) out.push(`    ; → ${b.succ.map((s) => p.fmt(s)).join(', ')}`); }
       return { text: out.join('\n') };
     },
   },

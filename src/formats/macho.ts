@@ -39,7 +39,10 @@ export function fatSlices(data: Uint8Array): { arch: string; cputype: number; cp
   const b = new Bin(data, false), is64 = b.u32(0) === 0xcafebabf, n = b.u32(4), out = [];
   for (let i = 0; i < n; i++) {
     const o = 8 + i * (is64 ? 32 : 20), c = b.u32(o), s = b.u32(o + 4) & 0xffffff;
-    out.push({ arch: (CPU[c] ?? hex(c)) + (c === 0x0100000c && s === 2 ? 'e' : ''), cputype: c, cpusub: s, off: is64 ? b.n64(o + 8) : b.u32(o + 8), size: is64 ? b.n64(o + 16) : b.u32(o + 12) });
+    // Variantes nommées comme lipo : arm64e, x86_64h (Haswell), armv7/armv7s/armv7k…
+    const arm32: Record<number, string> = { 5: 'armv4t', 6: 'armv6', 7: 'armv5', 9: 'armv7', 10: 'armv7f', 11: 'armv7s', 12: 'armv7k', 14: 'armv6m', 15: 'armv7m', 16: 'armv7em' };
+    const arch = c === 0x0100000c && s === 2 ? 'arm64e' : c === 0x01000007 && s === 8 ? 'x86_64h' : c === 12 && arm32[s] ? arm32[s] : CPU[c] ?? hex(c);
+    out.push({ arch, cputype: c, cpusub: s, off: is64 ? b.n64(o + 8) : b.u32(o + 8), size: is64 ? b.n64(o + 16) : b.u32(o + 12) });
   }
   return out;
 }

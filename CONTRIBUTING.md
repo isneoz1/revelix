@@ -49,8 +49,13 @@ The numbers in the README come from these tools (all in `scripts/dev/`, run from
 | Analysis coverage | `node scripts/dev/anstat.mjs <binaries…>` |
 | Rust verification levels | `node scripts/dev/ruststat.mjs <binary>` |
 | MCP protocol end to end | `node scripts/dev/mcptest.mjs` |
+| Code signatures, SBOM, API hashes, ATT&CK | `node --test tests/trust.test.ts` — reference signatures made once with OpenSSL (kernel modules, JAR, APK v2 with verity), Authenticode and Apple signatures on real files from `REVELIX_SAMPLES`, OSV.dev answers replayed |
 
 Screenshots and the demo video are regenerated with `npm run media -- --apk <termux.apk> --rust <rollup.node> --go <esbuild>`.
+
+## Releases
+
+Push a `vX.Y.Z` tag matching `package.json`: `.github/workflows/release.yml` runs the whole test suite on the three systems, then publishes the package with its SHA-256 and a build provenance attestation (Sigstore). The release notes are the matching section of the [changelog](CHANGELOG.md). Anyone can check a package with `gh attestation verify revelix-X.Y.Z.tgz --repo isneoz1/revelix`.
 
 ## Translations
 

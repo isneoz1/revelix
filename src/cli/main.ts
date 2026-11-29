@@ -24,7 +24,9 @@ function parseArgs(tool: Tool, argv: string[]): { args: any; json: boolean; toke
       if (k === 'max_tokens') { tokens = Number(m[3] ?? argv[++i]); continue; }
       const f = tool.input[k];
       const push = (v: any) => { if (f?.type === 'array' && args[k] !== undefined) args[k] = [...[args[k]].flat(), v]; else args[k] = f?.type === 'array' && typeof v === 'string' && !v.startsWith('[') ? [v] : v; };
-      if (m[1]) args[k] = false; else if (m[3] !== undefined) push(m[3]); else if (f?.type === 'boolean') args[k] = true;
+      // Booléen : « --x », « --no-x », « --x=false », et aussi « --x true » / « --x non » (valeur explicite à la suite)
+      const yn = (s: string | undefined) => (s === undefined ? undefined : /^(true|yes|oui|1|on)$/i.test(s) ? true : /^(false|no|non|0|off)$/i.test(s) ? false : undefined);
+      if (m[1]) args[k] = false; else if (m[3] !== undefined) push(f?.type === 'boolean' ? yn(m[3]) ?? m[3] : m[3]); else if (f?.type === 'boolean') { const v = yn(argv[i + 1]); if (v !== undefined) i++; args[k] = v ?? true; }
       else { if (i + 1 >= argv.length) throw new InputError(`« --${m[2]} » attend une valeur.`); push(argv[++i]); }
     } else pos.push(a);
   }

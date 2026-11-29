@@ -71,7 +71,14 @@ export class Apk {
       [digests, q] = rd(signed, 0); [certs, q] = rd(signed, q);
       const key = createPublicKey({ key: pk, format: 'der', type: 'spki' }), chain = seq(certs);
       const checks = seq(sigs).map((x) => { const alg = x.readUInt32LE(0), a = V2ALG[alg], [sig] = rd(x, 4); let ok = false; try { ok = !!a && cverify(a.sign!, signed, a.pss ? { key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: a.pss } : key, sig); } catch { ok = false; } return { algorithme: a?.kind ?? '0x' + alg.toString(16), signature: ok ? 'valide' : 'INVALIDE' }; });
-      const digs = seq(digests).map((x) => { const alg = x.readUInt32LE(0), a = V2ALG[alg], [d] = rd(x, 4); if (!a || a.hash === 'verity') return { algorithme: a?.kind ?? alg, contenu: 'non vérifié (verity)' }; const want = cache.get(a.hash) ?? this.#content(a.hash, start, cd, eo); cache.set(a.hash, want); return { algorithme: a.hash, contenu: want === d.toString('hex') ? 'intact' : 'MODIFIÉ' }; });
+      const digs = seq(digests).map((x) => {
+        const alg = x.readUInt32LE(0), a = V2ALG[alg], [d] = rd(x, 4);
+        if (!a) return { algorithme: '0x' + alg.toString(16), contenu: 'algorithme inconnu : non vérifié' };
+        const want = cache.get(a.hash) ?? (a.hash === 'verity' ? this.#verity(start, cd, eo) : this.#content(a.hash, start, cd, eo));
+        cache.set(a.hash, want);
+        if (!want) return { algorithme: 'verity (arbre SHA-256)', contenu: 'non vérifiable : bloc de signature non aligné sur 4 Kio' };
+        return { algorithme: a.hash === 'verity' ? 'verity (arbre SHA-256)' : a.hash, contenu: want === d.toString('hex') ? 'intact' : 'MODIFIÉ' };
+      });
       const ci = certInfo(chain[0]);
       const same = createPublicKey({ key: new X509Certificate(chain[0]).publicKey.export({ type: 'spki', format: 'der' }), format: 'der', type: 'spki' }).equals(key);
       return { plage: range || undefined, certificat: { sujet: ci.subject, sha256: ci.sha256, sha1: ci.sha1, cle: `${ci.keyType} ${ci.keyBits ?? ''}`, du: ci.notBefore, au: ci.notAfter }, cle_du_certificat: same ? 'concordante' : 'DIFFÉRENTE', verifications: checks, contenu: digs };
@@ -84,6 +91,26 @@ export class Apk {
     for (const sec of [b.subarray(0, start), b.subarray(cd, eo), eocd]) for (let i = 0; i < sec.length; i += MB) { const c = sec.subarray(i, i + MB), h = Buffer.alloc(5); h[0] = 0xa5; h.writeUInt32LE(c.length, 1); parts.push(createHash(hash).update(h).update(c).digest()); }
     const h = Buffer.alloc(5); h[0] = 0x5a; h.writeUInt32LE(parts.length, 1);
     return createHash(hash).update(h).update(Buffer.concat(parts)).digest('hex');
+  }
+  /** Empreinte « verity » (comme apksig) : racine de l'arbre de Merkle SHA-256 (blocs de 4 Kio complétés de zéros, sel de
+   *  8 octets nuls) de l'APK sans son bloc de signature, la fin du répertoire central pointant sur le début du bloc ;
+   *  suivie de la longueur de ces données (64 bits petit-boutiste). Vide si le bloc n'est pas aligné sur 4 Kio. */
+  #verity(start: number, cd: number, eo: number): string {
+    const b = this.data, B = 4096, salt = Buffer.alloc(8);
+    if (start % B) return '';
+    const eocd = Buffer.from(b.subarray(eo));
+    eocd.writeUInt32LE(start, 16);
+    const src = Buffer.concat([b.subarray(0, start), b.subarray(cd, eo), eocd]);
+    const level = (d: Buffer): Buffer => {
+      const n = Math.ceil(d.length / B), out = Buffer.alloc(Math.ceil((n * 32) / B) * B), blk = Buffer.alloc(B);
+      for (let i = 0; i < n; i++) { blk.fill(0); d.copy(blk, 0, i * B, Math.min(d.length, (i + 1) * B)); createHash('sha256').update(salt).update(blk).digest().copy(out, i * 32); }
+      return out;
+    };
+    let top = level(src);
+    while (top.length > B) top = level(top);
+    const len = Buffer.alloc(8);
+    len.writeBigUInt64LE(BigInt(src.length));
+    return Buffer.concat([createHash('sha256').update(salt).update(top).digest(), len]).toString('hex');
   }
   #v1(): any { return jarSignature(this.zip); }
   /** Méthodes natives et leurs implémentations exportées. */
@@ -128,18 +155,39 @@ export function jniType(d: string): string {
   if (d === 'Ljava/lang/Throwable;') return 'jthrowable';
   return 'jobject';
 }
-/** Signature JAR (v1) : empreintes et signature vérifiées. */
+/** Signature JAR (v1), vérifiée comme jarsigner : empreinte de chaque fichier contre le manifeste ; manifeste entier contre
+ *  le .SF, ou à défaut section par section (manifeste complété après la signature) ; signature PKCS#7 du .SF. */
 export function jarSignature(z: Archive): any {
   const mf = z.entries.find((e) => e.path === 'META-INF/MANIFEST.MF');
   const blocks = z.entries.filter((e) => /^META-INF\/[^/]+\.(RSA|DSA|EC)$/i.test(e.path));
   if (!mf || !blocks.length) return 'absente';
-  const parse = (t: string) => { const secs = t.replace(/\r\n/g, '\n').replace(/\n /g, '').split(/\n\n+/).map((s) => Object.fromEntries(s.split('\n').filter((l) => l.includes(': ')).map((l) => { const i = l.indexOf(': '); return [l.slice(0, i), l.slice(i + 2)]; }))); return secs; };
-  const raw = mf.read(), secs = parse(raw.toString('utf8')), bad: string[] = [], missing: string[] = [], listed = new Set<string>();
+  const attrs = (s: string): Record<string, string> => Object.fromEntries(s.replace(/\r\n|\r/g, '\n').replace(/\n /g, '').split('\n').filter((l) => l.includes(': ')).map((l) => { const i = l.indexOf(': '); return [l.slice(0, i), l.slice(i + 2)]; }));
+  // Sections brutes (octets exacts, ligne vide finale comprise) : les empreintes par entrée du .SF portent sur elles
+  const sections = (b: Buffer) => { const t = b.toString('latin1'), out: { raw: Buffer; a: Record<string, string> }[] = []; let start = 0; for (const m of t.matchAll(/(?:\r\n|\r(?!\n)|\n)(?:\r\n|\r(?!\n)|\n)+/g)) { const end = m.index! + m[0].length; out.push({ raw: b.subarray(start, end), a: attrs(b.subarray(start, end).toString('utf8')) }); start = end; } if (start < b.length) out.push({ raw: b.subarray(start), a: attrs(b.subarray(start).toString('utf8')) }); return out; };
+  const digest = (k: string, suffix: RegExp, d: Uint8Array) => { try { return createHash(k.replace(suffix, '').replace('-', '').toLowerCase()).update(d).digest('base64'); } catch { return ''; } };
+  const raw = mf.read(), secs = sections(raw), bad: string[] = [], missing: string[] = [], listed = new Set<string>();
   let ok = 0;
-  const byName = new Map(z.entries.map((e) => [e.path, e]));
-  for (const s of secs) { if (!s.Name) continue; listed.add(s.Name); const e = byName.get(s.Name); if (!e) { missing.push(s.Name); continue; } const k = Object.keys(s).find((q) => /^(SHA-?(256|512|384|1)|MD5)-Digest$/i.test(q)); if (!k) continue; try { const h = createHash(k.replace(/-Digest$/i, '').replace('-', '').toLowerCase()).update(e.read()).digest('base64'); if (h === s[k]) ok++; else bad.push(s.Name); } catch { bad.push(s.Name); } }
+  const byName = new Map(z.entries.map((e) => [e.path, e])), secByName = new Map(secs.filter((s) => s.a.Name).map((s) => [s.a.Name, s.raw]));
+  for (const { a: s } of secs) { if (!s.Name) continue; listed.add(s.Name); const e = byName.get(s.Name); if (!e) { missing.push(s.Name); continue; } const k = Object.keys(s).find((q) => /^(SHA-?(256|512|384|1)|MD5)-Digest$/i.test(q)); if (!k) continue; let body: Buffer; try { body = e.read(); } catch { bad.push(s.Name); continue; } /* entrée abîmée (CRC faux) : modifiée */ if (digest(k, /-Digest$/i, body) === s[k]) ok++; else bad.push(s.Name); }
   const extra = z.entries.filter((e) => !e.dir && !e.path.startsWith('META-INF/') && !listed.has(e.path)).map((e) => e.path);
-  return { signatures: blocks.map((b) => { const sf = z.entries.find((e) => e.path === b.path.replace(/\.[^.]+$/, '.SF')); if (!sf) return { fichier: b.path, erreur: '.SF absent' }; const sfb = sf.read(), head = parse(sfb.toString('utf8'))[0] ?? {}, k = Object.keys(head).find((q) => /-Digest-Manifest$/i.test(q)); const man = k ? createHash(k.replace(/-Digest-Manifest$/i, '').replace('-', '').toLowerCase()).update(raw).digest('base64') === head[k] : undefined; const v = cmsVerify(b.read(), sfb); return { fichier: b.path, manifeste: man === undefined ? 'non indiqué' : man ? 'concordant' : 'DIFFÉRENT', signature: v.map((x) => x.why), certificat: v[0]?.signer ? (() => { const c = certInfo(v[0].signer!.raw); return { sujet: c.subject, sha256: c.sha256, du: c.notBefore, au: c.notAfter }; })() : undefined }; }), fichiers_intacts: ok, fichiers_modifies: bad.slice(0, 50), fichiers_absents: missing.slice(0, 50), hors_manifeste: extra.slice(0, 50) };
+  const signatures = blocks.map((b) => {
+    const sf = z.entries.find((e) => e.path === b.path.replace(/\.[^.]+$/, '.SF'));
+    if (!sf) return { fichier: b.path, erreur: '.SF absent' };
+    const sfb = sf.read(), sfs = sections(sfb), head = sfs[0]?.a ?? {}, k = Object.keys(head).find((q) => /-Digest-Manifest$/i.test(q));
+    const whole = k ? digest(k, /-Digest-Manifest$/i, raw) === head[k] : undefined;
+    let manifeste = whole === undefined ? 'non indiqué' : whole ? 'concordant' : 'DIFFÉRENT', uncovered: string[] = [];
+    if (!whole) {
+      // Comme jarsigner : en-tête principal, puis chaque section signée une à une
+      const km = Object.keys(head).find((q) => /-Digest-Manifest-Main-Attributes$/i.test(q)), mainOk = !km || digest(km, /-Digest-Manifest-Main-Attributes$/i, secs[0]?.raw ?? Buffer.alloc(0)) === head[km];
+      const signed = sfs.slice(1).filter((s) => s.a.Name), each = signed.map((s) => { const kk = Object.keys(s.a).find((q) => /-Digest$/i.test(q)), r = secByName.get(s.a.Name); return !!(kk && r && digest(kk, /-Digest$/i, r) === s.a[kk]); });
+      if (mainOk && signed.length && each.every(Boolean)) { manifeste = 'concordant section par section (manifeste complété après la signature)'; const cov = new Set(signed.map((s) => s.a.Name)); uncovered = [...listed].filter((n) => !cov.has(n)); }
+      else if (signed.length) manifeste = `DIFFÉRENT (${each.filter((x) => !x).length} section(s) signée(s) sur ${signed.length} modifiée(s)${mainOk ? '' : ', en-tête principal modifié'})`;
+    }
+    const v = cmsVerify(b.read(), sfb);
+    return { fichier: b.path, manifeste, ...(uncovered.length ? { hors_signature: uncovered.slice(0, 50), nb_hors_signature: uncovered.length } : {}), signature: v.map((x) => x.why), certificat: v[0]?.signer ? (() => { const c = certInfo(v[0].signer!.raw); return { sujet: c.subject, sha256: c.sha256, du: c.notBefore, au: c.notAfter }; })() : undefined };
+  });
+  const capped = bad.length > 50 || missing.length > 50 || extra.length > 50;
+  return { signatures, fichiers_intacts: ok, fichiers_modifies: bad.slice(0, 50), fichiers_absents: missing.slice(0, 50), hors_manifeste: extra.slice(0, 50), ...(capped ? { limites: `listes limitées à 50 noms : ${bad.length} modifié(s), ${missing.length} absent(s), ${extra.length} hors manifeste` } : {}) };
 }
 export function dexProvider(env: Env & { all: Map<string, DClass> }, memo: Map<string, Uint8Array>): JavaProvider {
   return {

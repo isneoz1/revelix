@@ -40,11 +40,27 @@ function buildInfo(p: Program, g: GoInfo) {
     g.version = ver;
     let t = mod.toString('utf8');
     if (mod.length >= 33 && mod[mod.length - 17] === 10) t = mod.subarray(16, mod.length - 16).toString('utf8');
-    for (const l of t.split('\n')) {
-      const c = l.split('\t');
-      if (c[0] === 'path') g.path = c[1]; else if (c[0] === 'mod') g.main = `${c[1]} ${c[2] ?? ''}`.trim(); else if (c[0] === 'dep') g.deps.push({ path: c[1], version: c[2] ?? '', sum: c[3] ?? '' }); else if (c[0] === '=>' && g.deps.length) g.deps[g.deps.length - 1].replace = `${c[1]} ${c[2] ?? ''}`.trim(); else if (c[0] === 'build') { const k = c[1].indexOf('='); if (k > 0) g.settings[c[1].slice(0, k)] = c[1].slice(k + 1); }
-    }
+    modLines(t, g);
     return;
+  }
+  // Sans en-tête (section .go.buildinfo écartée par l'éditeur de liens, binaire remanié) : la chaîne des modules reste
+  // en données, encadrée par les sentinelles de cmd/go (modload.infoStart / infoEnd), que « go version -m » ne cherche pas.
+  const a = Buffer.from('3077af0c9274080241e1c107e6d618e6', 'hex'), z = Buffer.from('f932433186182072008242104116d8f2', 'hex');
+  for (const s of [...p.segs.filter((q) => !q.x), ...p.segs.filter((q) => q.x)]) {
+    const d = Buffer.from(s.data.buffer, s.data.byteOffset, s.data.length), i = d.indexOf(a);
+    if (i < 0) continue;
+    const j = d.indexOf(z, i + 16);
+    if (j < 0 || j - i > 1 << 20) continue;
+    modLines(d.toString('utf8', i + 16, j), g);
+    g.warnings.push('en-tête buildinfo absent : modules lus dans la chaîne modinfo (sentinelles de cmd/go)');
+    return;
+  }
+}
+function modLines(t: string, g: GoInfo) {
+  for (const l of t.split('\n')) {
+    const c = l.split('\t');
+    if (c.length < 2 || !c[1]) continue; // ligne vide ou abîmée
+    if (c[0] === 'path') g.path = c[1]; else if (c[0] === 'mod') g.main = `${c[1]} ${c[2] ?? ''}`.trim(); else if (c[0] === 'dep') g.deps.push({ path: c[1], version: c[2] ?? '', sum: c[3] ?? '' }); else if (c[0] === '=>' && g.deps.length) g.deps[g.deps.length - 1].replace = `${c[1]} ${c[2] ?? ''}`.trim(); else if (c[0] === 'build') { const k = c[1].indexOf('='); if (k > 0) g.settings[c[1].slice(0, k)] = c[1].slice(k + 1); }
   }
 }
 export function goInfo(p: Program): GoInfo | null {

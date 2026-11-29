@@ -1,6 +1,6 @@
 # Using Revelix with AI agents (MCP)
 
-Revelix is a [Model Context Protocol](https://modelcontextprotocol.io) server. Any MCP client — Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline, LM Studio… — can open files, decompile, search, compare and explain binaries through the same 128 tools you use on the command line.
+Revelix is a [Model Context Protocol](https://modelcontextprotocol.io) server. Any MCP client — Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline, LM Studio… — can open files, decompile, search, compare and explain binaries through the same 131 tools you use on the command line.
 
 ## 1. Connect your client
 
@@ -35,8 +35,8 @@ From a clone without a global install, use `"command": "node", "args": ["/path/t
 
 | Profile | What the client sees | When |
 |---|---|---|
-| `core` (default) | 47 essential tools + `find_tools` + `call_tool` | most agents; keeps the context small |
-| `full` | all 128 tools | clients that handle large catalogues |
+| `core` (default) | 49 essential tools + `find_tools` + `call_tool` | most agents; keeps the context small |
+| `full` | all 131 tools | clients that handle large catalogues |
 | `native,flow,data,…` | the listed groups only | focused agents |
 
 Choose it with `revelix mcp --profile full`, the `REVELIX_PROFILE` variable or `revelix settings`. In the core profile the agent calls `find_tools {"query": "jni"}` and then `call_tool {"name": "...", "args": {...}}` for anything else.
