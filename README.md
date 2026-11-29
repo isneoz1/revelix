@@ -175,7 +175,7 @@ Add `--json` for machine-readable output. The interface and tool output are in F
 
 | Check | Result |
 |---|---|
-| Automated tests | 103 tests (`npm test`) on Linux, macOS and Windows in CI — none skipped: CI fetches the real files they need (Rust standard library, Newtonsoft.Json) from their official archives |
+| Automated tests | 104 tests (`npm test`) on Linux, macOS and Windows in CI — none skipped: CI fetches the real files they need (Rust standard library, Newtonsoft.Json) from their official archives |
 | End-to-end scenario | 292 tool calls on real files: 289 results, 3 expected refusals checked word for word, 0 failure |
 | C# decompiler | 0 lost calls/fields/strings on 41,653 methods |
 | Hermes / BEAM / WebAssembly | 0 losses on 72,116 / 13,983 / 2,432 functions |
@@ -186,7 +186,7 @@ Add `--json` for machine-readable output. The interface and tool output are in F
 | Crypto & decoding | FIPS-197 (AES-128/192/256), RFC 8439 (ChaCha20), eSTREAM (Salsa20), RC4, TEA, XTEA, DES vectors |
 | Code signatures | Authenticode valid on Newtonsoft.Json, node.exe and msedge.exe, one flipped byte detected; Apple ad hoc signatures: 2,305 / 2,305 pages checked; three F-Droid APKs: schemes v1, v2 and v3 intact, verity digests included (735, 1,248 and 1,610 files); reference signatures made with OpenSSL for kernel modules and JAR files (intact, altered, manifest completed or forged) |
 | SBOM & API hashes | CycloneDX 1.5 and SPDX 2.3 exports structurally valid (required fields, identifiers, references) on Rust, Go, Android and .NET targets; published ROR13 and Metasploit hash values reproduced; no confident API-hash match on cmd.exe |
-| Robustness | ≈ 150,000 fuzzed inputs, 0 internal error (new tools: 543 more calls on corrupted and real x64/x86/ARM binaries, 0 internal error) |
+| Robustness | ≈ 150,000 fuzzed inputs, 0 internal error; 2.2 tools: 543 more calls; 2.3 tools: 3,940 calls on corrupted copies of real PE, ELF, Mach-O, APK and Go/Rust binaries and of the reference signatures — 0 internal error, 0 call over 4 s, once the Mach-O cases they revealed were fixed |
 
 How each number is measured: [CONTRIBUTING.md](CONTRIBUTING.md#quality-checks).
 

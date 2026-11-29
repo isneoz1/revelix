@@ -18,11 +18,15 @@ All notable changes. Versions follow [semantic versioning](https://semver.org).
 - `disassemble` shows your comments (from `annotate` or `api_hashes apply=true`) next to the instructions.
 - Universal Mach-O slices are named like `lipo` does: `x86_64h`, `arm64e`, `armv7s`…
 - APK signatures (`android view=signature`): the *verity* content digest of schemes v2/v3 is now verified too (SHA-256 Merkle tree of 4 KiB blocks, as apksig computes it), instead of being reported as unchecked.
-- JAR v1 verification (`android`, `java`, `verify_signature`) follows jarsigner when the manifest was completed after signing, reports a damaged entry as modified instead of failing, and states when its lists are shortened.
+- JAR v1 verification (`android`, `java`, `verify_signature`) follows jarsigner when the manifest was completed after signing, and states when its lists are shortened.
 - Command line: boolean options also accept an explicit value (`--vulns true`, `--all non`, `--x=oui`).
 - `triage`: no more silent cut in capability evidence; long lists end with their total.
 - Text output (CLI and MCP): a list whose table rows would exceed 300 characters is shown item by item instead of as an unreadable wide table.
 - Certificate chains: code-signing roots of the public authorities (DigiCert, Sectigo, GlobalSign, SSL.com, Entrust, Certum) are recognised beside Microsoft's and Apple's, with clearer wording on what is confirmed offline.
+
+### Fixed
+- Mach-O, found by fuzzing the new tools on corrupted copies of real binaries: a damaged section count no longer makes the parser read the whole file as sections (out of memory), a damaged section size no longer lets a stub section swallow its neighbours and turn data into code (analysis from 300 s back to 3 s), and the stub, lazy-pointer and initializer walks are bounded by the indirect symbol table and the bytes actually present. Sections stay within their load command, their segment and before the next section, with a warning when a size is cut.
+- Analysis: path searches (stack depth at tail jumps, switch recovery) have a work budget — 11 times what node.exe needs — after which local heuristics take over, with a warning.
 
 ## 2.2.0 — 2026-11-27
 

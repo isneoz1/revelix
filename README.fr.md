@@ -177,7 +177,7 @@ revelix help <outil>                              # aide de chaque outil
 
 | Contrôle | Résultat |
 |---|---|
-| Essais automatiques | 103 essais (`npm test`) sous Linux, macOS et Windows en intégration continue — aucun laissé de côté : l’intégration continue télécharge les vrais fichiers nécessaires (bibliothèque standard de Rust, Newtonsoft.Json) depuis leurs archives officielles |
+| Essais automatiques | 104 essais (`npm test`) sous Linux, macOS et Windows en intégration continue — aucun laissé de côté : l’intégration continue télécharge les vrais fichiers nécessaires (bibliothèque standard de Rust, Newtonsoft.Json) depuis leurs archives officielles |
 | Scénario de bout en bout | 292 appels d’outils sur de vrais fichiers : 289 résultats, 3 refus attendus vérifiés mot pour mot, 0 échec |
 | Décompilateur C# | 0 appel, champ ou chaîne perdu sur 41 653 méthodes |
 | Hermes / BEAM / WebAssembly | 0 perte sur 72 116 / 13 983 / 2 432 fonctions |
@@ -188,7 +188,7 @@ revelix help <outil>                              # aide de chaque outil
 | Chiffrement et décodage | vecteurs FIPS-197 (AES-128/192/256), RFC 8439 (ChaCha20), eSTREAM (Salsa20), RC4, TEA, XTEA, DES |
 | Signatures de code | Authenticode valide sur Newtonsoft.Json, node.exe et msedge.exe, un seul octet changé détecté ; signatures Apple ad hoc : 2 305 pages sur 2 305 contrôlées ; trois APK F-Droid : schémas v1, v2 et v3 intacts, empreintes verity comprises (735, 1 248 et 1 610 fichiers) ; signatures de référence faites avec OpenSSL pour les modules du noyau et les JAR (intacts, altérés, manifeste complété ou falsifié) |
 | SBOM et empreintes d'API | exports CycloneDX 1.5 et SPDX 2.3 de structure valide (champs requis, identifiants, références) sur des cibles Rust, Go, Android et .NET ; valeurs publiées de ROR13 et de Metasploit retrouvées ; aucune correspondance sûre d'empreinte d'API sur cmd.exe |
-| Robustesse | ≈ 150 000 entrées passées au fuzz, 0 erreur interne (nouveaux outils : 543 appels de plus sur des fichiers abîmés et de vrais binaires x64, x86, ARM, 0 erreur interne) |
+| Robustesse | ≈ 150 000 entrées passées au fuzz, 0 erreur interne ; outils 2.2 : 543 appels de plus ; outils 2.3 : 3 940 appels sur des copies abîmées de vrais PE, ELF, Mach-O, APK, binaires Go et Rust et des signatures de référence — 0 erreur interne, aucun appel de plus de 4 s, une fois corrigés les cas Mach-O qu’ils ont révélés |
 
 Méthode de chaque mesure : [CONTRIBUTING.md](CONTRIBUTING.md#quality-checks).
 

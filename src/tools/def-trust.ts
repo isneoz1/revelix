@@ -13,7 +13,7 @@ import { openArchive } from '../archive/archive.ts';
 import { Apk, jarSignature } from '../mobile/apk.ts';
 import { fatSlices, isFat } from '../formats/macho.ts';
 import { peVersion } from '../formats/pe.ts';
-import { rustInfo } from '../rust/decompile.ts';
+import { analyzeRust } from '../rust/info.ts';
 import { goInfo } from '../native/go.ts';
 import { DotNet } from '../managed/dotnet.ts';
 import { disassemble } from '../native/disasm.ts';
@@ -98,7 +98,8 @@ async function inventory(x: Target, c: Ctx): Promise<{ main: Component; comps: C
     const p = x.program;
     if (p.pe) { try { const v = peVersion(p.file, p.pe); main.version = v.ProductVersion ?? v.FileVersion ?? v['#ProductVersion'] ?? v['#FileVersion']; if (v.ProductName) main.name = `${v.ProductName}${v.OriginalFilename && v.OriginalFilename !== v.ProductName ? ` (${v.OriginalFilename})` : ''}`; if (v.CompanyName) main.group = v.CompanyName; } catch { /* sans ressource de version */ } }
     let rust: any, go: any, dotnetRefs: { name: string; version: string }[] | undefined;
-    try { const r = rustInfo(x); if (r.isRust) { rust = r; if (r.rustc) tools.push({ name: 'rustc', version: r.rustc }); } } catch (e: any) { notes.push(`Rust : ${e.message}`); }
+    // Version légère de rust_info : crates et compilateur se lisent sans l'analyse complète des fonctions
+    try { const r = analyzeRust(p); if (r.isRust) { rust = r; if (r.rustc) tools.push({ name: 'rustc', version: r.rustc }); } } catch (e: any) { notes.push(`Rust : ${e.message}`); }
     try {
       const g = goInfo(p);
       if (g) {

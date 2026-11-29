@@ -741,10 +741,25 @@ export class Analysis {
   /** x86 : « call suivant » servant à lire le compteur ordinal (pop reg, add [esp], mov reg,[esp]). */
   #readsPc(a: number): boolean { const p = this.prog, c = p.arch.cpu; return c === 'x86' || c === 'x64' ? this.#getPc(a) : p.arch.lang.startsWith('PowerPC') && (p.num(a, 4) & 0xfc1fffff) >>> 0 === 0x7c0802a6; }
   #getPc(a: number): boolean { const b = this.prog.read(a, 4); if (!b) return true; const o = b[0] >= 0x40 && b[0] <= 0x4f && this.prog.arch.cpu === 'x64' ? b[1] : b[0]; return (o >= 0x58 && o <= 0x5f) || o === 0x81 || o === 0x83 || o === 0x8b || o === 0x8f; }
+  /** Travail des recherches de chemin, par fonction : borné, pour qu'une fonction géante (binaire abîmé, débuts de
+   *  fonctions perdus) ne coûte pas des minutes ; au-delà, les heuristiques locales prennent le relais. */
+  #pathWork = new Map<number, number>();
+  /** Travail total des recherches de chemin : node.exe (98 000 fonctions) en demande 5,5 millions ; au-delà de 60 millions
+   *  (binaire abîmé), les heuristiques locales suffisent et l'analyse le signale. */
+  #pathTotal = 0;
+  #pathCapped = false;
   /** Plus court chemin connu de l'entrée à une adresse (exclue). */
   #pathTo(site: number, entry: number, instrs: Map<number, Step>): number[] | null {
+    const spent = this.#pathWork.get(entry) ?? 0;
+    if (spent > 5_000_000 || this.#pathTotal > 60_000_000) {
+      if (!this.#pathCapped) { this.#pathCapped = true; this.warnings.push('Recherche de chemins plafonnée (code anormalement enchevêtré, binaire peut-être abîmé) : décalages de pile et aiguillages estimés localement pour la suite.'); }
+      return null;
+    }
     const prev = new Map<number, number>([[entry, -1]]), q = [entry], tables = this.funcs.get(entry)?.jumpTables;
-    for (let h = 0; h < q.length && !prev.has(site); h++) { const a = q[h], st = instrs.get(a); if (!st) continue; const nx: number[] = []; if (st.flow === FLOW.JMP) nx.push(st.target); else if (st.flow === FLOW.JMPI) nx.push(...(tables?.find((j) => j.at === a)?.targets ?? [])); else { if (st.flow === FLOW.COND && !Number.isNaN(st.target)) nx.push(st.target); if (st.flow !== FLOW.RET && st.flow !== FLOW.STOP) nx.push(a + st.len); } for (const n of nx) if ((instrs.has(n) || n === site) && !prev.has(n)) { prev.set(n, a); q.push(n); } }
+    let h = 0;
+    for (; h < q.length && !prev.has(site); h++) { const a = q[h], st = instrs.get(a); if (!st) continue; const nx: number[] = []; if (st.flow === FLOW.JMP) nx.push(st.target); else if (st.flow === FLOW.JMPI) nx.push(...(tables?.find((j) => j.at === a)?.targets ?? [])); else { if (st.flow === FLOW.COND && !Number.isNaN(st.target)) nx.push(st.target); if (st.flow !== FLOW.RET && st.flow !== FLOW.STOP) nx.push(a + st.len); } for (const n of nx) if ((instrs.has(n) || n === site) && !prev.has(n)) { prev.set(n, a); q.push(n); } }
+    this.#pathWork.set(entry, spent + h);
+    this.#pathTotal += h;
     if (!prev.has(site)) return null;
     const path: number[] = [];
     for (let a = prev.get(site)!; a !== -1 && a !== undefined; a = prev.get(a)!) path.push(a);

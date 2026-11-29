@@ -70,14 +70,23 @@ export function parseMacho(data: Uint8Array, opts: { entropies?: boolean; objc?:
         case 1: case 0x19: {
           const s64 = cmd === 0x19, q = s64 ? 8 : 4;
           const seg: MSegment = { name: b.fixstr(c + 8, 16), vmaddr: b.ptr(c + 24, q), vmsize: b.ptr(c + 24 + q, q), off: b.ptr(c + 24 + 2 * q, q), fsize: b.ptr(c + 24 + 3 * q, q), max: b.u32(c + 24 + 4 * q), init: b.u32(c + 28 + 4 * q), sections: [] };
-          const ns = b.u32(c + 32 + 4 * q);
-          for (let k = 0, o = c + 40 + 4 * q; k < ns && b.has(o, s64 ? 80 : 68); k++, o += s64 ? 80 : 68) {
+          const ns = b.u32(c + 32 + 4 * q), ss = s64 ? 80 : 68, room = Math.max(0, Math.floor((size - 40 - 4 * q) / ss));
+          // Les sections tiennent dans leur commande : un nombre abîmé ne fait pas lire tout le fichier comme des sections
+          if (ns > room) warnings.push(`segment ${seg.name} : ${ns} sections annoncées, ${room} tiennent dans la commande`);
+          for (let k = 0, o = c + 40 + 4 * q; k < Math.min(ns, room) && b.has(o, ss); k++, o += ss) {
             const f = b.u32(o + (s64 ? 64 : 56));
             const sec: MSection = { name: b.fixstr(o, 16), seg: b.fixstr(o + 16, 16), addr: b.ptr(o + 32, q), size: b.ptr(o + 32 + q, q), off: b.u32(o + 32 + 2 * q), flags: f, type: f & 0xff, reserved1: b.u32(o + (s64 ? 68 : 60)), reserved2: b.u32(o + (s64 ? 72 : 64)), entropy: 0 };
             if (opts.entropies !== false && (f & 0xff) !== 1 && sec.off) sec.entropy = entropy(b.slice(sec.off, Math.min(sec.size, 8 << 20)));
             seg.sections.push(sec);
             r.sections.push(sec);
           }
+          // Taille abîmée : une section ne déborde ni sur la suivante ni hors de son segment (sinon des données
+          // seraient prises pour du code, ou la section avalerait ses voisines)
+          const sorted = [...seg.sections].sort((x, y) => x.addr - y.addr), segEnd = seg.vmaddr + seg.vmsize;
+          sorted.forEach((sec, k) => {
+            const lim = Math.min(k + 1 < sorted.length ? sorted[k + 1].addr : segEnd, segEnd) - sec.addr;
+            if (seg.vmsize && lim >= 0 && sec.size > lim) { warnings.push(`section ${sec.seg}.${sec.name} : taille 0x${sec.size.toString(16)} ramenée à 0x${lim.toString(16)} (elle débordait)`); sec.size = lim; }
+          });
           r.segments.push(seg);
           break;
         }
@@ -253,16 +262,22 @@ export function parseMacho(data: Uint8Array, opts: { entropies?: boolean; objc?:
   // Talons (stubs) via la table indirecte
   guard('talons', () => {
     if (!dysym) return;
+    const bound = new Set(r.binds.map((x) => x.addr));
     for (const s of r.sections) {
       const sz = s.type === 8 ? s.reserved2 : s.type === 6 || s.type === 7 ? P : 0;
       if (!sz) continue;
-      for (let i = 0; i * sz < s.size; i++) {
-        const idx = b.has(dysym.indoff + (s.reserved1 + i) * 4, 4) ? b.u32(dysym.indoff + (s.reserved1 + i) * 4) : 0x80000000;
+      // Autant d'entrées que la section en contient, sans dépasser la table indirecte (taille abîmée : pas de boucle sans fin)
+      const n = Math.min(Math.floor(s.size / sz), Math.max(0, dysym.nind - s.reserved1));
+      for (let i = 0; i < n; i++) {
+        const at = dysym.indoff + (s.reserved1 + i) * 4;
+        if (!b.has(at, 4)) break;
+        const idx = b.u32(at);
         if (idx & 0xc0000000) continue;
         const sy = r.symbols[idx];
         if (!sy) continue;
-        if (s.type === 8) r.stubs.set(s.addr + i * sz, sy.name);
-        else if (!r.binds.some((x) => x.addr === s.addr + i * sz)) r.binds.push({ addr: s.addr + i * sz, name: sy.name, lib: '', weak: false, lazy: s.type === 7, addend: 0 });
+        const addr = s.addr + i * sz;
+        if (s.type === 8) r.stubs.set(addr, sy.name);
+        else if (!bound.has(addr)) { bound.add(addr); r.binds.push({ addr, name: sy.name, lib: '', weak: false, lazy: s.type === 7, addend: 0 }); }
       }
     }
   }, undefined);
@@ -271,8 +286,10 @@ export function parseMacho(data: Uint8Array, opts: { entropies?: boolean; objc?:
   const ptrAt = (va: number): number => { const t = ro.get(va); if (t !== undefined) return t; const o = vaToOff(va); return o >= 0 && b.has(o, P) ? b.ptr(o, P) : 0; };
   guard('initialiseurs', () => {
     for (const s of r.sections) {
-      if (s.type === 9) for (let i = 0; i < s.size / P; i++) { const a = ptrAt(s.addr + i * P); if (a) r.initFuncs.push(a); }
-      if (s.type === 0x16) for (let i = 0; i < s.size / 4; i++) { const o = s.off + i * 4; if (b.has(o, 4)) r.initFuncs.push(r.base + b.u32(o)); }
+      // Pas plus d'entrées que d'octets présents dans le fichier (taille de section abîmée : pas de boucle sans fin)
+      const bytes = Math.min(s.size, Math.max(0, b.length - s.off));
+      if (s.type === 9) for (let i = 0; i < Math.floor(bytes / P); i++) { const a = ptrAt(s.addr + i * P); if (a) r.initFuncs.push(a); }
+      if (s.type === 0x16) for (let i = 0; i < Math.floor(bytes / 4); i++) r.initFuncs.push(r.base + b.u32(s.off + i * 4));
     }
   }, undefined);
   guard('eh_frame', () => { const s = r.sections.find((x) => x.name === '__eh_frame'); if (s) r.fdes = parseEhFrame(b, s.off, s.size, s.addr, is64); }, undefined);

@@ -12,6 +12,7 @@ import { ALGOS, msfHash } from '../src/native/apihash.ts';
 import { osvLookup, cmpVer, cyclonedx, type Component } from '../src/native/sbom.ts';
 import { VERSION } from '../src/core/version.ts';
 import { attackOf, attackSummary } from '../src/native/triage.ts';
+import { parseMacho } from '../src/formats/macho.ts';
 
 const hex = (s: string) => Buffer.from(s.replace(/\s/g, ''), 'hex');
 const b64sha = (d: string | Buffer) => createHash('sha256').update(d).digest('base64');
@@ -255,4 +256,21 @@ test('ATT&CK : techniques des capacités, seulement sur des API qui les signent'
   assert.deepEqual(attackOf('HTTP (WinINet, WinHTTP, libcurl, NSURLSession)', ['InternetOpenW'], [], none), ['T1071.001 Application Layer Protocol: Web Protocols']);
   assert.deepEqual(attackOf('fils d’exécution', ['CreateThread'], [], none), []);
   assert.deepEqual(attackSummary([{ attack: ['T1112 Modify Registry', 'T1012 Query Registry'] }, { attack: ['T1012 Query Registry', 'T1053.005 Scheduled Task/Job: Scheduled Task'] }]), ['T1012 Query Registry', 'T1053.005 Scheduled Task/Job: Scheduled Task', 'T1112 Modify Registry']);
+});
+
+test('Mach-O abîmé (trouvé par le fuzz de sbom) : nombre et tailles de sections aberrants, parcours bornés, pas de boucle sans fin', () => {
+  // En-tête 64 bits ; un segment __DATA de 2^48 octets qui annonce 1000 sections mais n'en contient que deux, de 2^48
+  // octets chacune : pointeurs paresseux (table indirecte de 4 entrées) puis initialiseurs. Avant correction : lecture
+  // de tout le fichier comme des sections, parcours pratiquement sans fin, données prises pour du code.
+  const SEG = 72 + 2 * 80, hdr = Buffer.alloc(32); hdr.writeUInt32LE(0xfeedfacf, 0); hdr.writeUInt32LE(0x01000007, 4); hdr.writeUInt32LE(3, 8); hdr.writeUInt32LE(2, 12); hdr.writeUInt32LE(2, 16); hdr.writeUInt32LE(SEG + 80, 20);
+  const seg = Buffer.alloc(SEG); seg.writeUInt32LE(0x19, 0); seg.writeUInt32LE(SEG, 4); seg.write('__DATA', 8); seg.writeBigUInt64LE(0x1000n, 24); seg.writeBigUInt64LE(0x1000000000000n, 32); seg.writeUInt32LE(3, 56); seg.writeUInt32LE(3, 60); seg.writeUInt32LE(1000, 64);
+  for (const [k, name, type, addr] of [[0, '__la_symbol_ptr', 7, 0x1000n], [1, '__mod_init_func', 9, 0x1800n]] as const) { const o = 72 + k * 80; seg.write(name, o); seg.write('__DATA', o + 16); seg.writeBigUInt64LE(addr, o + 32); seg.writeBigUInt64LE(0xfffffffffff0n, o + 40); seg.writeUInt32LE(type, o + 64); }
+  const dys = Buffer.alloc(80); dys.writeUInt32LE(0xb, 0); dys.writeUInt32LE(80, 4); dys.writeUInt32LE(32 + SEG + 80, 56); dys.writeUInt32LE(4, 60);
+  const t0 = performance.now(), m = parseMacho(Buffer.concat([hdr, seg, dys, Buffer.alloc(16)]));
+  assert.ok(performance.now() - t0 < 2000, 'analyse bornée');
+  // La première section s'arrête où commence la suivante ; la seconde au bout du segment (toujours énorme : ses
+  // initialiseurs ne sont lus que dans les octets présents)
+  assert.deepEqual(m.sections.map((s) => [s.type, s.size]), [[7, 0x800], [9, 0x1000000001000 - 0x1800]]);
+  assert.ok(m.warnings.some((w) => /1000 sections annoncées, 2 tiennent/.test(w)), m.warnings.join(' | '));
+  assert.ok(m.warnings.some((w) => /__la_symbol_ptr : taille 0xfffffffffff0 ramenée à 0x800/.test(w)), m.warnings.join(' | '));
 });
