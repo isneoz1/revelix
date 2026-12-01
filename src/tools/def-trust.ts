@@ -1,6 +1,7 @@
 // Confiance et inventaire : signatures de code vérifiées, inventaire logiciel (SBOM) et vulnérabilités connues,
 // empreintes d'API des codes d'injection.
-import { existsSync, readdirSync, statSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { readCapped } from '../util/files.ts';
 import { basename, join, relative } from 'node:path';
 import { t, InputError } from '../core/schema.ts';
 import type { Ctx, Tool } from '../core/registry.ts';
@@ -233,8 +234,9 @@ export const trustTools: Tool[] = [
         if (c.signal.aborted) break;
         c.progress(i, list.length, relative(root, list[i]));
         try {
-          if (statSync(list[i]).size > 1 << 30) { rows.push({ fichier: relative(root, list[i]), verdict: 'plus de 1 Gio : à vérifier seul' }); continue; }
-          const x = c.session.add(list[i], readFileSync(list[i]), {}, true), r = verifyTarget(x, catDir), s = Array.isArray(r.signatures) ? r.signatures[0] : r.signatures;
+          const d = readCapped(list[i], 1 << 30);
+          if (!d) { rows.push({ fichier: relative(root, list[i]), verdict: 'plus de 1 Gio : à vérifier seul' }); continue; }
+          const x = c.session.add(list[i], d, {}, true), r = verifyTarget(x, catDir), s = Array.isArray(r.signatures) ? r.signatures[0] : r.signatures;
           rows.push({ fichier: relative(root, list[i]), format: r.format, verdict: s?.verdict ?? '—', signataire: s?.signataire ? String(s.signataire).replace(/^.*CN=/, '') : '' });
           c.session.close(x.id);
         } catch (e: any) { rows.push({ fichier: relative(root, list[i]), verdict: `illisible (${e.message})` }); }

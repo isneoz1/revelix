@@ -1,9 +1,16 @@
+// Petits lecteurs partagés : texte, gzip tolérant, plist XML ou binaire, fichier lu sous un plafond.
+import { openSync, fstatSync, readFileSync, closeSync } from 'node:fs';
 import { identify } from '../formats/identify.ts';
-// Petits lecteurs partagés : texte, gzip tolérant, plist XML ou binaire.
 import { inflateTolerant } from '../archive/codecs.ts';
 import { parsePlist, parseBplist } from '../formats/serial.ts';
 
 export const gunzipTolerant = (b: Buffer): Buffer => inflateTolerant(b, 'gzip');
+/** Contenu d'un fichier lu par son descripteur : la taille vérifiée et les octets lus sont ceux du même fichier (pas de
+ *  course entre vérification et lecture) ; null s'il dépasse « max » octets. */
+export function readCapped(path: string, max: number): Buffer | null {
+  const fd = openSync(path, 'r');
+  try { return fstatSync(fd).size > max ? null : readFileSync(fd); } finally { closeSync(fd); }
+}
 /** Texte d'un fichier, BOM retiré, UTF-16 reconnu. */
 export function readText(b: Buffer): string {
   if (b[0] === 0xff && b[1] === 0xfe) return b.toString('utf16le', 2);

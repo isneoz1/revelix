@@ -6,7 +6,7 @@ import type { Target } from '../core/session.ts';
 import { features, match, textDiff, similarity, type Feat, type Diff } from '../native/features.ts';
 import { openArchive } from '../archive/archive.ts';
 import { sha256 } from '../util/bin.ts';
-import { closeSync, existsSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, statSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readlinkSync, readSync, statSync, type Dirent } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { DotNet } from '../managed/dotnet.ts';
@@ -119,20 +119,23 @@ function tree(root: string, max: number, signal: AbortSignal): { items: Map<stri
   let truncated = false;
   const walk = (dir: string, rel: string, depth: number): void => {
     if (depth > 64 || signal.aborted) return;
-    let names: string[];
-    try { names = readdirSync(dir).sort(); } catch { unread.push(rel || '.'); return; }
-    for (const n of names) {
+    // Nature de chaque entrée donnée par readdir (sans suivre les liens) ; taille, droits et contenu d'un fichier pris sur
+    // son descripteur ouvert, donc sur le même fichier
+    let ents: Dirent[];
+    try { ents = readdirSync(dir, { withFileTypes: true }).sort((p, q) => (p.name < q.name ? -1 : p.name > q.name ? 1 : 0)); } catch { unread.push(rel || '.'); return; }
+    for (const e of ents) {
       if (items.size >= max) { truncated = true; return; }
-      const f = join(dir, n), r = rel ? `${rel}/${n}` : n;
-      let st;
-      try { st = lstatSync(f); } catch { unread.push(r); continue; }
-      if (st.isSymbolicLink()) { let l = ''; try { l = readlinkSync(f); } catch { /* cible illisible */ } items.set(r, { size: 0, sha: '', mode: st.mode, link: l }); continue; }
-      if (st.isDirectory()) { walk(f, r, depth + 1); continue; }
-      if (!st.isFile()) continue;
+      const f = join(dir, e.name), r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isSymbolicLink()) { let l = ''; try { l = readlinkSync(f); } catch { /* cible illisible */ } items.set(r, { size: 0, sha: '', mode: 0, link: l }); continue; }
+      if (e.isDirectory()) { walk(f, r, depth + 1); continue; }
+      if (!e.isFile()) continue;
       try {
         const h = createHash('sha256'), fd = openSync(f, 'r');
-        try { for (let n2; (n2 = readSync(fd, buf, 0, buf.length, null)) > 0;) h.update(buf.subarray(0, n2)); } finally { closeSync(fd); }
-        items.set(r, { size: st.size, sha: h.digest('hex'), mode: st.mode });
+        try {
+          const st = fstatSync(fd);
+          for (let n2; (n2 = readSync(fd, buf, 0, buf.length, null)) > 0;) h.update(buf.subarray(0, n2));
+          items.set(r, { size: st.size, sha: h.digest('hex'), mode: st.mode });
+        } finally { closeSync(fd); }
       } catch { unread.push(r); }
     }
   };

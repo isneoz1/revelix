@@ -109,8 +109,10 @@ const idle = async (extra = 900) => { for (let ok = 0, i = 0; ok < 3 && i < 400;
   await visit(`https://edge.revelix.test:${TCPP}/`);
   await visit(`https://quic.revelix.test:${UDPP}/`);
   const curl = ['C:/Windows/System32/curl.exe', '/usr/bin/curl'].find((f) => existsSync(f));
-  if (curl) spawnSync(curl, ['-sk', '--max-time', '3', '--resolve', `curl.revelix.test:${TCPP}:127.0.0.1`, `https://curl.revelix.test:${TCPP}/`], { stdio: 'ignore' });
-  await new Promise<void>((r) => { const s = tlsConnect({ host: '127.0.0.1', port: TCPP, servername: 'node.revelix.test', ALPNProtocols: ['h2', 'http/1.1'], rejectUnauthorized: false }); s.on('error', () => r()); s.on('close', () => r()); setTimeout(() => { s.destroy(); r(); }, 3000); });
+  // L'enregistreur coupe après le ClientHello (alerte TLS) : aucun certificat n'est jamais présenté, la validation
+  // reste donc active et les connexions finissent en erreur, comme prévu
+  if (curl) spawnSync(curl, ['-s', '--max-time', '3', '--resolve', `curl.revelix.test:${TCPP}:127.0.0.1`, `https://curl.revelix.test:${TCPP}/`], { stdio: 'ignore' });
+  await new Promise<void>((r) => { const s = tlsConnect({ host: '127.0.0.1', port: TCPP, servername: 'node.revelix.test', ALPNProtocols: ['h2', 'http/1.1'] }); s.on('error', () => r()); s.on('close', () => r()); setTimeout(() => { s.destroy(); r(); }, 3000); });
   await sleep(2500);
   recorder.close(); udp.close();
   // pcap : Ethernet, IPv4 127.0.0.1 → 127.0.0.1, TCP (tout ce qu'un client a envoyé) ou UDP (un datagramme), autour des octets reçus

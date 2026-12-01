@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { denoAt } from '../formats/deno.ts';
+import { readCapped } from '../util/files.ts';
 import { createRequire } from 'node:module';
 import { gunzipSync } from 'node:zlib';
 import { join, relative } from 'node:path';
@@ -211,7 +212,7 @@ export const triageTools = (reg: Registry): Tool[] => [
       if (!a.path) { const x = c.target(), r = yaraScan(rules, x.data, a.timeout * 1000); return { data: r.hits.length ? r.hits.map((h) => ({ ...h, motifs: h.motifs.map((m: any) => ({ ...m, adresse: x.isNative && x.program.fromFileOff(Number(m.decalage)) >= 0 ? x.program.fmt(x.program.fromFileOff(Number(m.decalage))) : '' })) })) : 'aucune règle ne correspond', limits: r.warnings.map((x) => `avertissement de compilation : ${x}`) }; }
       const root = c.session.path(a.path), l: string[] = [], out: any[] = [], unread: string[] = [], big: string[] = [];
       walk(root, l, a.max);
-      for (let i = 0; i < l.length; i++) { if (c.signal.aborted) break; c.progress(i, l.length, l[i]); try { if (statSync(l[i]).size > 256 << 20) { big.push(relative(root, l[i])); continue; } const r = yaraScan(rules, readFileSync(l[i]), a.timeout * 1000); if (r.hits.length) out.push({ fichier: relative(root, l[i]), regles: r.hits.map((h) => h.regle), correspondances: r.hits.reduce((t, h) => t + h.correspondances, 0) }); } catch (e: any) { if (e instanceof InputError) throw e; unread.push(relative(root, l[i])); } await new Promise((r) => setImmediate(r)); }
+      for (let i = 0; i < l.length; i++) { if (c.signal.aborted) break; c.progress(i, l.length, l[i]); try { const d = readCapped(l[i], 256 << 20); if (!d) { big.push(relative(root, l[i])); continue; } const r = yaraScan(rules, d, a.timeout * 1000); if (r.hits.length) out.push({ fichier: relative(root, l[i]), regles: r.hits.map((h) => h.regle), correspondances: r.hits.reduce((t, h) => t + h.correspondances, 0) }); } catch (e: any) { if (e instanceof InputError) throw e; unread.push(relative(root, l[i])); } await new Promise((r) => setImmediate(r)); }
       return { data: out.length ? out : 'aucune correspondance', limits: [`${l.length - unread.length - big.length} fichier(s) examiné(s) sur ${l.length}`, ...(big.length ? [`${big.length} fichier(s) de plus de 256 Mio non analysés : ${big.slice(0, 10).join(', ')}${big.length > 10 ? ', …' : ''}`] : []), ...(unread.length ? [`${unread.length} fichier(s) illisibles : ${unread.slice(0, 10).join(', ')}${unread.length > 10 ? ', …' : ''}`] : []), ...(c.signal.aborted ? ['analyse interrompue avant la fin'] : [])] };
     },
   },
