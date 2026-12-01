@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { spawnSync } from 'node:child_process';
@@ -89,6 +89,30 @@ test('verify_signature : APK v2 (empreintes sha256 et verity, signature, certifi
   const t = (await data('verify_signature', { target: put('sig/v2-altere.apk', bad) })).signatures[0];
   assert.equal(t.verdict, 'APK MODIFIÉ après la signature');
   assert.equal(t.integrite, 'sha256 : MODIFIÉ ; verity (arbre SHA-256) : MODIFIÉ');
+});
+
+// Catalogue Windows de référence : liste de confiance (CTL) signée par OpenSSL avec la clé d'essai, qui liste l'empreinte
+// SHA-256 du fichier « revelix catalog test\n » sous le nom revelix-test.txt.
+const CAT = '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';
+
+test('verify_signature : signature par catalogue (fichier listé, fichier modifié, catalogue lui-même ; fichiers système sous Windows)', async () => {
+  const dir = join(home, 'f', 'catroot'); mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'test.cat'), Buffer.from(CAT, 'base64'));
+  const ok = await data('verify_signature', { target: put('cat/revelix-test.txt', 'revelix catalog test\n'), catalogs: dir });
+  assert.equal(ok.signatures[0].verdict, 'signature valide, fichier intact (listé dans un catalogue signé)');
+  assert.equal(ok.signatures[0].integrite, 'empreinte SHA256 listée dans test.cat');
+  assert.match(ok.signatures[0].signataire, /CN=Revelix test signing key/);
+  assert.equal((await data('verify_signature', { target: put('cat/autre.txt', 'revelix catalog test!\n'), catalogs: dir })).signatures[0].verdict, 'format sans signature de code reconnue');
+  const cat = (await data('verify_signature', { target: join(dir, 'test.cat') })).signatures[0];
+  assert.equal(cat.verdict, 'signature valide');
+  assert.deepEqual([cat.details.membres, cat.details.empreintes, cat.details.fichiers], [1, 'SHA256', ['revelix-test.txt']]);
+  await assert.rejects(call('verify_signature', { target: join(dir, 'test.cat'), catalogs: join(dir, 'absent') }), /introuvable/);
+  // Sous Windows (la CI y passe aussi), un vrai fichier système, signé par catalogue, et sa copie altérée
+  if (process.platform === 'win32' && existsSync('C:/Windows/System32/cmd.exe')) {
+    assert.equal((await sig('C:/Windows/System32/cmd.exe')).verdict, 'signature valide, fichier intact (listé dans un catalogue signé)');
+    const b = readFileSync('C:/Windows/System32/cmd.exe'); b[0x2000] ^= 1;
+    assert.match((await sig(put('cat/cmd-altere.exe', b))).verdict, /^ABSENT DES CATALOGUES/);
+  }
 });
 
 test('verify_signature : dossier entier, alertes en tête, formats non concernés à part', async () => {

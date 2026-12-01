@@ -6,7 +6,8 @@ export interface PeSection { name: string; va: number; vsize: number; raw: numbe
 export interface PeImport { dll: string; name: string; ordinal?: number; hint?: number; iat: number; delay: boolean }
 export interface PeExport { name: string; ordinal: number; rva: number; forward?: string }
 export interface PeResource { type: string; name: string; lang: number; rva: number; size: number; off: number }
-export interface RuntimeFunction { start: number; end: number; unwind: number; chained: boolean; handler?: number }
+/** Entrée de .pdata ; parent : début de l'entrée à laquelle un fragment chaîné (UNW_FLAG_CHAININFO) se rattache */
+export interface RuntimeFunction { start: number; end: number; unwind: number; chained: boolean; handler?: number; parent?: number }
 export interface Pe {
   is64: boolean; machine: number; machineName: string; timestamp: number; chars: string[]; subsystem: string; dllChars: string[]; rawDllChars: number;
   entry: number; base: bigint; imageSize: number; headerSize: number; fileAlign: number; sectAlign: number; checksum: number; linker: string; osVersion: string;
@@ -166,13 +167,15 @@ export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?:
         const start = b.u32(p), end = b.u32(p + 4), unwind = b.u32(p + 8);
         if (!start) continue;
         const u = rvaToOff(unwind & ~1);
-        let chained = false, handler: number | undefined;
+        let chained = false, handler: number | undefined, parent: number | undefined;
         if (u >= 0 && b.has(u, 4)) {
           const fl = b.u8(u) >> 3, cnt = b.u8(u + 2), tail = u + 4 + ((cnt + 1) & ~1) * 2;
           chained = !!(fl & 4);
           if (fl & 3 && b.has(tail, 4)) handler = b.u32(tail);
+          // Fragment chaîné : la RUNTIME_FUNCTION de l'entrée parente suit les codes de déroulement
+          if (chained && b.has(tail, 12)) parent = b.u32(tail);
         }
-        out.push({ start, end, unwind, chained, handler });
+        out.push({ start, end, unwind, chained, handler, ...(parent !== undefined ? { parent } : {}) });
       }
     } else if (machine === 0xaa64 || machine === 0xa641 || machine === 0x1c4) {
       for (let p = o; p + 8 <= o + dirs[3].size && b.has(p, 8); p += 8) {

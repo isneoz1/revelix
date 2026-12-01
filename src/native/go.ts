@@ -56,6 +56,19 @@ function buildInfo(p: Program, g: GoInfo) {
     return;
   }
 }
+/** Modules Go lus directement dans les octets d'un fichier (sans le charger) : chaîne modinfo entre les sentinelles de
+ *  cmd/go, et version de Go. Pour inventorier rapidement un dossier entier. */
+export function goModulesRaw(b: Uint8Array): { version: string; path: string; main: string; deps: GoInfo['deps'] } | null {
+  const d = Buffer.from(b.buffer, b.byteOffset, b.byteLength), a = Buffer.from('3077af0c9274080241e1c107e6d618e6', 'hex'), z = Buffer.from('f932433186182072008242104116d8f2', 'hex');
+  const i = d.indexOf(a);
+  if (i < 0) return null;
+  const j = d.indexOf(z, i + 16);
+  if (j < 0 || j - i > 1 << 20) return null;
+  const g: GoInfo = { version: '', path: '', main: '', deps: [], settings: {}, tab: '', funcs: [], files: [], textStart: 0, warnings: [] };
+  modLines(d.toString('utf8', i + 16, j), g);
+  const v = /go1\.\d{1,2}(?:\.\d{1,2})?(?:rc\d|beta\d)?/.exec(d.toString('latin1', Math.max(0, i - 4096), i))?.[0] ?? /go1\.\d{1,2}(?:\.\d{1,2})?/.exec(d.toString('latin1', 0, Math.min(d.length, 64 << 20)))?.[0] ?? '';
+  return { version: v, path: g.path, main: g.main, deps: g.deps };
+}
 function modLines(t: string, g: GoInfo) {
   for (const l of t.split('\n')) {
     const c = l.split('\t');

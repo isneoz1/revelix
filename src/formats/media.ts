@@ -231,14 +231,37 @@ function ebml(b: Buffer): any {
 // ---------- RIFF, IFF, sons ----------
 function riff(b: Buffer): any {
   const le = L(b, 0, 4) !== 'FORM', form = L(b, 8, 4), u = (o: number) => (le ? b.readUInt32LE(o) : b.readUInt32BE(o)), out: any = { format: `${L(b, 0, 4)} ${form}`, blocs: [], infos: {} };
-  const FMT: Record<number, string> = { 1: 'PCM', 2: 'ADPCM Microsoft', 3: 'flottant', 6: 'A-law', 7: 'µ-law', 0x11: 'ADPCM IMA', 0x50: 'MPEG', 0x55: 'MP3', 0x161: 'WMA', 0x2000: 'AC-3', 0xfffe: 'extensible', 0xffff: 'Wwise Vorbis' };
+  const FMT: Record<number, string> = { 1: 'PCM', 2: 'ADPCM Microsoft', 3: 'flottant', 6: 'A-law', 7: 'µ-law', 0x11: 'ADPCM IMA', 0x50: 'MPEG', 0x55: 'MP3', 0x161: 'WMA', 0x162: 'WMA Pro', 0x163: 'WMA Lossless', 0x165: 'XMA', 0x166: 'XMA2', 0x2000: 'AC-3', 0xfffe: 'extensible', 0xffff: 'Wwise Vorbis' };
+  /** XMA2WAVEFORMAT (xma2defs.h), gros-boutiste dans les fichiers Xbox 360 : boucle, fréquence, blocs, flux. */
+  const xma2wf = (o: number, n: number) => {
+    const ns = b[o + 1], streams = Array.from({ length: Math.min(ns, 64) }, (_, i) => o + 40 + i * 4).filter((q) => q + 4 <= o + n && q + 4 <= b.length).map((q) => ({ canaux: b[q], masque: '0x' + b.readUInt16BE(q + 2).toString(16) }));
+    return { version: b[o], flux: ns, boucles: b[o + 3] === 255 ? 'infinies' : b[o + 3], debut_boucle: b.readUInt32BE(o + 4), fin_boucle: b.readUInt32BE(o + 8), frequence: b.readUInt32BE(o + 12), options: '0x' + b.readUInt32BE(o + 16).toString(16), octets_par_bloc: b.readUInt32BE(o + 24), echantillons_encodes: b.readUInt32BE(o + 28), echantillons_source: b.readUInt32BE(o + 32), ...(n >= 40 ? { blocs: b.readUInt32BE(o + 36) } : {}), ...(streams.length ? { canaux: streams.reduce((s, x) => s + x.canaux, 0), detail_flux: streams } : {}), ordre: 'gros-boutiste' };
+  };
   const walk = (s: number, e: number, d: number) => {
     for (let p = s; p + 8 <= e && out.blocs.length < 400;) {
       const t = L(b, p, 4), n = u(p + 4), o = p + 8, end = Math.min(e, o + n);
       const list = t === 'LIST' || t === 'RIFF' || t === 'FORM' || t === 'CAT ';
       out.blocs.push(`${'  '.repeat(d)}${t}${list ? ' ' + L(b, o, 4) : ''} ${n}`);
       if (list) walk(o + 4, end, d + 1);
-      else if (t === 'fmt ' && n >= 16) Object.assign(out, { codec: FMT[b.readUInt16LE(o)] ?? '0x' + b.readUInt16LE(o).toString(16), canaux: b.readUInt16LE(o + 2), frequence: b.readUInt32LE(o + 4), octets_par_seconde: b.readUInt32LE(o + 8), bits: b.readUInt16LE(o + 14) });
+      else if (t === 'fmt ' && n >= 16) {
+        const tag = b.readUInt16LE(o), second = out.codec !== undefined;
+        if (second) (out.anomalies ??= []).push(`bloc fmt supplémentaire à 0x${p.toString(16)} : non interprété`);
+        else if (tag === 0x165) out.codec = FMT[tag];
+        // Variante Xbox 360 : le bloc fmt contient directement un XMA2WAVEFORMAT gros-boutiste (version 3 ou 4)
+        else if ((b[o] === 3 || b[o] === 4) && b[o + 1] >= 1 && n >= 40 && b.readUInt32BE(o + 12) >= 8000 && b.readUInt32BE(o + 12) <= 192000) { out.codec = 'XMA2 (structure XMA2WAVEFORMAT dans le bloc fmt)'; out.xma2 = xma2wf(o, n); out.frequence = out.xma2.frequence; out.canaux = out.xma2.canaux; }
+        else {
+          Object.assign(out, { codec: FMT[tag] ?? '0x' + tag.toString(16), canaux: b.readUInt16LE(o + 2), frequence: b.readUInt32LE(o + 4), octets_par_seconde: b.readUInt32LE(o + 8), alignement_bloc: b.readUInt16LE(o + 12), bits: b.readUInt16LE(o + 14), ...(n >= 18 ? { octets_fmt_en_plus: b.readUInt16LE(o + 16) } : {}) });
+        }
+        if (!second) {
+          // XMA2WAVEFORMATEX (52 octets) : flux, masque de canaux, échantillons, blocs, lecture et boucle
+          if (tag === 0x166 && n >= 52 && o + 52 <= b.length) out.xma2 = { flux: b.readUInt16LE(o + 18), masque_canaux: '0x' + b.readUInt32LE(o + 20).toString(16), echantillons_encodes: b.readUInt32LE(o + 24), octets_par_bloc: b.readUInt32LE(o + 28), debut_lecture: b.readUInt32LE(o + 32), duree_lecture: b.readUInt32LE(o + 36), debut_boucle: b.readUInt32LE(o + 40), duree_boucle: b.readUInt32LE(o + 44), boucles: b[o + 48] === 255 ? 'infinies' : b[o + 48], version_encodeur: b[o + 49], blocs: b.readUInt16LE(o + 50) };
+          // XMAWAVEFORMAT (XMA 1) : flux de 20 octets chacun
+          if (tag === 0x165 && n >= 12) { const ns = b.readUInt16LE(o + 8); out.xma = { options: b.readUInt16LE(o + 4), saut_max: b.readUInt16LE(o + 6), flux: Array.from({ length: Math.min(ns, 64) }, (_, i) => o + 12 + i * 20).filter((q) => q + 20 <= o + n).map((q) => ({ frequence: b.readUInt32LE(q + 4), canaux: b[q + 17], debut_boucle: b.readUInt32LE(q + 8), fin_boucle: b.readUInt32LE(q + 12) })), boucles: b[o + 10], version: b[o + 11] }; Object.assign(out, { canaux: out.xma.flux.reduce((s: number, f: any) => s + f.canaux, 0), frequence: out.xma.flux[0]?.frequence ?? 0, bits: b.readUInt16LE(o + 2) }); }
+        }
+      }
+      // Bloc XMA2 des anciens fichiers Xbox 360 (XMA2WAVEFORMAT, gros-boutiste)
+      else if (t === 'XMA2' && n >= 36) out.xma2 = xma2wf(o, n);
+      else if (t === 'seek' && out.xma2) out.xma2.entrees_seek = Math.floor(n / 4);
       else if (t === 'data' && out.octets_par_seconde) out.duree_s = Number((n / out.octets_par_seconde).toFixed(3));
       else if (t === 'avih') Object.assign(out, { largeur: u(o + 32), hauteur: u(o + 36), images: u(o + 16), images_par_seconde: u(o) ? Number((1e6 / u(o)).toFixed(3)) : 0 });
       else if (t === 'strh') (out.flux ??= []).push(`${L(b, o, 4)} ${clean(L(b, o + 4, 4))}`);
@@ -261,7 +284,16 @@ function ogg(b: Buffer): any {
     const d = b.subarray(p + 27 + ns, p + 27 + ns + n);
     let s = st.get(ser); if (!s) { s = { pages: 0 }; st.set(ser, s); out.flux.push(s); }
     s.pages++; pages++;
-    if (s.pages === 1) { if (L(d, 1, 6) === 'vorbis') Object.assign(s, { codec: 'Vorbis', canaux: d[11], frequence: d.readUInt32LE(12) }); else if (L(d, 0, 8) === 'OpusHead') Object.assign(s, { codec: 'Opus', canaux: d[9], frequence: d.readUInt32LE(12) }); else if (L(d, 1, 6) === 'theora') Object.assign(s, { codec: 'Theora', largeur: d.readUInt16BE(10) * 16, hauteur: d.readUInt16BE(12) * 16 }); else if (L(d, 1, 4) === 'FLAC') s.codec = 'FLAC'; else if (L(d, 0, 5) === 'Speex') s.codec = 'Speex'; }
+    if (s.pages === 1) { if (L(d, 1, 6) === 'vorbis') Object.assign(s, { codec: 'Vorbis', canaux: d[11], frequence: d.readUInt32LE(12) }); else if (L(d, 0, 8) === 'OpusHead') {
+      // Premier paquet seulement (table de laçage), RFC 7845 § 5.1
+      let pl = 0; for (let i = 0; i < ns; i++) { pl += b[p + 27 + i]; if (b[p + 27 + i] < 255) break; }
+      const h = d.subarray(0, pl), fam = h[18], ch = h[9];
+      Object.assign(s, { codec: 'Opus', version: h[8], canaux: ch, pre_saut: h.readUInt16LE(10), frequence: h.readUInt32LE(12), gain_sortie_db: Number((h.readInt16LE(16) / 256).toFixed(2)), famille_canaux: fam });
+      if (fam === 1 || fam === 2 || fam === 255) { if (h.length < 21 + ch) (s.anomalies ??= []).push(`OpusHead mal formé : table de canaux de ${Math.max(0, h.length - 21)} octet(s) pour ${ch} canaux`); else s.table_canaux = { flux: h[19], flux_couples: h[20], correspondance: [...h.subarray(21, 21 + ch)] }; }
+      else if (fam === 3) s.table_canaux = 'matrice de démixage (famille 3) : non interprétée';
+      if (!(b[p + 5] & 2)) (s.anomalies ??= []).push('page OpusHead sans drapeau de début de flux');
+      if (pl < d.length) (s.anomalies ??= []).push('page OpusHead qui porte un autre paquet');
+    } else if (L(d, 1, 6) === 'theora') Object.assign(s, { codec: 'Theora', largeur: d.readUInt16BE(10) * 16, hauteur: d.readUInt16BE(12) * 16 }); else if (L(d, 1, 4) === 'FLAC') s.codec = 'FLAC'; else if (L(d, 0, 5) === 'Speex') s.codec = 'Speex'; }
     if (s.pages === 2) { try { if (L(d, 1, 6) === 'vorbis' || L(d, 1, 6) === 'theora') Object.assign(s, comments(d, 7)); else if (L(d, 0, 8) === 'OpusTags') Object.assign(s, comments(d, 8)); } catch { /* commentaire sur plusieurs pages */ } }
     const g = Number(b.readBigInt64LE(p + 6)); if (g > 0 && s.frequence) s.duree_s = Number((g / (s.codec === 'Opus' ? 48000 : s.frequence)).toFixed(3));
     p += 27 + ns + n;

@@ -1,13 +1,13 @@
 // Confiance et inventaire : signatures de code vérifiées, inventaire logiciel (SBOM) et vulnérabilités connues,
 // empreintes d'API des codes d'injection.
 import { existsSync, readdirSync, statSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { t, InputError } from '../core/schema.ts';
 import type { Ctx, Tool } from '../core/registry.ts';
 import type { Target } from '../core/session.ts';
 import { TARGET } from './def-session.ts';
-import { verifyAuthenticode, verifyMachO, verifyKernelModule, type SigReport } from '../native/codesign.ts';
-import { versionStrings, archiveComponents, nativeComponents, dedupe, cyclonedx, spdx, osvLookup, cmpVer, type Component, type Vuln } from '../native/sbom.ts';
+import { verifyAuthenticode, verifyMachO, verifyKernelModule, verifyByCatalog, verifyCatalog, defaultCatalogDir, type SigReport } from '../native/codesign.ts';
+import { versionStrings, archiveComponents, dirComponents, nativeComponents, openNested, dedupe, cyclonedx, spdx, osvLookup, exploitInfo, cmpVer, sysCmp, cvesOf, vulnKey, faultsOf, type Component, type Vuln } from '../native/sbom.ts';
 import { hashTable, trivial, ALGOS } from '../native/apihash.ts';
 import { openArchive } from '../archive/archive.ts';
 import { Apk, jarSignature } from '../mobile/apk.ts';
@@ -26,12 +26,30 @@ function zipOf(x: Target): ReturnType<typeof openArchive> | null {
 }
 
 // ───── verify_signature ─────
-function verifyTarget(x: Target): { format: string; signatures: SigReport[] | any } {
+/** Signature par catalogue d'un fichier qui n'en porte pas (fichiers système Windows) ; null sans magasin de catalogues. */
+function byCatalog(x: Target, catDir: string | undefined, pe: Parameters<typeof verifyByCatalog>[1]): SigReport | 'absent' | null {
+  if (!catDir || !existsSync(catDir)) return null;
+  return verifyByCatalog(x.data, pe, catDir) ?? 'absent';
+}
+function verifyTarget(x: Target, catDir?: string): { format: string; signatures: SigReport[] | any } {
   const b = x.data;
   if (b[0] === 0x4d && b[1] === 0x5a && x.isNative && x.program.pe) {
     const r = verifyAuthenticode(x.program.file, x.program.pe);
-    return { format: 'PE (Authenticode)', signatures: r.length ? r : [{ type: 'Authenticode', verdict: 'non signé dans le fichier', remarque: 'les fichiers système Windows sont souvent signés par catalogue (.cat) : cette signature-là vit hors du fichier' }] };
+    if (r.length) return { format: 'PE (Authenticode)', signatures: r };
+    // Pas de signature dans le fichier : les fichiers système de Windows sont signés par catalogue
+    const c = byCatalog(x, catDir, x.program.pe);
+    if (c && c !== 'absent') return { format: 'PE (Authenticode, signature par catalogue)', signatures: [c] };
+    let ms = false;
+    try { ms = /^Microsoft/i.test(peVersion(x.program.file, x.program.pe).CompanyName ?? ''); } catch { /* sans ressource de version */ }
+    return {
+      format: 'PE (Authenticode)',
+      signatures: [c === 'absent'
+        ? { type: 'Authenticode', verdict: ms ? 'ABSENT DES CATALOGUES : fichier annoncé de Microsoft mais listé dans aucun catalogue de ce système (modifié, ou d’une autre version de Windows)' : 'non signé (ni signature dans le fichier, ni catalogue de ce système)' }
+        : { type: 'Authenticode', verdict: 'non signé dans le fichier', remarque: 'les fichiers système Windows sont signés par catalogue (.cat) : catalogs=<dossier CatRoot> les vérifie hors de Windows' }],
+    };
   }
+  // Catalogue Windows lui-même
+  if (b[0] === 0x30) { try { const cat = verifyCatalog(Buffer.from(b.buffer, b.byteOffset, b.byteLength)); if (cat) return { format: 'catalogue Windows (.cat)', signatures: [cat] }; } catch { /* pas un catalogue */ } }
   if (isFat(b)) return { format: 'Mach-O universel', signatures: fatSlices(b).map((s) => ({ tranche: s.arch, ...(verifyMachO(b.subarray(s.off, s.off + s.size)) ?? { verdict: 'tranche illisible' }) })) };
   const mo = verifyMachO(b);
   if (mo) return { format: 'Mach-O', signatures: [mo] };
@@ -62,6 +80,9 @@ function verifyTarget(x: Target): { format: string; signatures: SigReport[] | an
       ...(j.limites ? { limites: j.limites } : {}),
     };
   }
+  // Fichier quelconque (INF, script…) listé par son empreinte dans un catalogue Windows
+  const c = byCatalog(x, catDir, null);
+  if (c && c !== 'absent') return { format: `${x.ident.type} (signature par catalogue)`, signatures: [c] };
   return { format: x.ident.type, signatures: [{ verdict: 'format sans signature de code reconnue' }] };
 }
 /** Schémas de signature APK v2, v3 et v3.1 : un verdict par signataire (empreintes du contenu et signature contrôlées). */
@@ -113,20 +134,47 @@ async function inventory(x: Target, c: Ctx): Promise<{ main: Component; comps: C
     if (p.pe && /dotnet|\.net/i.test(`${x.ident.type} ${x.ident.desc}`)) { try { const n = new DotNet(x.data); dotnetRefs = n.references(); } catch (e: any) { notes.push(`.NET : ${e.message}`); } }
     comps.push(...nativeComponents(x, { rust, go, dotnetRefs }));
   }
-  const z = ZIPLIKE.test(x.ident.type) || x.ident.category === 'archive' ? zipOf(x) : null;
-  if (z) { const r = archiveComponents(z, x.name); comps.push(...r.comps); tools.push(...r.tools); }
-  else { const r = versionStrings(x.data, x.name); comps.push(...r.comps); tools.push(...r.tools); }
+  // Archives : ZIP et dérivés, TAR (images de conteneur comprises), .deb, cpio, SquashFS, et tar compressés
+  const z = ZIPLIKE.test(x.ident.type) || x.ident.category === 'archive' || x.ident.category === 'filesystem' ? zipOf(x) ?? openNested(x.data, x.name) : null;
+  if (z) {
+    const r = archiveComponents(z, x.name);
+    comps.push(...r.comps); tools.push(...r.tools); notes.push(...r.notes);
+    if (r.image) main.type = 'container';
+    // Paquet d'un système analysé seul : il est le composant principal (et, pour un .deb de Debian, se vérifie lui-même)
+    if (r.pkg) { main.name = r.pkg.name; main.version = r.pkg.version; main.purl = r.pkg.purl; main.source = r.pkg.source; if (r.pkg.licenses) main.licenses = r.pkg.licenses; if (r.pkg.osv) main.osv = r.pkg.osv; }
+  } else { const r = versionStrings(x.data, x.name); comps.push(...r.comps); tools.push(...r.tools); if (r.capped) notes.push('5 millions de chaînes lues au plus : la fin du fichier n’a pas été examinée'); }
   return { main, comps: dedupe(comps), tools: tools.filter((q, i) => tools.findIndex((r) => r.name === q.name && r.version === q.version) === i), notes };
 }
 
-/** Cellules de vulnérabilités d'un composant : chaque identifiant (CVE, correctif) et la version qui corrige tout. */
-function vulnCells(l: Vuln[]): Record<string, string> {
-  const fx = l.flatMap((v) => v.fixed).sort(cmpVer), none = l.filter((v) => !v.fixed.length).length;
+/** Priorités données par la distribution (« not yet assigned » ne dit rien : non affichée). */
+const URGENCY: Record<string, string> = { unimportant: 'sans importance', low: 'faible', medium: 'moyenne', high: 'haute', 'end-of-life': 'fin de vie' };
+/** Pourcentage sans arrondi trompeur : 99.99 % ne devient pas 100 %, 0.04 % ne devient pas 0 %. */
+const pct = (x: number) => { const v = x * 100; return `${v >= 99.95 || v < 1 ? (Math.floor(v * 100) / 100).toFixed(2) : (Math.floor(v * 10) / 10).toFixed(1)} %`; };
+/** Ordre d'urgence des failles d'un composant : exploitées, puis plus probables, les « sans importance » en dernier. */
+const vulnRank = (v: Vuln) => (v.kev ? 10 : 0) + (v.epss?.score ?? 0) - (v.urgency === 'unimportant' ? 5 : 0);
+/** Cellules de vulnérabilités d'un composant : chaque faille (CVE et avis), la version qui corrige tout ce qui peut
+ *  l'être, et la priorité (faille activement exploitée, probabilité d'exploitation). Les comptes portent sur les
+ *  failles (CVE), pas sur les avis qui les regroupent. */
+function vulnCells(list: Vuln[], cmp: (a: string, b: string) => number, distro = ''): Record<string, string> {
+  const l = [...list].sort((m, n) => vulnRank(n) - vulnRank(m)), fx = l.flatMap((v) => v.fixed).sort(cmp);
+  const total = faultsOf(l).size, open = faultsOf(l.filter((v) => !v.fixed.length)).size, fixable = total - open;
+  const kev = l.filter((v) => v.kev), ep = l.filter((v) => v.epss).sort((m, n) => n.epss!.score - m.epss!.score)[0];
   return {
-    vulnerabilites: l.map((v) => `${v.id}${v.aliases.find((al) => al.startsWith('CVE-')) ? ` (${v.aliases.find((al) => al.startsWith('CVE-'))})` : ''}${v.fixed.length ? ` → ${v.fixed[0]}` : ''}`).join(' ; '),
-    mise_a_jour: fx.length ? `${fx[fx.length - 1]} corrige ${none ? `${l.length - none} sur ${l.length} (${none} sans correctif publié)` : l.length === 1 ? 'la vulnérabilité' : `les ${l.length}`}` : 'aucun correctif publié',
+    // Chaque faille une fois : ses CVE, puis les avis qui la décrivent (DSA, GHSA, USN…) sauf ceux qui ne font que
+    // reprendre la CVE (ALPINE-CVE-…, DEBIAN-CVE-…)
+    vulnerabilites: l.map((v) => {
+      const cves = cvesOf(v), adv = [v.id, ...v.aliases].filter((s) => !/(?:^|-)CVE-\d{4}-\d{4,}$/.test(s));
+      const more = cves.length ? adv : adv.filter((s) => s !== v.id), urg = v.urgency && URGENCY[v.urgency] ? `priorité ${distro || 'distribution'} : ${URGENCY[v.urgency]}` : '';
+      const tags = [...more, ...(urg ? [urg] : [])];
+      return `${cves.length ? cves.join(', ') : v.id}${tags.length ? ` (${tags.join(', ')})` : ''}${v.kev ? ' [EXPLOITÉE]' : ''}${v.fixed.length ? ` → ${v.fixed[0]}` : ''}`;
+    }).join(' ; '),
+    mise_a_jour: fx.length ? `${fx[fx.length - 1]} corrige ${open ? `${fixable} faille(s) sur ${total} (${open} sans correctif publié)` : total === 1 ? 'la faille' : `les ${total} failles`}` : `aucun correctif publié (${total} faille(s))`,
+    ...(kev.length ? { exploitee: kev.map((v) => `${v.kev!.cve} (catalogue KEV depuis le ${v.kev!.added}${v.kev!.ransomware ? ', utilisée par des rançongiciels' : ''})`).join(' ; ') } : {}),
+    ...(ep ? { epss: `${pct(ep.epss!.score)} de probabilité d’exploitation sous 30 jours (${ep.epss!.cve}, au-dessus de ${pct(ep.epss!.percentile)} des failles notées)` } : {}),
   };
 }
+/** Rang d'urgence d'un composant : failles exploitées d'abord, puis la plus forte probabilité d'exploitation. */
+const urgency = (l: Vuln[] | undefined) => (l?.length ? (l.some((v) => v.kev) ? 2 : 0) + Math.max(0, ...l.map((v) => v.epss?.score ?? 0)) + l.length / 1e6 : -1);
 
 // ───── api_hashes ─────
 interface Hit { at: number; where: string; value: number; algo: string; api: string; dll: string; func: string; kind: string }
@@ -172,42 +220,62 @@ function scanHashes(x: Target, c: Ctx): { hits: Hit[]; notes: string[] } {
 export const trustTools: Tool[] = [
   {
     name: 'verify_signature', group: 'security', title: 'Vérifier la signature', core: true,
-    desc: 'Vérifie une signature de code : Authenticode des exécutables Windows (empreinte du fichier recalculée, signature contrôlée, chaîne de certificats, horodatage, signatures imbriquées), signature de code Apple (chaque page du code contre le CodeDirectory, puis le CMS), modules du noyau Linux, APK (schémas v2, v3 et v3.1 : empreintes SHA-256 et verity), archives JAR et APK v1 (comme jarsigner). Dit si le fichier a été modifié après la signature. path= vérifie tout un dossier.',
-    input: { target: TARGET, path: t.str('dossier : vérifier chaque fichier signable'), max: t.int('fichiers au plus (dossier)', { def: 2000, min: 1, max: 100000 }) },
+    desc: 'Vérifie une signature de code : Authenticode des exécutables Windows (empreinte du fichier recalculée, signature contrôlée, chaîne de certificats, horodatage, signatures imbriquées), signature de code Apple (chaque page du code contre le CodeDirectory, puis le CMS), modules du noyau Linux, APK (schémas v2, v3 et v3.1 : empreintes SHA-256 et verity), archives JAR et APK v1 (comme jarsigner), et fichiers système Windows signés par catalogue (empreinte cherchée dans les quelque 5 000 catalogues du système, catalogue vérifié ; un fichier de Microsoft absent des catalogues est signalé). Dit si le fichier a été modifié après la signature. path= vérifie tout un dossier ; un fichier .cat se vérifie lui-même.',
+    input: { target: TARGET, path: t.str('dossier : vérifier chaque fichier signable'), max: t.int('fichiers au plus (dossier)', { def: 2000, min: 1, max: 100000 }), catalogs: t.str('dossier de catalogues .cat (par défaut, celui de Windows : CatRoot)') },
     run: (a, c) => {
-      if (!a.path) { const x = c.target(), { limites, ...r } = verifyTarget(x) as any; return { data: { fichier: x.name, ...r }, limits: limites ? [limites] : [], next: ['hashes', 'inspect view=certificates'] }; }
+      const catDir = a.catalogs ? c.session.path(a.catalogs) : defaultCatalogDir();
+      if (a.catalogs && !existsSync(catDir!)) throw new InputError(`Dossier de catalogues introuvable : ${catDir}`);
+      if (!a.path) { const x = c.target(), { limites, ...r } = verifyTarget(x, catDir) as any; return { data: { fichier: x.name, ...r }, limits: limites ? [limites] : [], next: ['hashes', 'inspect view=certificates'] }; }
       const root = c.session.path(a.path);
       if (!existsSync(root) || !statSync(root).isDirectory()) throw new InputError(`Dossier introuvable : ${root}`);
-      const list = files(root, a.max).filter((f) => /\.(exe|dll|sys|ocx|cpl|scr|efi|msi|node|dylib|so|ko|jar|apk|appx|msix)$|\/[^./]+$/i.test(f.replace(/\\/g, '/'))), rows: any[] = [];
+      const list = files(root, a.max).filter((f) => /\.(exe|dll|sys|ocx|cpl|scr|efi|msi|mui|drv|winmd|node|dylib|so|ko|jar|apk|appx|msix|cat)$|\/[^./]+$/i.test(f.replace(/\\/g, '/'))), rows: any[] = [];
       for (let i = 0; i < list.length; i++) {
         if (c.signal.aborted) break;
         c.progress(i, list.length, relative(root, list[i]));
         try {
           if (statSync(list[i]).size > 1 << 30) { rows.push({ fichier: relative(root, list[i]), verdict: 'plus de 1 Gio : à vérifier seul' }); continue; }
-          const x = c.session.add(list[i], readFileSync(list[i]), {}, true), r = verifyTarget(x), s = Array.isArray(r.signatures) ? r.signatures[0] : r.signatures;
+          const x = c.session.add(list[i], readFileSync(list[i]), {}, true), r = verifyTarget(x, catDir), s = Array.isArray(r.signatures) ? r.signatures[0] : r.signatures;
           rows.push({ fichier: relative(root, list[i]), format: r.format, verdict: s?.verdict ?? '—', signataire: s?.signataire ? String(s.signataire).replace(/^.*CN=/, '') : '' });
           c.session.close(x.id);
         } catch (e: any) { rows.push({ fichier: relative(root, list[i]), verdict: `illisible (${e.message})` }); }
       }
       const by: Record<string, number> = {};
-      for (const r of rows) { const k = /MODIFIÉ|INVALIDE/.test(r.verdict) ? 'ALERTE' : /valide|intact/.test(r.verdict) ? 'valides' : /format sans signature/.test(r.verdict) ? 'non concernés (format sans signature de code)' : /non signé|sans signature/.test(r.verdict) ? 'non signés' : 'autres'; by[k] = (by[k] ?? 0) + 1; }
+      for (const r of rows) { const k = /MODIFIÉ|INVALIDE/.test(r.verdict) ? 'ALERTE' : /ABSENT DES CATALOGUES/.test(r.verdict) ? 'à vérifier (fichier de Microsoft absent des catalogues)' : /valide|intact/.test(r.verdict) ? 'valides' : /format sans signature/.test(r.verdict) ? 'non concernés (format sans signature de code)' : /non signé|sans signature/.test(r.verdict) ? 'non signés' : 'autres'; by[k] = (by[k] ?? 0) + 1; }
       rows.sort((m, n) => Number(/MODIFIÉ|INVALIDE/.test(n.verdict)) - Number(/MODIFIÉ|INVALIDE/.test(m.verdict)));
       return { data: { dossier: root, bilan: by, fichiers: rows }, limits: list.length >= a.max ? [`${a.max} fichiers au plus (max)`] : [] };
     },
   },
   {
     name: 'sbom', group: 'security', title: 'Inventaire logiciel (SBOM)', core: true,
-    desc: 'Inventaire des composants embarqués, avec leurs versions : crates Rust (cargo-auditable compris), modules Go, assemblées .NET référencées, bibliothèques Maven/AndroidX/Kotlin, paquets npm, PyPI et NuGet d’une archive, bibliothèques natives reconnues à leur chaîne de version (OpenSSL, zlib, SQLite, curl, FFmpeg, Qt, Electron, Unity…), dépendances dynamiques, outils de construction. Exports CycloneDX 1.5 et SPDX 2.3 ; vulns=true interroge OSV.dev (noms et versions seulement, autorisation réseau requise).',
-    input: { target: TARGET, format: t.oneOf(['table', 'cyclonedx', 'spdx'] as const, 'présentation ou export', { def: 'table' }), vulns: t.bool('chercher les vulnérabilités connues (OSV.dev, réseau)', { def: false }), out: t.str('fichier d’export (cyclonedx ou spdx)'), limit: t.int('composants affichés', { def: 300, min: 1, max: 100000 }) },
+    desc: 'Inventaire des composants, avec leurs versions : crates Rust (cargo-auditable compris), modules Go, assemblées .NET référencées, bibliothèques Maven/AndroidX/Kotlin (JAR « fat » imbriqués compris), paquets npm, PyPI et NuGet, bibliothèques natives reconnues à leur chaîne de version (OpenSSL, zlib, SQLite, curl, FFmpeg, Qt, Electron, Unity…), dépendances dynamiques, outils de construction. Systèmes entiers : paquets installés (Debian/Ubuntu, Alpine, RPM, OpenWrt) et identité du système, d’une image de conteneur (docker save, OCI, couches superposées), d’un .deb, d’un tar ou d’un dossier (path=). Exports CycloneDX 1.5 et SPDX 2.3. vulns=true interroge OSV.dev (par paquet source et version de la distribution pour les systèmes) et priorise : failles activement exploitées (catalogue KEV de la CISA) et probabilité d’exploitation (EPSS de FIRST) ; seuls des noms, versions et identifiants CVE sortent, sur autorisation réseau.',
+    input: { target: TARGET, format: t.oneOf(['table', 'cyclonedx', 'spdx'] as const, 'présentation ou export', { def: 'table' }), vulns: t.bool('chercher les vulnérabilités connues et les prioriser (OSV.dev, CISA KEV, FIRST EPSS ; réseau)', { def: false }), out: t.str('fichier d’export (cyclonedx ou spdx)'), limit: t.int('composants affichés', { def: 300, min: 1, max: 100000 }), path: t.str('dossier : système de fichiers extrait, installation, image décompressée'), max: t.int('fichiers au plus (dossier)', { def: 200000, min: 1, max: 5000000 }) },
     slow: true,
     run: async (a, c) => {
-      const x = c.target(), inv = await inventory(x, c), notes = [...inv.notes];
-      let vulns: Map<string, Vuln[]> | undefined;
+      let inv: Awaited<ReturnType<typeof inventory>>, sha: string | undefined, files = 0;
+      if (a.path) {
+        const root = c.session.path(a.path);
+        if (!existsSync(root) || !statSync(root).isDirectory()) throw new InputError(`Dossier introuvable : ${root}`);
+        const r = dirComponents(root, a.max, c.signal, c.progress), label = basename(root) || 'dossier';
+        files = r.files;
+        inv = { main: { type: 'file', name: label, source: 'dossier analysé', where: label }, comps: dedupe(r.comps), tools: r.tools.filter((q, i) => r.tools.findIndex((s) => s.name === q.name && s.version === q.version) === i), notes: [...new Set(r.notes)] };
+      } else { const x = c.target(); inv = await inventory(x, c); sha = x.sha256; }
+      const notes = [...inv.notes];
+      let vulns: Map<string, Vuln[]> | undefined, prio: Awaited<ReturnType<typeof exploitInfo>> | undefined;
       if (a.vulns) {
-        c.session.need('network', 'la recherche de vulnérabilités (OSV.dev)');
-        c.progress(0, 1, 'OSV.dev');
-        try { const r = await osvLookup(inv.comps, c.signal); vulns = r.vulns; if (r.skipped) notes.push(`${r.skipped} composant(s) sans écosystème connu d’OSV (bibliothèques natives, dépendances dynamiques) : non interrogés`); if (r.undetailed) notes.push(`${r.undetailed} vulnérabilité(s) au-delà des 300 premières : identifiant seul, sans détail`); }
-        catch (e: any) { throw new InputError(`Recherche de vulnérabilités impossible : ${e.message}`); }
+        c.session.need('network', 'la recherche de vulnérabilités (OSV.dev, CISA KEV, FIRST EPSS)');
+        c.progress(0, 2, 'OSV.dev');
+        try {
+          const pool = inv.main.osv ? [inv.main, ...inv.comps] : inv.comps;
+          const r = await osvLookup(pool, c.signal, fetch, c.progress), covered = inv.comps.filter((q) => q.covered).length;
+          vulns = r.vulns;
+          if (covered) notes.push(`${covered} composant(s) installé(s) par un paquet du système : leurs failles sont celles de ce paquet (avis de la distribution, correctifs reportés compris), sans recherche en double`);
+          if (r.skipped - covered > 0) notes.push(`${r.skipped - covered} composant(s) sans écosystème connu d’OSV (bibliothèques reconnues à leur chaîne de version, dépendances dynamiques, OpenWrt, système lui-même) : non interrogés`);
+          if (r.undetailed) notes.push(`${r.undetailed} avis au-delà des 5 000 premiers : identifiant seul, sans détail ni correctif`);
+          if (r.failed) notes.push(`${r.failed} avis dont OSV.dev n’a pas rendu le détail : identifiant seul, sans CVE, gravité ni correctif`);
+          if (r.paged) notes.push(`${r.paged} composant(s) aux avis si nombreux que 50 pages ont été lues au plus : liste peut-être incomplète`);
+        }
+        catch (e: any) { if (c.signal.aborted) throw e; throw new InputError(`Recherche de vulnérabilités impossible : ${e.message}`); }
+        if (vulns.size) { c.progress(1, 2, 'CISA KEV et FIRST EPSS'); prio = await exploitInfo(vulns, c.signal); notes.push(...prio.notes); }
       }
       if (a.format !== 'table') {
         const text = a.format === 'cyclonedx' ? cyclonedx(inv.main, inv.comps, inv.tools, vulns) : spdx(inv.main, inv.comps);
@@ -221,12 +289,36 @@ export const trustTools: Tool[] = [
         return { text, data: { format: a.format, composants: inv.comps.length }, limits: notes };
       }
       if (a.out) throw new InputError('out= demande un format d’export : format=cyclonedx ou spdx.');
-      const vcount = vulns ? [...vulns.values()].reduce((s, l) => s + l.length, 0) : 0;
-      const rows = inv.comps.slice(0, a.limit).map((q) => ({ composant: q.group ? `${q.group}:${q.name}` : q.name, version: q.version ?? '—', origine: q.source, ...(q.purl ? { purl: q.purl } : {}), ...(vulns && q.purl && vulns.get(q.purl)?.length ? vulnCells(vulns.get(q.purl)!) : {}) }));
+      const all = vulns ? [...vulns.values()].flat() : [], hit = vulns ? [inv.main, ...inv.comps].filter((q) => q.purl && vulns!.get(q.purl)?.length).length : 0;
+      const mainV = vulns && inv.main.purl ? vulns.get(inv.main.purl) : undefined;
+      // Comptes sans doublon : une faille partagée par plusieurs paquets (libssl3 et libcrypto3, issus d'openssl) compte une fois
+      const distinct = faultsOf(all), kevCves = [...new Set(all.filter((v) => v.kev).map((v) => v.kev!.cve))], ransom = all.some((v) => v.kev?.ransomware);
+      const top = all.filter((v) => v.epss).sort((m, n) => n.epss!.score - m.epss!.score)[0];
+      // Avec les vulnérabilités : composants les plus urgents en tête (failles exploitées, puis probabilité d'exploitation)
+      const order = vulns ? [...inv.comps].sort((m, n) => urgency(vulns!.get(n.purl ?? '')) - urgency(vulns!.get(m.purl ?? ''))) : inv.comps;
+      const firstOf = new Map<string, string>();
+      const rows = order.slice(0, a.limit).map((q) => {
+        const name = q.group ? `${q.group}:${q.name}` : q.name, l = vulns && q.purl ? vulns.get(q.purl) : undefined;
+        const row = { composant: name, version: q.version ?? '—', origine: q.source, ...(q.purl ? { purl: q.purl } : {}), ...(q.also?.length ? { autres_emplacements: q.also.length } : {}) };
+        if (!l?.length) return row;
+        const cells = vulnCells(l, q.osv ? sysCmp(q.osv.ecosystem) : cmpVer, q.osv?.ecosystem.split(':')[0]), sig = q.osv ? `${q.osv.ecosystem}|${q.osv.name}|${l.map(vulnKey).sort().join(';')}` : '', first = sig ? firstOf.get(sig) : undefined;
+        // Paquets d'un même source aux mêmes failles : la liste n'est donnée qu'une fois
+        if (first) return { ...row, vulnerabilites: `les ${faultsOf(l).size} mêmes failles que ${first} (même paquet source : ${q.osv!.name})`, mise_a_jour: cells.mise_a_jour };
+        if (sig) firstOf.set(sig, name);
+        return { ...row, ...cells };
+      });
       const by: Record<string, number> = {};
       for (const q of inv.comps) by[q.source.replace(/\s*\(.*$/, '')] = (by[q.source.replace(/\s*\(.*$/, '')] ?? 0) + 1;
+      const os = inv.comps.find((q) => q.type === 'operating-system'), osName = os ? os.source.replace(/^système d’exploitation \((.*)\)$/, '$1') : '';
+      const head = a.path
+        ? { dossier: { nom: inv.main.name, fichiers: files, ...(os ? { systeme: osName } : {}) } }
+        : { fichier: { nom: inv.main.name, ...(inv.main.version ? { version: inv.main.version } : {}), ...(inv.main.group ? { editeur: inv.main.group } : {}), ...(inv.main.type === 'container' ? { nature: 'image de conteneur' } : /^paquet /.test(inv.main.source) ? { nature: inv.main.source } : {}), ...(os ? { systeme: osName } : {}), sha256: sha, ...(mainV?.length ? { failles: vulnCells(mainV, inv.main.osv ? sysCmp(inv.main.osv.ecosystem) : cmpVer, inv.main.osv?.ecosystem.split(':')[0]) } : {}) } };
+      const vsum = !vulns ? {} : {
+        vulnerabilites: all.length ? `${distinct.size} faille(s) connue(s), distinctes, touchant ${hit} composant(s)${(() => { const minor = faultsOf(all.filter((v) => v.urgency === 'unimportant')).size; return minor ? `, dont ${minor} jugée(s) sans importance par la distribution` : ''; })()}` : 'aucune vulnérabilité connue d’OSV pour ces versions',
+        ...(prio?.cves ? { priorite: [kevCves.length ? `${kevCves.length} activement exploitée(s) selon la CISA (KEV) : ${kevCves.join(', ')}${ransom ? ' — dont utilisée(s) par des rançongiciels' : ''}` : 'aucune n’est au catalogue des failles activement exploitées (CISA KEV)', ...(top ? [`plus forte probabilité d’exploitation sous 30 jours (EPSS) : ${pct(top.epss!.score)} pour ${top.epss!.cve}`] : [])] } : {}),
+      };
       return {
-        data: { fichier: { nom: inv.main.name, ...(inv.main.version ? { version: inv.main.version } : {}), ...(inv.main.group ? { editeur: inv.main.group } : {}), sha256: x.sha256 }, composants: inv.comps.length, par_origine: by, ...(inv.tools.length ? { outils_de_construction: inv.tools.map((q) => `${q.name} ${q.version}`) } : {}), ...(vulns ? { vulnerabilites: vcount ? `${vcount} vulnérabilité(s) connue(s)` : 'aucune vulnérabilité connue d’OSV pour ces versions' } : {}), liste: rows.length ? rows : 'aucun composant reconnu' },
+        data: { ...head, composants: inv.comps.length, par_origine: by, ...(inv.tools.length ? { outils_de_construction: inv.tools.map((q) => `${q.name} ${q.version}`) } : {}), ...vsum, liste: rows.length ? rows : 'aucun composant reconnu' },
         limits: [...notes, ...(inv.comps.length > a.limit ? [`${inv.comps.length} composants, ${a.limit} affichés (limit)`] : [])],
         next: vulns ? ['sbom format=cyclonedx'] : ['sbom vulns=true', 'sbom format=cyclonedx', 'sbom format=spdx'],
       };

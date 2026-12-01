@@ -4,10 +4,16 @@
 // clavier, défilement, outils exécutés depuis l'interface, puis un terminal où les commandes sont tapées.
 // Aucun chemin local n'apparaît : un dossier personnel factice est donné à l'interface et tout chemin est effacé
 // à l'écran avant chaque image.
-//   node scripts/media.ts --apk termux.apk --rust rollup.node --go esbuild [--out docs/media] [--no-stills] [--no-video]
-import { spawn, execFileSync } from 'node:child_process';
+//   node scripts/media.ts --apk termux.apk --rust rollup.node --go esbuild [--image debian.tar] [--ovmf OVMF_VARS_4M.ms.fd] [--pkg munkitools.pkg] [--out docs/media] [--no-stills] [--no-video]
+// --ovmf : magasin de variables UEFI (paquet Debian ovmf, BSD) ; --pkg : paquet d'installation macOS signé (Munki, Apache-2.0).
+// --image : image de conteneur (docker save) pour l'inventaire d'un système ; la recherche de failles interroge alors
+// OSV.dev, la CISA et FIRST (noms, versions et identifiants CVE seulement).
+import { spawn, execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, copyFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as tcpServer } from 'node:net';
+import { createSocket } from 'node:dgram';
+import { connect as tlsConnect } from 'node:tls';
 import { tmpdir, homedir } from 'node:os';
 import { join, basename, resolve } from 'node:path';
 import { deflateSync, deflateRawSync } from 'node:zlib';
@@ -21,14 +27,17 @@ const { defragment } = await import(new URL('./mp4.ts', import.meta.url).href);
 
 const arg = (k: string, d = '') => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
 const flag = (k: string) => process.argv.includes('--' + k);
-const APK = resolve(arg('apk')), RUST = resolve(arg('rust')), GO = resolve(arg('go')), OUT = resolve(arg('out', join(ROOT, 'docs', 'media')));
-for (const f of [APK, RUST, GO]) if (!existsSync(f)) { console.error('Fichier absent :', f); process.exit(2); }
+const APK = resolve(arg('apk')), RUST = resolve(arg('rust')), GO = resolve(arg('go')), OUT = resolve(arg('out', join(ROOT, 'docs', 'media'))), IMAGE = arg('image') ? resolve(arg('image')) : '', OVMF = arg('ovmf') ? resolve(arg('ovmf')) : '', PKG = arg('pkg') ? resolve(arg('pkg')) : '';
+for (const f of [APK, RUST, GO, ...(IMAGE ? [IMAGE] : []), ...(OVMF ? [OVMF] : []), ...(PKG ? [PKG] : [])]) if (!existsSync(f)) { console.error('Fichier absent :', f); process.exit(2); }
+// Nombres d'outils lus dans le registre (jamais écrits à la main)
+const { createRegistry } = await import(new URL('../src/app.ts', import.meta.url).href);
+const TOOLS = createRegistry().list() as { core?: boolean }[], NT = TOOLS.length, NC = TOOLS.filter((t) => t.core).length;
 mkdirSync(OUT, { recursive: true });
 const TMP = mkdtempSync(join(tmpdir(), 'revelix-media-')), HOME = join(TMP, 'home'), WORK = join(TMP, 'demo'), W = 1600, H = 900, VW = 1920, VH = 1080;
 mkdirSync(WORK, { recursive: true });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // Tout chemin local disparaît des images : seul le nom des fichiers reste
-const SECRET = [TMP, WORK, ROOT, homedir(), tmpdir(), resolve(APK, '..'), resolve(RUST, '..'), resolve(GO, '..')].flatMap((p) => [p, p.replace(/\\/g, '/')]).sort((a, b) => b.length - a.length);
+const SECRET = [TMP, WORK, ROOT, homedir(), tmpdir(), resolve(APK, '..'), resolve(RUST, '..'), resolve(GO, '..'), ...[IMAGE, OVMF, PKG].filter(Boolean).map((p) => resolve(p, '..'))].flatMap((p) => [p, p.replace(/\\/g, '/')]).sort((a, b) => b.length - a.length);
 const clean = (s: string) => { for (const p of SECRET) s = s.split(p).join('…'); return s.replace(/…[\\/]/g, '').replace(/[A-Za-z]:[\\/]Users[\\/][^\\/\s]+/g, '~'); };
 
 // Échantillons : copiés sous des noms courts dans le dossier de démonstration
@@ -36,6 +45,9 @@ const apkData = readFileSync(APK), ar = openArchive(apkData, 'zip', basename(APK
 const ent = (p: string) => ar.entries.find((e: any) => e.path === p)!.read();
 const LIB = join(WORK, 'libtermux.so'), RAW = join(WORK, 'dump.bin');
 copyFileSync(APK, join(WORK, 'termux.apk')); copyFileSync(RUST, join(WORK, 'rollup.node')); copyFileSync(GO, join(WORK, 'esbuild'));
+if (IMAGE) copyFileSync(IMAGE, join(WORK, 'debian-12.1.tar'));
+if (OVMF) copyFileSync(OVMF, join(WORK, 'OVMF_VARS.ms.fd'));
+if (PKG) copyFileSync(PKG, join(WORK, 'munkitools.pkg'));
 writeFileSync(LIB, ent('lib/x86/libtermux.so'));
 { const p = loadProgram(ent('lib/armeabi-v7a/libtermux.so'), {}); writeFileSync(RAW, Buffer.from(p.segs.find((s: any) => s.name === '.text').data)); }
 // Script PowerShell obscurci de démonstration (inoffensif : adresses d'exemple seulement)
@@ -54,12 +66,31 @@ ui.stderr.on('data', (d) => { const m = String(d).match(/https?:\/\/127\.0\.0\.1
 for (let i = 0; i < 80 && !url; i++) await sleep(250);
 if (!url) throw new Error('interface non démarrée');
 
-// Navigateur sans fenêtre (profil jetable)
+// Enregistreur local des poignées de main TLS : de vrais clients (Edge en TCP et en QUIC, curl, Node.js) s'y
+// connectent ; rien ne répond, rien ne sort de la machine. Leurs octets deviennent une capture (hellos.pcap).
+const TCPP = 7900 + Math.floor(Math.random() * 500), UDPP = TCPP + 1, heard: { proto: 'tcp' | 'udp'; sport: number; dport: number; data: Buffer }[] = [];
+// (le port du client est lu dès la connexion : après la fermeture, il n'est plus connu). Une fois le ClientHello
+// reçu en entier, une alerte TLS « handshake_failure » y répond : le client s'arrête au lieu de réessayer sans fin.
+const ALERT = Buffer.from([0x15, 0x03, 0x03, 0x00, 0x02, 0x02, 0x28]);
+const recorder = tcpServer((s) => {
+  const parts: Buffer[] = [], sport = s.remotePort ?? 0;
+  let answered = false;
+  s.setTimeout(2000, () => s.destroy());
+  s.on('data', (d) => { parts.push(d); const all = Buffer.concat(parts); if (!answered && all.length >= 5 && all[0] === 0x16 && all.length >= 5 + all.readUInt16BE(3)) { answered = true; s.end(ALERT); } });
+  s.on('error', () => undefined);
+  s.on('close', () => { const data = Buffer.concat(parts); if (data.length) heard.push({ proto: 'tcp', sport, dport: TCPP, data }); });
+});
+await new Promise<void>((r) => recorder.listen(TCPP, '127.0.0.1', () => r()));
+const udp = createSocket('udp4');
+udp.on('message', (m, info) => { if (heard.filter((h) => h.proto === 'udp').length < 12) heard.push({ proto: 'udp', sport: info.port, dport: UDPP, data: Buffer.from(m) }); });
+await new Promise<void>((r) => udp.bind(UDPP, '127.0.0.1', () => r()));
+
+// Navigateur sans fenêtre (profil jetable) ; les noms *.revelix.test mènent à l'enregistreur local
 const browsers = [process.env.BROWSER, 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/google-chrome', '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean) as string[];
 const exe = browsers.find((b) => existsSync(b));
 if (!exe) throw new Error('Edge ou Chrome introuvable (variable BROWSER)');
 const dport = 9400 + Math.floor(Math.random() * 400);
-const br = spawn(exe, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', `--user-data-dir=${join(TMP, 'browser')}`, `--remote-debugging-port=${dport}`, `--window-size=${VW},${VH}`, '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: 'ignore' });
+const br = spawn(exe, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', `--user-data-dir=${join(TMP, 'browser')}`, `--remote-debugging-port=${dport}`, `--window-size=${VW},${VH}`, '--autoplay-policy=no-user-gesture-required', '--host-resolver-rules=MAP *.revelix.test 127.0.0.1', `--origin-to-force-quic-on=quic.revelix.test:${UDPP}`, 'about:blank'], { stdio: 'ignore' });
 let page: any;
 for (let i = 0; i < 60 && !page; i++) { await sleep(250); try { page = (await cdpTargets(dport)).find((x: any) => x.type === 'page'); } catch { /* démarrage */ } }
 const c = await Cdp.open(page.ws);
@@ -71,6 +102,24 @@ const viewport = (w: number, h: number) => c.send('Emulation.setDeviceMetricsOve
 await viewport(W, H);
 const ev = async (js: string, ms = 120_000) => { const r = await c.send('Runtime.evaluate', { expression: js, awaitPromise: true, returnByValue: true }, ms); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; };
 const idle = async (extra = 900) => { for (let ok = 0, i = 0; ok < 3 && i < 400; i++) { await sleep(250); ok = (await ev('window.revelix?.idle?.() ?? false')) ? ok + 1 : 0; } await sleep(extra); };
+
+// ---------- Capture TLS de démonstration : Edge (TCP, puis QUIC), curl, Node.js → enregistreur local ----------
+{
+  const visit = async (u: string) => { await c.send('Page.navigate', { url: u }).catch(() => undefined); await sleep(3500); };
+  await visit(`https://edge.revelix.test:${TCPP}/`);
+  await visit(`https://quic.revelix.test:${UDPP}/`);
+  const curl = ['C:/Windows/System32/curl.exe', '/usr/bin/curl'].find((f) => existsSync(f));
+  if (curl) spawnSync(curl, ['-sk', '--max-time', '3', '--resolve', `curl.revelix.test:${TCPP}:127.0.0.1`, `https://curl.revelix.test:${TCPP}/`], { stdio: 'ignore' });
+  await new Promise<void>((r) => { const s = tlsConnect({ host: '127.0.0.1', port: TCPP, servername: 'node.revelix.test', ALPNProtocols: ['h2', 'http/1.1'], rejectUnauthorized: false }); s.on('error', () => r()); s.on('close', () => r()); setTimeout(() => { s.destroy(); r(); }, 3000); });
+  await sleep(2500);
+  recorder.close(); udp.close();
+  // pcap : Ethernet, IPv4 127.0.0.1 → 127.0.0.1, TCP (tout ce qu'un client a envoyé) ou UDP (un datagramme), autour des octets reçus
+  const be16 = (v: number) => Buffer.from([v >> 8, v & 255]), be32 = (v: number) => { const b = Buffer.alloc(4); b.writeUInt32BE(v >>> 0); return b; }, le32 = (v: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(v >>> 0); return b; }, lo = Buffer.from([127, 0, 0, 1]);
+  const frame = (h: (typeof heard)[number]) => { const l4 = h.proto === 'tcp' ? Buffer.concat([be16(h.sport), be16(h.dport), be32(1), be32(0), Buffer.from([0x50, 0x18]), be16(65535), be16(0), be16(0), h.data]) : Buffer.concat([be16(h.sport), be16(h.dport), be16(8 + h.data.length), be16(0), h.data]); return Buffer.concat([Buffer.alloc(12), Buffer.from([8, 0, 0x45, 0]), be16(20 + l4.length), be16(0), be16(0), Buffer.from([64, h.proto === 'tcp' ? 6 : 17]), be16(0), lo, lo, l4]); };
+  const t0 = Math.floor(Date.now() / 1000);
+  writeFileSync(join(WORK, 'hellos.pcap'), Buffer.concat([le32(0xa1b2c3d4), Buffer.from([2, 0, 4, 0]), le32(0), le32(0), le32(65535), le32(1), ...heard.flatMap((h, i) => { const f = frame(h); return [le32(t0 + i), le32(0), le32(f.length), le32(f.length), f]; })]));
+  console.log('capture TLS :', heard.map((h) => `${h.proto}:${h.data.length}`).join(' '));
+}
 
 // ---------- Aides injectées dans chaque page : effaceur de chemins, curseur, légendes, cartes ----------
 // Écrit en JavaScript simple : la fonction est injectée telle quelle par sa source.
@@ -142,7 +191,7 @@ const shot = async (name: string, caption: string, sub: string) => {
   writeFileSync(join(OUT, `${name}.png`), big); shots.push({ name, png: big, small, caption, sub }); console.log('capture', name);
   await showHelpers();
 };
-const run = (args: string[]) => clean(execFileSync(process.execPath, [join(ROOT, 'bin', 'revelix.mjs'), ...args], { cwd: WORK, env: { ...process.env, REVELIX_HOME: HOME, NO_COLOR: '1' }, encoding: 'utf8', maxBuffer: 64 << 20 }).replace(/\x1b\[[0-9;]*m/g, ''));
+const run = (args: string[], env: Record<string, string> = {}) => clean(execFileSync(process.execPath, [join(ROOT, 'bin', 'revelix.mjs'), ...args], { cwd: WORK, env: { ...process.env, REVELIX_HOME: HOME, NO_COLOR: '1', ...env }, encoding: 'utf8', maxBuffer: 64 << 20 }).replace(/\x1b\[[0-9;]*m/g, ''));
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const termHtml = (title: string) => `<!doctype html><meta charset="utf-8"><style>body{margin:0;background:radial-gradient(1000px 600px at 20% 0,#24123a,transparent 60%),#0b1020;font:16px/1.5 Consolas,'Cascadia Mono',monospace;color:#d6e2ff;display:flex;align-items:center;justify-content:center;height:100vh}.w{width:1380px;background:#121a33;border-radius:12px;box-shadow:0 30px 80px #0008;overflow:hidden;border:1px solid #26335c}.t{background:#1a2445;padding:10px 14px;display:flex;gap:8px;align-items:center;color:#8da2d8;font:13px system-ui}.d{width:12px;height:12px;border-radius:50%}pre{margin:0;padding:18px 22px;white-space:pre-wrap;height:720px;overflow:hidden}.p{color:#7ee787}.c{color:#ffd580}.k{display:inline-block;width:9px;height:18px;background:#d6e2ff;vertical-align:-3px;animation:b 1s steps(1) infinite}@keyframes b{50%{opacity:0}}</style><div class="w"><div class="t"><span class="d" style="background:#ff5f57"></span><span class="d" style="background:#febc2e"></span><span class="d" style="background:#28c840"></span>&nbsp; ${esc(title)}</div><pre id="o"></pre></div>`;
 const term = async (name: string, cmd: string, out: string, caption: string, sub: string, max = 30) => {
@@ -178,20 +227,27 @@ if (!flag('no-stills')) {
   await ev(`window.revelix.show('t:go')`); await idle(2000);
   await shot('06-go', 'Go binaries: version, modules, functions by package', 'esbuild (Go, MIT)');
   await ev(`window.revelix.toolsView('triage', 'iocs')`); await idle(1200);
-  await shot('07-tools', '131 tools, one engine', 'MCP server for AI · command line · web interface');
+  await shot('07-tools', `${NT} tools, one engine`, 'MCP server for AI · command line · web interface');
   await ev(`window.revelix.openPath('loader.ps1')`); await idle(1200);
   await ev(`window.revelix.toolsView('triage', 'deobfuscate')`); await sleep(600); await clickRun();
   await shot('13-deobfuscate', 'Deobfuscate PowerShell, VBA and batch — nothing runs', 'Layers unwrapped: -EncodedCommand → Deflate stream → final script');
   await ev(`window.revelix.toolsView('triage', 'iocs')`); await sleep(600); await clickRun();
-  await shot('14-iocs', 'Indicators of compromise, ready to share', 'URLs, domains, IPs, registry, mutexes, wallets → STIX 2.1 · Suricata · CSV');
+  await shot('14-iocs', 'Indicators of compromise, ready to share', 'URLs, domains, IPs, registry, mutexes, wallets → STIX 2.1 · MISP · Suricata · CSV');
 
   await term('08-cli-open', 'revelix libtermux.so', run(['libtermux.so']), 'One command to start', 'Identity, architecture, protections and the next steps', 34);
   await term('09-cli-call-args', 'revelix call_args libtermux.so __open_2', run(['call_args', 'libtermux.so', '__open_2']), 'What does each call receive?', 'call_args reads the arguments at every call site');
   await term('10-cli-cpu-guess', 'revelix cpu_guess dump.bin', run(['cpu_guess', 'dump.bin']), 'Raw firmware? Find the CPU', 'cpu_guess: 25 architectures, statistically checked');
-  await term('11-cli-mcp', 'claude mcp add revelix -- node bin/revelix.mjs mcp', 'Added stdio MCP server revelix\n\n> Ask your AI: "Open termux.apk, find the native methods and explain createSubprocess"\n\nrevelix · open → android view=jni → decompile → call_args\n  · 131 tools, 49 in the default profile + find_tools / call_tool\n  · every result carries an evidence id (ev_…) the AI can re-read\n  · nothing runs, nothing leaves your machine without permission', 'Built for AI agents (MCP)', 'Claude Code, Cursor, VS Code, Codex, Windsurf…');
+  await term('11-cli-mcp', 'claude mcp add revelix -- node bin/revelix.mjs mcp', `Added stdio MCP server revelix\n\n> Ask your AI: "Open termux.apk, find the native methods and explain createSubprocess"\n\nrevelix · open → android view=jni → decompile → call_args\n  · ${NT} tools, ${NC} in the default profile + find_tools / call_tool\n  · every result carries an evidence id (ev_…) the AI can re-read\n  · nothing runs, nothing leaves your machine without permission`, 'Built for AI agents (MCP)', 'Claude Code, Cursor, VS Code, Codex, Windsurf…');
   await term('15-cli-transform', 'revelix transform blob.txt "base64 | xor 0x5a | zlib"', run(['transform', 'blob.txt', 'base64 | xor 0x5a | zlib']), 'CyberChef-style decoding chains', 'Base64, XOR, RC4, AES, ChaCha20, 20 decompressors — or just « auto »');
-  await term('17-cli-verify-signature', 'revelix verify_signature termux.apk', run(['verify_signature', 'termux.apk']), 'Signed — and still intact?', 'Authenticode · Apple code signing · APK v1–v3.1 with verity · JAR · kernel modules — verified offline', 30);
-  await term('18-cli-sbom', 'revelix sbom rollup.node', run(['sbom', 'rollup.node']), 'What is inside? A software bill of materials', 'Rust crates, Go modules, Maven, npm, native libraries → CycloneDX 1.5 · SPDX 2.3 · OSV.dev vulnerabilities', 28);
+  await term('17-cli-verify-signature', 'revelix verify_signature termux.apk', run(['verify_signature', 'termux.apk']), 'Signed — and still intact?', 'Authenticode · Windows catalogues · Apple code signing · APK v1–v3.1 with verity · JAR · kernel modules — verified offline', 30);
+  await term('18-cli-sbom', 'revelix sbom rollup.node', run(['sbom', 'rollup.node']), 'What is inside? A software bill of materials', 'Rust crates, Go modules, Maven, npm, native libraries, whole systems → CycloneDX 1.5 · SPDX 2.3 · OSV.dev · KEV · EPSS', 28);
+  await term('19-cli-explain', 'revelix explain loader.ps1', run(['explain', 'loader.ps1']), 'Explained in plain words', 'What it is, who signed it, what it can do, who it talks to — and how much attention it deserves', 30);
+  await term('20-cli-syscalls', 'revelix syscalls esbuild', run(['syscalls', 'esbuild', '--limit', '18']), 'Direct system calls, named', 'Linux on 9 processors and macOS, from the official kernel tables · ptrace, module loading, fileless execution flagged', 30);
+  await term('21-cli-hooks', 'revelix hooks libtermux.so --at Java_com_termux_terminal_JNI_createSubprocess', run(['hooks', 'libtermux.so', '--at', 'Java_com_termux_terminal_JNI_createSubprocess']), 'Ready-to-run observation scripts', 'Frida (native and Java), GDB and LLDB: arguments and return value at every call', 30);
+  if (IMAGE) await term('22-cli-sbom-system', 'revelix sbom debian-12.1.tar --vulns --limit 3', run(['sbom', 'debian-12.1.tar', '--vulns', 'true', '--limit', '3'], { REVELIX_ALLOW_NETWORK: '1' }), 'A whole system, its exploited flaws first', 'Container images, .deb/.rpm/.apk, folders · OSV by distribution · CISA KEV · FIRST EPSS · nothing counted twice', 30);
+  await term('23-cli-pcap-tls', 'revelix pcap hellos.pcap --view tls --group', run(['pcap', 'hellos.pcap', '--view', 'tls', '--group', 'true']), 'Who is talking? TLS fingerprints', 'JA4 · JA3 · JA3S · QUIC Initial packets decrypted (RFC 9001) — here Edge, curl and Node.js, recorded locally', 30);
+  if (OVMF) await term('24-cli-uefi-secure-boot', 'revelix uefi OVMF_VARS.ms.fd', run(['uefi', 'OVMF_VARS.ms.fd']), 'Secure Boot keys, read from the firmware', 'EDK2 variable stores · PK, KEK, db, dbx with their certificates and revoked hashes — here Debian\'s OVMF', 30);
+  if (PKG) await term('25-cli-macos-pkg', 'revelix package munkitools.pkg', run(['package', 'munkitools.pkg']), 'What will this installer do?', 'macOS .pkg: install scripts and their gestures, payload, xar checksum and RSA signature verified — here Munki 7.3', 30);
   await term('16-cli-signature', 'revelix signature libtermux.so Java_com_termux_terminal_JNI_createSubprocess', run(['signature', 'libtermux.so', 'Java_com_termux_terminal_JNI_createSubprocess']), 'Unique byte signatures', 'IDA, x64dbg, C and YARA forms — found again in the next version');
 
   // ---------- Animation APNG (README) ----------
@@ -211,7 +267,7 @@ if (!flag('no-stills')) {
     parts.push(chunk('IEND', Buffer.alloc(0)));
     return Buffer.concat(parts);
   };
-  const pick = ['02-pseudo-c', '01-android', '05-rust', '12-yara-gen', '13-deobfuscate', '03-graph', '09-cli-call-args', '07-tools'];
+  const pick = ['02-pseudo-c', '01-android', '05-rust', '12-yara-gen', '13-deobfuscate', '19-cli-explain', '03-graph', '23-cli-pcap-tls', '09-cli-call-args', '07-tools'];
   const frames = pick.map((n) => readPng(shots.find((s) => s.name === n)!.small));
   writeFileSync(join(OUT, 'demo.png'), apng(frames, 2600));
   console.log('animation demo.png', frames.length, 'images');
@@ -279,7 +335,7 @@ if (!flag('no-video')) {
   await H_.caption('Strings and the code that uses them', 'URLs, paths, keys, formats — classified');
   await H_.tap('#tabs button', 'Chaînes'); await idle(1500); await sleep(1200);
   // 6. Générer une règle YARA depuis la page des outils
-  await H_.caption('131 tools, a click away', 'The same tools for you, your scripts and your AI');
+  await H_.caption(`${NT} tools, a click away`, 'The same tools for you, your scripts and your AI');
   await H_.tap('#btn-tools'); await sleep(900);
   await H_.tap('.tools input[type=search]'); await H_.type('yara'); await sleep(700);
   await H_.tap('.tools button', 'yara_gen'); await sleep(900);
@@ -299,8 +355,14 @@ if (!flag('no-video')) {
   await H_.tap('.tools input[type=search]'); await H_.selectAll(); await H_.type('iocs'); await sleep(600);
   await H_.tap('.tools button', 'iocs'); await sleep(800);
   await H_.tap('button.primary', 'Exécuter'); await idle(1500);
-  await H_.caption('Indicators of compromise', 'Export to STIX 2.1, Suricata rules or CSV');
+  await H_.caption('Indicators of compromise', 'Export to STIX 2.1, MISP, Suricata rules or CSV');
   await sleep(2600);
+  // 7 bis. L'explication en clair, pour qui n'est pas spécialiste
+  await H_.tap('.tools input[type=search]'); await H_.selectAll(); await H_.type('explain'); await sleep(600);
+  await H_.tap('.tools button', 'explain'); await sleep(800);
+  await H_.tap('button.primary', 'Exécuter'); await idle(2500);
+  await H_.caption('Explained in plain words', 'For anyone, not only specialists — what it does, and how much attention it deserves');
+  await H_.wheel(VW * 0.62, VH / 2, 450, 12); await sleep(2800);
   // 8. Rust
   await H_.caption('');
   await H_.tap('#btn-open'); await sleep(900);
@@ -336,8 +398,30 @@ if (!flag('no-video')) {
   await typeCmd('revelix verify_signature termux.apk', run(['verify_signature', 'termux.apk']), 18);
   await sleep(2400);
   await ev(`(() => { document.getElementById('o').textContent = ''; return true; })()`);
+  if (IMAGE) {
+    await H_.caption('A whole system, its exploited flaws first', 'Debian 12.1 image · OSV by distribution · CISA KEV · FIRST EPSS · nothing counted twice');
+    await typeCmd('revelix sbom debian-12.1.tar --vulns --limit 2', run(['sbom', 'debian-12.1.tar', '--vulns', 'true', '--limit', '2'], { REVELIX_ALLOW_NETWORK: '1' }), 24);
+    await sleep(3200);
+    await ev(`(() => { document.getElementById('o').textContent = ''; return true; })()`);
+  }
+  await H_.caption('Who is talking? TLS fingerprints', 'JA4 · JA3 · JA3S · QUIC decrypted — Edge, curl and Node.js recorded locally');
+  await typeCmd('revelix pcap hellos.pcap --view tls --group', run(['pcap', 'hellos.pcap', '--view', 'tls', '--group', 'true']), 24);
+  await sleep(2800);
+  await ev(`(() => { document.getElementById('o').textContent = ''; return true; })()`);
+  if (OVMF) {
+    await H_.caption('Secure Boot keys, straight from the firmware', 'UEFI variable store of Debian\u2019s OVMF · PK, KEK, db, dbx with their certificates');
+    await typeCmd('revelix uefi OVMF_VARS.ms.fd', run(['uefi', 'OVMF_VARS.ms.fd']), 26);
+    await sleep(3000);
+    await ev(`(() => { document.getElementById('o').textContent = ''; return true; })()`);
+  }
+  if (PKG) {
+    await H_.caption('What will this installer do?', 'macOS package: install scripts and their gestures, payload, signature verified');
+    await typeCmd('revelix package munkitools.pkg', run(['package', 'munkitools.pkg']), 26);
+    await sleep(3000);
+    await ev(`(() => { document.getElementById('o').textContent = ''; return true; })()`);
+  }
   await H_.caption('And for your AI agents (MCP)', 'Claude Code, Cursor, VS Code, Codex, Windsurf…');
-  await typeCmd('claude mcp add revelix -- npx -y github:isneoz1/revelix mcp', 'Added stdio MCP server revelix with command: npx -y github:isneoz1/revelix mcp\n\n  · 131 tools, 49 in the default profile + find_tools / call_tool\n  · every result carries an evidence id (ev_…) the AI can re-read\n  · nothing runs, nothing leaves your machine without permission', 10);
+  await typeCmd('claude mcp add revelix -- npx -y github:isneoz1/revelix mcp', `Added stdio MCP server revelix with command: npx -y github:isneoz1/revelix mcp\n\n  · ${NT} tools, ${NC} in the default profile + find_tools / call_tool\n  · every result carries an evidence id (ev_…) the AI can re-read\n  · nothing runs, nothing leaves your machine without permission`, 10);
   await sleep(2600);
   await H_.caption('');
   // 10. Fin

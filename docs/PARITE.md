@@ -1,8 +1,8 @@
-# Parité avec REA 6.10.1
+# Parité avec REA 6.10.1 et 7.0.0
 
-Chaque outil de REA d'origine (263) et ce qui le remplace dans Revelix. Table vérifiée par `tests/parity.test.ts` : les outils, vues et actions cités existent.
+Chaque outil de REA d'origine (274 : les 263 de la version 6.10.1 et les 11 ajoutés par la 7.0.0) et ce qui le remplace dans Revelix. Table vérifiée par `tests/parity.test.ts` : les outils, vues et actions cités existent.
 
-- repris nativement : 244
+- repris nativement : 255
 - accessibles par la fédération ou un logiciel externe installé : 7
 - non repris : 12 (sessions Cutter, machines de construction agentenv)
 
@@ -273,3 +273,14 @@ Les outils non repris ou indirects restent utilisables en montant REA d'origine 
 | `get_navigation_context` | `address` |
 | `inspect_address_context` | `address` |
 | `match_native_functions` | `port_names`, `similar` |
+| `discover_tools` | `tools` (en MCP : find_tools puis call_tool) |
+| `inspect_deb_package` | `package` |
+| `inspect_esp_nvs` | `firmware view=nvs` |
+| `inspect_firmware_vector_table` | `firmware view=vectors`, `firmware view=riscv` |
+| `inspect_labview_artifact` | `decode`, `unpack` |
+| `inspect_macho_function_starts` | `inspect view=function_starts`, `inspect view=data_in_code` |
+| `inspect_oci_image_layout` | `package path=…` |
+| `inspect_pe_overlay` | `inspect view=overlay` |
+| `inspect_pe_unwind_ranges` | `inspect view=unwind` |
+| `inspect_vsix_package` | `package` |
+| `inspect_yara_matches` | `yara` |

@@ -12,6 +12,10 @@ export interface MachO {
   segments: MSegment[]; sections: MSection[]; symbols: MSymbol[]; exports: { name: string; addr: number; reexport?: string }[]; binds: MBind[]; rebases: { addr: number; target: number }[];
   dylibs: { name: string; kind: string; version: string; compat: string }[]; rpaths: string[]; id: string; uuid: string; minos: string; sdk: string; platform: string; source: string; entry?: number; encrypted: any | null;
   functionStarts: number[]; codeSign: any | null; fdes: FdeRange[]; objc: ObjcInfo; commands: { cmd: string; size: number }[]; dylinker: string; warnings: string[]; stubs: Map<number, string>; vaToOff(va: number): number; initFuncs: number[]; swift: boolean;
+  /** LC_DATA_IN_CODE : plages de données au milieu du code (décalage depuis l'en-tête, longueur, nature) */
+  dataInCode: { off: number; length: number; kind: number }[];
+  /** Emplacement des tables de __LINKEDIT lues (débuts de fonctions, données dans le code) et nombre de commandes vues */
+  linkTables: { fstarts?: { off: number; size: number; count: number; truncated: boolean }; dic?: { off: number; size: number; count: number } };
 }
 export interface ObjcMethod { name: string; types: string; imp: number; cls: boolean }
 export interface ObjcClass { name: string; addr: number; super: string; methods: ObjcMethod[]; protocols: string[]; ivars: { name: string; type: string; off: number }[]; props: { name: string; attrs: string }[]; category?: string; swift: boolean }
@@ -54,10 +58,10 @@ export function parseMacho(data: Uint8Array, opts: { entropies?: boolean; objc?:
   const cputype = b.u32(4), cpusub = b.u32(8) & 0xffffff, ft = b.u32(12), ncmds = b.u32(16), fl = b.u32(24), P = is64 ? 8 : 4;
   const r: MachO = {
     arch: (CPU[cputype] ?? hex(cputype)) + (cputype === 0x0100000c && cpusub === 2 ? 'e' : ''), cputype, cpusub, is64, le, fileType: FT[ft] ?? hex(ft), flags: MF.filter(([m]) => fl & m).map((x) => x[1]), base: 0,
-    segments: [], sections: [], symbols: [], exports: [], binds: [], rebases: [], dylibs: [], rpaths: [], id: '', uuid: '', minos: '', sdk: '', platform: '', source: '', encrypted: null, functionStarts: [], codeSign: null, fdes: [],
+    segments: [], sections: [], symbols: [], exports: [], binds: [], rebases: [], dylibs: [], rpaths: [], id: '', uuid: '', minos: '', sdk: '', platform: '', source: '', encrypted: null, functionStarts: [], dataInCode: [], linkTables: {}, codeSign: null, fdes: [],
     objc: { classes: [], protocols: [], selrefs: [], classrefs: [] }, commands: [], dylinker: '', warnings, stubs: new Map(), vaToOff: () => -1, initFuncs: [], swift: false,
   };
-  let symtab: any, dysym: any, dyldInfo: any, trie: any, chained: any, fstarts: any, sig: any, entryOff: number | undefined;
+  let symtab: any, dysym: any, dyldInfo: any, trie: any, chained: any, fstarts: any, dic: any, sig: any, entryOff: number | undefined, nfs = 0, ndic = 0;
   let p = is64 ? 32 : 28;
   for (let i = 0; i < Math.min(ncmds, 4096); i++) {
     if (!b.has(p, 8)) { warnings.push('Commandes de chargement tronquées'); break; }
@@ -100,7 +104,8 @@ export function parseMacho(data: Uint8Array, opts: { entropies?: boolean; objc?:
         case 0x21: case 0x2c: r.encrypted = { offset: b.u32(c + 8), size: b.u32(c + 12), cryptid: b.u32(c + 16) }; break;
         case 0x22: case 0x80000022: dyldInfo = { rebase: [b.u32(c + 8), b.u32(c + 12)], bind: [b.u32(c + 16), b.u32(c + 20)], weak: [b.u32(c + 24), b.u32(c + 28)], lazy: [b.u32(c + 32), b.u32(c + 36)], exp: [b.u32(c + 40), b.u32(c + 44)] }; break;
         case 0x24: case 0x25: case 0x2f: case 0x30: r.platform = { 0x24: 'macOS', 0x25: 'iOS', 0x2f: 'tvOS', 0x30: 'watchOS' }[cmd as 0x24]!; r.minos = ver(b.u32(c + 8)); r.sdk = ver(b.u32(c + 12)); break;
-        case 0x26: fstarts = { off: b.u32(c + 8), size: b.u32(c + 12) }; break;
+        case 0x26: nfs++; fstarts ??= { off: b.u32(c + 8), size: b.u32(c + 12) }; break;
+        case 0x29: ndic++; dic ??= { off: b.u32(c + 8), size: b.u32(c + 12) }; break;
         case 0x2a: { const v = b.u64(c + 8); r.source = `${v >> 40n}.${(v >> 30n) & 0x3ffn}.${(v >> 20n) & 0x3ffn}`; break; }
         case 0x32: r.platform = PLAT[b.u32(c + 8)] ?? `#${b.u32(c + 8)}`; r.minos = ver(b.u32(c + 12)); r.sdk = ver(b.u32(c + 16)); break;
         case 0x8000001c: r.rpaths.push(b.cstr(c + b.u32(c + 8), size)); break;
@@ -256,8 +261,16 @@ export function parseMacho(data: Uint8Array, opts: { entropies?: boolean; objc?:
   // Débuts de fonctions
   guard('function starts', () => {
     if (!fstarts) return;
-    let a = r.base, q = fstarts.off;
-    while (q < fstarts.off + fstarts.size) { const [d, n] = b.uleb(q); q = n; if (!d) break; a += d; r.functionStarts.push(a); }
+    let a = r.base, q = fstarts.off, truncated = false;
+    const end = Math.min(fstarts.off + fstarts.size, b.length);
+    while (q < end) { if (!b.has(q, 1)) { truncated = true; break; } const [d, n] = b.uleb(q); if (n > end) { truncated = true; break; } q = n; if (!d) break; a += d; r.functionStarts.push(a); }
+    r.linkTables.fstarts = { off: fstarts.off, size: fstarts.size, count: nfs, truncated: truncated || fstarts.off + fstarts.size > b.length };
+  }, undefined);
+  // Données dans le code (LC_DATA_IN_CODE) : décalage depuis l'en-tête (u32), longueur (u16), nature (u16)
+  guard('data in code', () => {
+    if (!dic) return;
+    r.linkTables.dic = { off: dic.off, size: dic.size, count: ndic };
+    for (let q = dic.off; q + 8 <= dic.off + dic.size && b.has(q, 8); q += 8) r.dataInCode.push({ off: b.u32(q), length: b.u16(q + 4), kind: b.u16(q + 6) });
   }, undefined);
   // Talons (stubs) via la table indirecte
   guard('talons', () => {

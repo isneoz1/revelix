@@ -8,7 +8,7 @@ import { ROOT, reg } from './helpers.ts';
 import { parityRows, parityMarkdown } from '../scripts/parity.mjs';
 
 const rows: any[] = parityRows(readFileSync(join(ROOT, 'docs', 'parite.txt'), 'utf8'));
-test('263 outils d’origine, sans doublon', () => { assert.equal(rows.length, 263); assert.equal(new Set(rows.map((r) => r.name)).size, 263); });
+test('274 outils d’origine (263 de REA 6.10.1, 11 de REA 7.0.0), sans doublon', () => { assert.equal(rows.length, 274); assert.equal(new Set(rows.map((r) => r.name)).size, 274); });
 test('chaque correspondance désigne un outil et une vue qui existent', () => {
   const bad: string[] = [];
   for (const r of rows) {

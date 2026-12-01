@@ -2,6 +2,7 @@
 // micrologiciels (Intel HEX, S-Record, UF2, ESP, Cortex-M), images TE, vidages mémoire.
 import { Bin } from '../util/bin.ts';
 import { lz4Block } from '../archive/codecs.ts';
+import { isSmd, smdLinear, isNds } from '../formats/roms.ts';
 
 export interface RawSeg { name: string; addr: number; data: Uint8Array; size?: number; w?: boolean; x?: boolean; off?: number }
 export interface RawImage {
@@ -192,7 +193,7 @@ function n64(f: Uint8Array): RawImage {
   const entry = new Bin(d, false).u32(8);
   return { format: 'N64', lang: 'MIPS:BE:64:64-32addr', base: entry, entry, segs: [{ name: 'boot', addr: entry, data: sub(d, 0x1000, Math.min(0x100000, d.length - 0x1000)), w: true, x: true, off: 0x1000 }], os: 'baremetal', notes: ['premier Mio chargé à l’adresse de départ (copie faite par le programme d’amorçage)'] };
 }
-function genesis(f: Uint8Array): RawImage { const b = new Bin(f, false), st: number[] = []; for (let i = 2; i < 64; i++) { const x = b.u32(i * 4); if (x && x < f.length && !(x & 1)) st.push(x); } return { format: 'Mega Drive', lang: '68000:BE:32:default', base: 0, entry: b.u32(4), segs: [{ name: 'rom', addr: 0, data: f, x: true, w: false, off: 0 }, { name: 'ram', addr: 0xff0000, data: new Uint8Array(0), size: 0x10000, w: true }], starts: [...new Set(st)], os: 'baremetal', notes: [`titre : ${latin(f, 0x150, 48).trim()}`] }; }
+function genesis(f: Uint8Array): RawImage { const b = new Bin(f, false), st: number[] = []; for (let i = 2; i < 64; i++) { const x = b.u32(i * 4) & 0xffffff; if (x && x < f.length && !(x & 1)) st.push(x); } return { format: 'Mega Drive', lang: '68000:BE:32:default', base: 0, entry: b.u32(4) & 0xffffff, segs: [{ name: 'rom', addr: 0, data: f, x: true, w: false, off: 0 }, { name: 'ram', addr: 0xff0000, data: new Uint8Array(0), size: 0x10000, w: true }], starts: [...new Set(st)], os: 'baremetal', notes: [`titre : ${latin(f, 0x150, 48).trim()}`] }; }
 function ines(f: Uint8Array): RawImage { const prg = f[4] * 16384, o = 16 + (f[6] & 4 ? 512 : 0), last = sub(f, o + prg - 16384, 16384), b = new Bin(last), segs: RawSeg[] = []; if (prg >= 32768) segs.push({ name: 'banque0', addr: 0x8000, data: sub(f, o, 16384), x: true, w: false, off: o }); segs.push({ name: 'derniere_banque', addr: 0xc000, data: last, x: true, w: false, off: o + prg - 16384 }, { name: 'ram', addr: 0, data: new Uint8Array(0), size: 0x800, w: true }); return { format: 'NES', lang: '6502:LE:16:default', base: 0x8000, entry: b.u16(0x3ffc), segs, starts: [b.u16(0x3ffa), b.u16(0x3ffe)].filter((x) => x >= 0x8000), os: 'baremetal', notes: [`mappeur ${(f[6] >> 4) | (f[7] & 0xf0)}, ${f[4]} banque(s) PRG`] }; }
 function xbe(f: Uint8Array): RawImage {
   const b = new Bin(f), base = b.u32(0x104), n = b.u32(0x11c), so = b.u32(0x120) - base, segs: RawSeg[] = [];
@@ -299,8 +300,9 @@ export function rawImage(f: Uint8Array): RawImage | null {
     if (f[0] === 0x56 && f[1] === 0x5a && f.length > 80) { const r = te(f); if (r) return r; }
     if ([0x80371240, 0x37804012, 0x40123780].includes(new Bin(f, false).u32(0)) && f.length > 0x2000) return n64(f);
     if (latin(f, 0x100, 4) === 'SEGA') return genesis(f);
+    if (isSmd(f)) { const r = genesis(new Uint8Array(smdLinear(f))); return { ...r, format: 'Mega Drive (copie SMD remise à plat)', notes: [...(r.notes ?? []), 'copie SMD désentrelacée : les adresses suivent l’image linéaire, pas le fichier'] }; }
     if (f.length > 0xc0 && f[0xb2] === 0x96 && b.u32(4) === 0x51aeff24) return gba(f);
-    if (f.length > 0x200 && b.u32(0xc0) === 0x51aeff24 && b.u16(0x15c) === 0xcf56) return nds(f);
+    if (f.length > 0x200 && isNds(f)) return nds(f);
     if (f[0] === 0xe9) { const r = esp(f); if (r) return r; }
     if (f[0] === 0x3a || f[0] === 0x53 || b.u32(0) === 0x0a324655) { const r = fromBlocks(f); if (r) return r; }
     if (isDol(f)) return dol(f);

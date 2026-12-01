@@ -54,6 +54,11 @@ Les lecteurs de formats sont écrits pour ce projet. Les dispositions suivantes 
 | Authenticode (spécification Microsoft), signature de code Apple (structures publiées dans les sources libres de Security et de ld64), signature des modules du noyau Linux (`scripts/sign-file.c`, GPL-2.0, format seulement, aucun code repris), signature JAR (spécification du format JAR d'Oracle), CMS (RFC 5652), horodatage (RFC 3161) | spécifications publiques | `verify_signature` |
 | [CycloneDX](https://cyclonedx.org) 1.5, [SPDX](https://spdx.dev) 2.3, [Package URL](https://github.com/package-url/purl-spec) | spécifications publiques | exports de `sbom` |
 | Empreintes d'API : ROR13 et `block_api` de Metasploit (BSD-3-Clause, algorithme seulement), noms d'algorithmes repris des catalogues [shellcode_hashes](https://github.com/mandiant/flare-ida) (Apache-2.0) et [HashDB](https://github.com/OALabs/hashdb) | algorithmes publiés, aucun code repris | `api_hashes` |
+| [JA3 et JA3S](https://github.com/salesforce/ja3), Copyright (c) 2017, Salesforce.com, Inc. | BSD-3-Clause (méthode seulement, aucun code repris) | empreintes TLS de `pcap view=tls` |
+| [JA4](https://github.com/FoxIO-LLC/ja4) (empreinte du ClientHello), Copyright (c) 2023, FoxIO, LLC | BSD-3-Clause (méthode seulement, aucun code repris). Les autres méthodes « JA4+ » (JA4S, JA4H, JA4X…), sous FoxIO License 1.1, ne sont **pas** implémentées. | empreinte JA4 de `pcap view=tls` |
+| QUIC : RFC 9000, 9001 (protection des paquets Initial) et 9369 (version 2) de l'IETF ; vecteurs de l'annexe A de la RFC 9001 repris dans les essais | spécifications publiques ; extraits de code des RFC sous licence BSD révisée (IETF Trust) | déchiffrement des paquets Initial de `pcap view=tls` |
+| Comparaison des versions de dpkg (`verrevcmp`), d'apk-tools et de rpm (`rpmvercmp`) | algorithmes publiés (GPL-2.0 et LGPL-2.1 pour leurs implémentations, aucun code repris) | `sbom` : versions corrigées des paquets de distributions |
+| Format d'événement [MISP](https://www.misp-project.org) (MISP core format) | spécification publique | `iocs format=misp` |
 
 ## Données et services
 
@@ -61,5 +66,9 @@ Les lecteurs de formats sont écrits pour ce projet. Les dispositions suivantes 
 |---|---|---|
 | [MITRE ATT&CK®](https://attack.mitre.org) | © The MITRE Corporation. Ce travail reproduit des identifiants et des noms de techniques d'ATT&CK avec l'autorisation de The MITRE Corporation ([conditions d'utilisation](https://attack.mitre.org/resources/legal-and-branding/terms-of-use/)). | techniques rattachées aux capacités (`triage`, `report`, `api_hashes`) |
 | [OSV.dev](https://osv.dev) (Google, base ouverte de vulnérabilités) | API publique ; données sous les licences de leurs sources ([conditions](https://google.github.io/osv.dev/faq/)) | `sbom vulns=true`, sur autorisation réseau : seuls les noms et versions des composants sont envoyés |
+| [Catalogue KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) de la CISA (failles activement exploitées) et son miroir officiel [cisagov/kev-data](https://github.com/cisagov/kev-data) | œuvre du gouvernement des États-Unis, domaine public ; miroir sous CC0 1.0 | `sbom vulns=true` : priorisation ; le catalogue est téléchargé, rien n'est envoyé |
+| [EPSS](https://www.first.org/epss) de FIRST (probabilité d'exploitation) | API publique et gratuite ; FIRST demande de citer la source : « FIRST, Exploit Prediction Scoring System (EPSS), https://www.first.org/epss » | `sbom vulns=true` : seuls des identifiants CVE sont envoyés |
+| Tables des appels système de Linux 6.12 (`arch/*/entry/syscalls/*.tbl`, `scripts/syscall.tbl`, tables MIPS et PowerPC) | GPL-2.0 WITH Linux-syscall-note ; seuls les numéros et les noms sont repris, extraits par `scripts/gen-syscalls.mjs` dans `src/native/syscalltab.ts` | `syscalls` |
+| Table des appels système de XNU (`bsd/kern/syscalls.master`, Apple) | APSL-2.0 ; seuls les numéros et les noms sont repris | `syscalls` (macOS) |
 
 Les marques citées appartiennent à leurs propriétaires.

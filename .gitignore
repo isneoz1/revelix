@@ -28,3 +28,5 @@ scripts/dev/*
 !scripts/dev/netloss.ts
 !scripts/dev/ruststat.mjs
 !scripts/dev/mcptest.mjs
+!scripts/dev/e2e.mjs
+!scripts/dev/e2e.json

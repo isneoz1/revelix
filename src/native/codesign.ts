@@ -3,6 +3,8 @@
 // valide ? qui a signé, avec quelle chaîne de certificats, et quand ?
 import { createHash, X509Certificate } from 'node:crypto';
 import { rootCertificates } from 'node:tls';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { cmsVerify, chainOk, parseAsn1, type Asn1 } from '../formats/asn1.ts';
 import type { Pe } from '../formats/pe.ts';
 
@@ -160,6 +162,93 @@ export function verifyAuthenticode(data: Uint8Array, pe: Pe): SigReport[] {
     p += Math.ceil(len / 8) * 8;
   }
   return out;
+}
+
+// ───── Windows : signatures par catalogue (.cat : liste de confiance signée, CTL) ─────
+/** Magasin des catalogues du système (Windows), où vivent les signatures des fichiers système. */
+export function defaultCatalogDir(): string | undefined { const w = process.env.SystemRoot ?? process.env.windir; return w ? join(w, 'System32', 'CatRoot', '{F750E6C3-38EE-11D1-85E5-00C04FC295EE}') : undefined; }
+const CTL_OID = '1.3.6.1.4.1.311.10.1';
+/** Liste de confiance d'un catalogue : contenu encapsulé, tel quel (Microsoft) ou dans une OCTET STRING (autres outils). */
+function ctlOf(cat: Buffer): Asn1 | null {
+  const root = parseAsn1(cat), sd = root.kids[1]?.kids[0], eci = sd?.kids[2];
+  if (!eci || eci.kids[0]?.tag !== 6 || oidStr(eci.kids[0]) !== CTL_OID) return null;
+  const c = eci.kids[1]?.kids[0];
+  return !c ? null : c.tag === 4 ? parseAsn1(Buffer.from(val(c))) : c;
+}
+export interface CatalogInfo { alg: string; members: { hash: string; name?: string }[]; thisUpdate?: string }
+/** Membres d'un catalogue : empreinte de chaque fichier (identifiant brut ou SpcIndirectData), nom quand il est donné. */
+export function catalogInfo(cat: Buffer): CatalogInfo | null {
+  const ctl = ctlOf(cat);
+  if (!ctl) return null;
+  let alg = 'sha1', thisUpdate: string | undefined;
+  const members: CatalogInfo['members'] = [];
+  for (const k of ctl.kids) {
+    if ((k.tag === 23 || k.tag === 24) && !thisUpdate) thisUpdate = asnTime(k);
+    // Algorithme des membres (AlgorithmIdentifier), puis la liste des membres (SEQUENCE de SEQUENCE { OCTET STRING, SET })
+    if (k.tag === 16 && k.kids.length && k.kids[0].tag === 6 && HASH[oidStr(k.kids[0])]) alg = HASH[oidStr(k.kids[0])];
+    if (k.tag === 16 && k.kids.length && k.kids[0].tag === 16 && k.kids[0].kids[0]?.tag === 4) {
+      for (const m of k.kids) {
+        const id = Buffer.from(val(m.kids[0]));
+        let hash = id.length === 20 || id.length === 32 || id.length === 48 || id.length === 64 ? id.toString('hex') : '', name: string | undefined;
+        // Catalogues anciens : identifiant en hexadécimal UTF-16, empreinte dans SpcIndirectData ; noms en CAT_NAMEVALUE « File »
+        if (!hash) { const t = id.toString('utf16le').replace(/\0+$/, ''); if (/^[0-9A-Fa-f]{40,128}$/.test(t)) hash = t.toLowerCase(); }
+        for (const at of m.kids[1]?.kids ?? []) {
+          const o = at.kids[0]?.tag === 6 ? oidStr(at.kids[0]) : '', v = at.kids[1]?.kids[0];
+          if (!v) continue;
+          if (o === '1.3.6.1.4.1.311.2.1.4') { try { hash = Buffer.from(val(v.kids[1].kids[1])).toString('hex'); } catch { /* empreinte illisible */ } }
+          if (o === '1.3.6.1.4.1.311.12.2.1') { try { const tag = Buffer.from(val(v.kids[0])).swap16().toString('utf16le'), value = Buffer.from(val(v.kids[2])).toString('utf16le').replace(/\0+$/, ''); if (/^file$/i.test(tag)) name = value; } catch { /* nom illisible */ } }
+        }
+        if (hash) members.push({ hash, ...(name ? { name } : {}) });
+      }
+    }
+  }
+  // L'algorithme des empreintes se lit à leur longueur (l'identifiant d'algorithme de la liste désigne le type de membre)
+  alg = ({ 40: 'sha1', 64: 'sha256', 96: 'sha384', 128: 'sha512' } as Record<number, string>)[members[0]?.hash.length ?? 0] ?? alg;
+  return { alg, members, thisUpdate };
+}
+interface CatIndex { dir: string; sig: string; byHash: Map<string, string>; files: number; members: number; unreadable: number }
+let catIndex: CatIndex | undefined;
+/** Index empreinte → catalogue de tout un magasin (Windows : ≈ 5 000 catalogues, 400 000 membres, moins d'une seconde) ;
+ *  refait quand le dossier change. */
+export function catalogIndex(dir: string): CatIndex {
+  const names = readdirSync(dir).filter((n) => /\.cat$/i.test(n)), sig = `${names.length}:${statSync(dir).mtimeMs}`;
+  if (catIndex && catIndex.dir === dir && catIndex.sig === sig) return catIndex;
+  const byHash = new Map<string, string>();
+  let members = 0, unreadable = 0;
+  for (const n of names) { try { const info = catalogInfo(readFileSync(join(dir, n))); if (!info) { unreadable++; continue; } for (const m of info.members) { byHash.set(m.hash, n); members++; } } catch { unreadable++; } }
+  return (catIndex = { dir, sig, byHash, files: names.length, members, unreadable });
+}
+/** Signature d'un catalogue lui-même : membres, signataire, chaîne, horodatage. */
+export function verifyCatalog(cat: Buffer): SigReport | null {
+  const info = catalogInfo(cat);
+  if (!info) return null;
+  const s = signerDetails(cat);
+  return {
+    type: 'catalogue Windows (liste de confiance signée)',
+    verdict: s.ok ? 'signature valide' : `signature INVALIDE (${s.why})`,
+    signature: s.ok ? 'mathématiquement valide' : s.why,
+    ...(s.signer ? { signataire: s.signer.subject.replace(/\n/g, ', '), emetteur: s.signer.issuer.replace(/\n/g, ', '), chaine: describeChain(s.certs, s.signer) } : {}),
+    ...(s.ua.horodatage ? { horodatage: s.ua.horodatage, autorite: s.ua.autorite } : s.signingTime ? { horodatage: `${s.signingTime} (déclarée par le signataire, non horodatée)` } : {}),
+    validite: validityAt(s.signer, s.ua.horodatage ?? s.signingTime),
+    details: { membres: info.members.length, empreintes: info.alg.toUpperCase(), ...(info.thisUpdate ? { publie: info.thisUpdate } : {}), ...(info.members.some((m) => m.name) ? { fichiers: info.members.filter((m) => m.name).slice(0, 20).map((m) => m.name) } : {}) },
+  };
+}
+/** Fichier signé par catalogue : son empreinte (Authenticode pour un PE, du contenu sinon) est-elle listée dans un
+ *  catalogue du magasin, et ce catalogue est-il validement signé ? */
+export function verifyByCatalog(data: Uint8Array, pe: Pe | null, dir: string): SigReport | null {
+  const b = Buffer.from(data.buffer, data.byteOffset, data.byteLength), idx = catalogIndex(dir), tried: [string, string][] = [];
+  for (const alg of ['sha256', 'sha1']) { if (pe) tried.push([alg, authenticodeHash(b, pe, alg).toString('hex')]); tried.push([alg, createHash(alg).update(b).digest('hex')]); }
+  const hit = tried.find(([, h]) => idx.byHash.has(h));
+  if (!hit) return null;
+  const name = idx.byHash.get(hit[1])!, cat = verifyCatalog(readFileSync(join(dir, name)))!;
+  const ok = /^signature valide/.test(cat.verdict);
+  return {
+    ...cat,
+    type: 'catalogue Windows (signature hors du fichier)',
+    verdict: ok ? 'signature valide, fichier intact (listé dans un catalogue signé)' : `catalogue à la signature INVALIDE (${cat.signature})`,
+    integrite: `empreinte ${hit[0].toUpperCase()}${pe ? ' Authenticode' : ''} listée dans ${name}`,
+    details: { ...cat.details, catalogue: name, magasin: `${idx.files} catalogues, ${idx.members} membres${idx.unreadable ? `, ${idx.unreadable} illisibles` : ''}` },
+  };
 }
 
 // ───── Apple : signature de code (SuperBlob, CodeDirectory, CMS) ─────

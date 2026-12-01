@@ -8,6 +8,7 @@ import { disassemble, formatAsm, pcode, type AsmLine } from '../native/disasm.ts
 import { classify } from '../native/strings.ts';
 import { peCertificates, peVersion, peManifest, authentihash, peChecksum } from '../formats/pe.ts';
 import { fatSlices, isFat } from '../formats/macho.ts';
+import { peOverlay, machoFunctionStarts, peUnwindChains } from '../native/layout.ts';
 import { searchApis, apiDecl, typeDecl, constantName } from '../native/apidb.ts';
 import { languages } from '../engines/sleigh/languages.ts';
 import { demangle } from '../native/demangle.ts';
@@ -40,7 +41,7 @@ export function hardening(x: Target): any {
   return { remarque: 'Format sans protections déclarées.' };
 }
 
-const VIEWS = ['overview', 'sections', 'imports', 'exports', 'symbols', 'relocations', 'resources', 'version', 'manifest', 'certificates', 'debug', 'rich', 'loadconfig', 'tls', 'dependencies', 'notes', 'dynamic', 'hardening', 'objc', 'codesign', 'slices', 'unwind', 'entropy'] as const;
+const VIEWS = ['overview', 'sections', 'imports', 'exports', 'symbols', 'relocations', 'resources', 'version', 'manifest', 'certificates', 'debug', 'rich', 'loadconfig', 'tls', 'dependencies', 'notes', 'dynamic', 'hardening', 'objc', 'codesign', 'slices', 'unwind', 'entropy', 'overlay', 'function_starts', 'data_in_code'] as const;
 function inspect(x: Target, a: any): any {
   const p = x.program, f = rx(a.filter);
   const L = (l: any[]) => { const s = f ? l.filter((o) => f.test(Object.values(o).join(' '))) : l; const { items, more } = page(s, a); return { data: items.length ? items : 'aucun élément', limits: more }; };
@@ -72,7 +73,17 @@ function inspect(x: Target, a: any): any {
     case 'objc': return L((p.macho?.objc.classes ?? []).map((c) => ({ classe: c.name + (c.category ? `(${c.category})` : ''), parent: c.super, methodes: c.methods.length, protocoles: c.protocols, proprietes: c.props.map((q) => q.name).slice(0, 8) })));
     case 'codesign': return { data: p.macho?.codeSign ?? 'sans objet' };
     case 'slices': return { data: isFat(p.file) ? fatSlices(p.file) : 'non universel' };
-    case 'unwind': return L(p.pe ? p.pe.runtime.map((r) => ({ debut: p.fmt(p.imageBase + r.start), fin: p.fmt(p.imageBase + r.end), gestionnaire: r.handler ? p.fmt(p.imageBase + r.handler) : '' })) : (p.elf?.fdes ?? p.macho?.fdes ?? []).map((r) => ({ debut: p.fmt(r.start), fin: p.fmt(r.end) })));
+    case 'unwind': {
+      // PE x64 : entrées de .pdata, fragments chaînés rattachés à leur parent et à l'entrée primaire ; anomalies dites
+      if (p.pe) { const u = peUnwindChains(p.pe), at = (v?: number) => (v === undefined ? '' : p.fmt(p.imageBase + v)), r = L(u.rows.map((q) => ({ debut: at(q.start), fin: at(q.end), nature: q.kind, ...(q.parent !== undefined ? { parent: at(q.parent), primaire: q.primary !== undefined ? at(q.primary) : 'introuvable' } : {}), gestionnaire: at(q.handler) }))); const starts = u.rows.filter((q) => q.kind === 'début de fonction').length; return { ...r, limits: [...(r.limits ?? []), `${u.rows.length} entrées : ${starts} débuts de fonctions, ${u.rows.length - starts} fragments chaînés (une fonction feuille n’a pas d’entrée)`, ...u.anomalies] }; }
+      return L((p.elf?.fdes ?? p.macho?.fdes ?? []).map((r) => ({ debut: p.fmt(r.start), fin: p.fmt(r.end) })));
+    }
+    case 'overlay': return { data: p.pe ? peOverlay(Buffer.from(p.file.buffer, p.file.byteOffset, p.file.byteLength), p.pe) : 'sans objet (PE seulement ; ailleurs : scan_embedded)' };
+    case 'function_starts': case 'data_in_code': {
+      if (!p.macho) return { data: 'sans objet (Mach-O seulement)' };
+      const fs = machoFunctionStarts(p.macho, (v) => p.fmt(v)), r = L(a.view === 'function_starts' ? fs.starts : fs.dataInCode);
+      return { ...r, data: Array.isArray(r.data) ? { resume: fs.summary, liste: r.data } : { resume: fs.summary, liste: r.data }, limits: [...(r.limits ?? []), ...fs.anomalies] };
+    }
     case 'entropy': return { data: (p.pe?.sections ?? p.elf?.sections ?? p.macho?.sections ?? []).map((s: any) => ({ nom: s.name, taille: s.rsize ?? s.size, entropie: s.entropy })) };
   }
 }

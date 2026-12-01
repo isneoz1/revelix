@@ -13,16 +13,17 @@ import { identify } from '../formats/identify.ts';
 import { entropy, human, sha256 } from '../util/bin.ts';
 import { parsePlist, unarchive, plain, parseProto, protoText, parseMsgpack, parseCbor, parseBson, parseBencode } from '../formats/serial.ts';
 import { Pdf, Ole, vbaHints } from '../formats/docs.ts';
-import { readPcap, flows, stream, http } from '../formats/pcap.ts';
+import { readPcap, flows, stream, http, tlsSessions, quicSessions, ja3, ja4, SUITES, TLS_NAMES } from '../formats/pcap.ts';
 import { parseLnk, Hive, parseEvtx, parseMinidump, parseUsn, parseIps } from '../formats/windows.ts';
 import { parseGguf, parseSafetensors, parseOnnx, harSummary, openApiSummary, playwrightTrace, cryptoObject, ikconfig, modinfo, sqliteOpen, safeSql } from '../formats/misc.ts';
-import { Uefi } from '../formats/uefi.ts';
+import { Uefi, signatureLists } from '../formats/uefi.ts';
 import { structured } from '../formats/decode.ts';
 import { netmonToPcap, snoopToPcap } from '../formats/datafiles.ts';
 import { elfCore, isCore } from '../formats/crash.ts';
 import { isMitm, isQlog, mitmFlows, qlogSummary, sazSessions } from '../formats/captures.ts';
-import { parseAsn1, asn1Text } from '../formats/asn1.ts';
+import { parseAsn1, asn1Text, certInfo } from '../formats/asn1.ts';
 import { analyzeJs, parseJs, print, unbundle, deobfuscate, readSourceMap, original, safeSource, compareJs, walk } from '../web/js.ts';
+import { jsRoutes } from '../web/routes.ts';
 import { parseXml } from '../util/xml.ts';
 import { moduleGraph, functions as jsFunctionList, references as jsReferences, imports as jsImports, exportsOf as jsExports, compareExports, traceSemantics } from '../web/graph.ts';
 import { writeNew, writeIfAbsent } from '../util/write.ts';
@@ -60,7 +61,7 @@ function archive(x: Target, password?: string): Archive {
 }
 const OPEN = new Set('zip gzip bzip2 xz lzma zstd lz4 lz4legacy zlib lzip lzop lzfse compress szdd kwaj 7z rar lha arj arc xar pbzx aar warc cab ar cpio tar rpm iso wim chm nsis squashfs cramfs romfs jffs2 ubi ubifs yaffs minix ufs lvm2 btrfsstream uzip partclone minifs ext fat ntfs erofs hfsplus apfs dmg apm sparseimage gpt mbr qcow2 vdi vmdk vhd vhdx ewf im4p img4 ota super vendorboot dtbo bootimg sparse ab unityfs pak wad vpk wxapkg nds pfs0 xci exfat xfs f2fs vdex dfuse ifd optionrom img3 amicap gbl zoo bnk fsb bsa ncch ncsd snappy asar uimage dtb trx uefi uefifv uefivol xalz upx pck'.split(' '));
 const openable = (ty: string) => OPEN.has(ty) || ty.startsWith('fw-');
-const text = (x: Target) => x.data.toString('utf8').replace(/^﻿/, '');
+const text = (x: Target) => x.data.toString('utf8').replace(/^\ufeff/, '');
 const json = (x: Target): any => wrapErr(() => JSON.parse(text(x)));
 
 /** Écrit une copie temporaire d'un contenu pour un moteur qui exige un fichier, puis la supprime. */
@@ -122,7 +123,7 @@ function carve(b: Buffer, type: string, name: string, dir: string, depth: number
 
 export const formatTools: Tool[] = [
   {
-    name: 'unpack', group: 'format', title: 'Archives et conteneurs', core: true, desc: 'ZIP, 7z, RAR, TAR, LHA, ARJ, XAR, RPM, DEB, CAB, ISO, WIM, DMG (HFS+, APFS), disques virtuels (QCOW2, VMDK, VDI, VHD, EnCase), SquashFS, EROFS, ext, XFS, F2FS, FAT, exFAT, NTFS, OTA Android, NSIS, CHM, Unity, ASAR, OLE/MSI, PDF, UEFI, images Android, micrologiciels… (mots de passe et volumes compris) : lister, lire, ouvrir une entrée comme cible, extraire.',
+    name: 'unpack', group: 'format', title: 'Archives et conteneurs', core: true, desc: 'ZIP, 7z, RAR, TAR, LHA, ARJ, XAR, RPM, DEB, CAB, ISO, WIM, DMG (HFS+, APFS), disques virtuels (QCOW2, VMDK, VDI, VHD, EnCase), SquashFS, EROFS, ext, XFS, F2FS, FAT, exFAT, NTFS, OTA Android, NSIS, CHM, Unity, ASAR, OLE/MSI, PDF, UEFI, images Android, micrologiciels, ar (dont archives minces et .lib), paquets Unity (noms d’origine), ROM Mega Drive/N64/DS, GLB/KTX/DDS/Bink/XMA, LabVIEW, deno compile… (mots de passe et volumes compris) : lister, lire, ouvrir une entrée comme cible, extraire.',
     input: { target: TARGET, action: t.oneOf(['list', 'read', 'open', 'extract'] as const, 'action', { def: 'list' }), path: t.str('entrée (read, open)'), filter: t.str('regex sur le chemin'), out: t.str('dossier de sortie (extract), ne doit pas exister'), password: t.str('mot de passe (ZIP, 7z, RAR)'), max_bytes: t.int('octets lus au maximum', { def: 65536 }), ...PAGE },
     run: (a, c) => {
       const x = c.target(), ar = archive(x, a.password), f = rx(a.filter);
@@ -145,11 +146,17 @@ export const formatTools: Tool[] = [
       if (a.view === 'nvram') return page(u.vars.filter((q) => !f || f.test(q.name)).map((q) => ({ nom: q.name, guid: q.guid, taille: q.size, attributs: q.attrs, etat: q.state, debut: q.data.toString('hex', 0, 24) })), a);
       if (a.view === 'open') { const m = u.files.find((q) => q.name === a.name || q.guid === a.name?.toUpperCase()); const s = m?.sections.find((q) => q.kind === 'pe' || q.kind === 'te'); if (!m || !s) throw new InputError('Module introuvable ou sans code.'); const n = c.session.add(`${x.path}!${m.name || m.guid}.efi`, s.data(), {}, true); return { data: identity(n), next: ['inspect', 'functions', 'decompile'] }; }
       const by: any = {}; for (const q of u.files) by[q.type] = (by[q.type] ?? 0) + 1;
-      return { data: { volumes: u.vols.map((v) => ({ position: '0x' + v.off.toString(16), taille: v.size, systeme: v.fs, chemin: v.path })), modules: by, variables: u.vars.length, avertissements: u.warnings.slice(0, 20) } };
+      // Démarrage sécurisé : dernières valeurs valides de SecureBoot, SetupMode, PK, KEK, db, dbx…
+      const live = (n: string, g: string) => [...u.vars].reverse().find((v) => v.name === n && v.guid === g && v.state.startsWith('valide') || v.name === n && v.guid === g && v.state.startsWith('en cours'));
+      const G = '8BE4DF61-93CA-11D2-AA0D-00E098032B8C', D = 'D719B2CB-3D3A-4596-A3BC-DAD00E67656F', cn = (der: Buffer) => { try { const i = certInfo(der); return i.subject.match(/CN=([^,]+)/)?.[1] ?? i.subject; } catch { return `certificat illisible (${der.length} octets)`; } };
+      const sbVars: [string, string][] = [['SecureBoot', G], ['SetupMode', G], ['AuditMode', G], ['DeployedMode', G], ['PK', G], ['KEK', G], ['db', D], ['dbx', D], ['dbt', D], ['dbr', D]];
+      const sbFound = sbVars.map(([n, g]) => [n, live(n, g)] as const).filter(([, v]) => v);
+      const sb = sbFound.length ? Object.fromEntries(sbFound.map(([n, v]) => [n, /Mode$|^SecureBoot$/.test(n) ? (v!.data[0] ? 'oui' : 'non') : signatureLists(v!.data, cn)])) : undefined;
+      return { data: { volumes: u.vols.map((v) => ({ position: '0x' + v.off.toString(16), taille: v.size, systeme: v.fs, chemin: v.path })), modules: by, variables: { total: u.vars.length, ...Object.fromEntries([...new Set(u.vars.map((v) => v.state))].map((k) => [k, u.vars.filter((v) => v.state === k).length])) }, ...(u.stores.length ? { magasins: u.stores.map((m) => ({ position: '0x' + m.off.toString(16), taille: m.size, authentifie: m.auth, format: m.format, etat: m.state })) } : {}), ...(sb ? { demarrage_securise: sb } : {}), avertissements: u.warnings.slice(0, 20), ...(u.warnings.length > 20 ? { avertissements_non_montres: u.warnings.length - 20 } : {}) } };
     },
   },
   {
-    name: 'decode', group: 'format', title: 'Décoder des données', core: true, desc: 'Tout format de données : plist (NSKeyedArchiver), protobuf sans schéma, MessagePack, CBOR, BSON, bencode, ASN.1/PEM/X.509, XML, arbre de périphériques, JSON ; Parquet, Avro, ORC, Arrow, HDF5, NumPy, LevelDB, base ESE (name=table) ; images, sons, vidéos, polices (EXIF, GPS, codecs) ; DICOM, courriels, RTF, Kindle ; clés et volumes chiffrés (en-têtes) ; tas Java, Prefetch, journaux EVT/ASL/BSM/systemd, Bluetooth HCI, vbmeta, cartouches et paquets de jeux ; bytecode OCaml (sections, primitives, désassemblage, limit=instructions).',
+    name: 'decode', group: 'format', title: 'Décoder des données', core: true, desc: 'Tout format de données : plist (NSKeyedArchiver), protobuf sans schéma, MessagePack, CBOR, BSON, bencode, ASN.1/PEM/X.509, XML, arbre de périphériques, JSON ; Parquet, Avro, ORC, Arrow, HDF5, NumPy, LevelDB, base ESE (name=table) ; images, sons, vidéos, polices (EXIF, GPS, codecs) ; DICOM, courriels, RTF, Kindle ; clés et volumes chiffrés (en-têtes) ; tas Java, Prefetch, journaux EVT/ASL/BSM/systemd, journaux d’audit auditd (commandes, connexions, échecs, SELinux) et Kubernetes (exec, secrets, pods privilégiés, RBAC ; natif, AKS, GKE), Bluetooth HCI, vbmeta ; cartouches (Mega Drive et copies SMD, Nintendo 64 avec CIC et CRC recalculée, Nintendo DS) et paquets de jeux ; textures et modèles DDS, KTX, KTX2, GLB, vidéos Bink 1 et 2, audio XMA/XMA2 et Opus, caches de pipelines Vulkan (faits d’en-tête, régions extractibles, accord des tailles) ; conteneurs LabVIEW (VI, .llb, exécutables construits) ; exécutables deno compile ; bytecode OCaml (sections, primitives, désassemblage, limit=instructions).',
     input: { target: TARGET, as: t.oneOf(['auto', 'plist', 'protobuf', 'msgpack', 'cbor', 'bson', 'bencode', 'asn1', 'x509', 'dtb', 'xml', 'json', 'base64'] as const, 'format', { def: 'auto' }), data: t.str('données directes (hex ou base64) au lieu d’un fichier'), offset: t.int('décalage dans le fichier', { def: 0 }), size: t.int('octets'), name: t.str('table (base ESE)'), limit: t.int('lignes ou éléments affichés', { def: 20, min: 0, max: 100_000 }) },
     run: (a, c) => {
       let b: Buffer, ty = '';
@@ -208,18 +215,51 @@ export const formatTools: Tool[] = [
     },
   },
   {
-    name: 'pcap', group: 'network', title: 'Capture réseau', core: true, desc: 'pcap/pcapng : conversations, paquets, DNS, TLS (SNI), HTTP, contenu d’un flux réassemblé, extraction des objets HTTP.', input: { target: TARGET, view: t.oneOf(['overview', 'flows', 'packets', 'dns', 'tls', 'http', 'stream'] as const, 'vue', { def: 'overview' }), flow: t.str('flux (colonne « flux »)'), filter: t.str('regex'), as: t.oneOf(['text', 'hex'] as const, 'affichage du flux', { def: 'text' }), ...PAGE },
+    name: 'pcap', group: 'network', title: 'Capture réseau', core: true, desc: 'pcap/pcapng : conversations, paquets, DNS, TLS (SNI, ALPN, version négociée, empreintes JA3, JA3S et JA4 des clients et serveurs, poignées de main réassemblées ; QUIC v1 et v2 : ClientHello lu dans les paquets Initial, empreinte JA4 « q » ; group=true : une ligne par client), HTTP, contenu d’un flux réassemblé, extraction des objets HTTP.', input: { target: TARGET, view: t.oneOf(['overview', 'flows', 'packets', 'dns', 'tls', 'http', 'stream'] as const, 'vue', { def: 'overview' }), flow: t.str('flux (colonne « flux »)'), filter: t.str('regex'), as: t.oneOf(['text', 'hex'] as const, 'affichage du flux', { def: 'text' }), raw: t.bool('view=tls : chaînes complètes de JA3, JA3S et JA4 (forme lisible)', { def: false }), group: t.bool('view=tls : une ligne par empreinte JA4 (connexions réunies)', { def: false }), ...PAGE },
     run: (a, c) => {
       const x = c.target(), p = x.slot('pcap', () => wrapErr(() => readPcap(x.ident.type === 'snoop' ? snoopToPcap(x.data) : x.ident.type === 'netmon' || x.ident.type === 'etl' && x.data.toString('latin1', 0, 4) === 'GMBU' ? netmonToPcap(x.data) : x.data))), f = rx(a.filter), fl = x.slot('flows', () => flows(p.packets));
       const when = (s: number) => (s > 1e6 ? new Date(s * 1000).toISOString() : s.toFixed(6));
-      switch (a.view) {
+      // Les remarques du lecteur (fichier tronqué, plafond de paquets) accompagnent chaque vue
+      const view = ((): any => { switch (a.view) {
         case 'flows': return page(fl.filter((q) => !f || f.test(q.key + q.app + q.info.join())).sort((m, n) => n.bytesA + n.bytesB - m.bytesA - m.bytesB).map((q) => ({ flux: q.key, protocole: q.app || q.proto, paquets: q.packets, envoyes: q.bytesA, recus: q.bytesB, duree_s: Math.round((q.end - q.start) * 1000) / 1000, info: q.info.slice(0, 2).join(' ; ') })), a);
         case 'packets': return page(p.packets.filter((q) => !f || f.test(`${q.src} ${q.dst} ${q.proto} ${q.info ?? ''}`)).map((q) => ({ n: q.n, temps: when(q.ts), source: q.sport !== undefined ? `${q.src}:${q.sport}` : q.src ?? '', destination: q.dport !== undefined ? `${q.dst}:${q.dport}` : q.dst ?? '', protocole: q.proto, taille: q.len, info: q.info ?? q.flags ?? '' })), a);
         case 'dns': { const m = new Map<string, Set<string>>(); for (const q of p.packets) if ((q.proto === 'DNS' || q.proto === 'mDNS') && q.info) { const k = q.info.match(/^(?:question|réponse) (\S+ \S+)/)?.[1] ?? q.info; const s = m.get(k) ?? new Set(); const r = q.info.split(' → ').slice(1).join(', '); if (r) s.add(r); m.set(k, s); } return page([...m].filter(([k]) => !f || f.test(k)).map(([question, r]) => ({ question, reponses: [...r].join(' ; ') })), a); }
-        case 'tls': return page(p.packets.filter((q) => q.proto === 'TLS' && /Hello/.test(q.info ?? '') && (!f || f.test(q.info!))).map((q) => ({ n: q.n, source: `${q.src}:${q.sport}`, destination: `${q.dst}:${q.dport}`, info: q.info })), a);
+        case 'tls': {
+          // Une ligne par connexion : ClientHello et ServerHello réassemblés, empreintes du client (JA3, JA4) et du serveur (JA3S)
+          // TLS sur TCP, et QUIC (ClientHello lu dans les paquets Initial, dont la protection dérive de l'identifiant de connexion)
+          const sessions = x.slot('tls', () => [...tlsSessions(p.packets), ...quicSessions(p.packets)]);
+          const ja3Text = new WeakMap<object, string>();
+          const rows = sessions.filter((s) => s.hello).map((s) => {
+            const h = s.hello, sh = s.serverHello, c3 = h && !s.quic ? ja3(h) : undefined, c4 = h ? ja4(h, s.quic ? 'q' : 't') : undefined, s3 = sh ? ja3(sh) : undefined;
+            const neg = sh ? (sh.versions[0] ?? sh.legacy) : undefined, suite = sh?.ciphers[0];
+            const row = {
+              client: s.client, serveur: s.server, ...(s.quic ? { transport: s.quic } : s.starttls ? { transport: 'TLS après STARTTLS' } : {}), ...(h?.sni ? { sni: h.sni } : {}), ...(h?.alpn.length ? { alpn: h.alpn.map((v) => v.toString('latin1')).join(',') } : {}),
+              ...(neg !== undefined ? { version: TLS_NAMES[neg] ?? `0x${neg.toString(16)}` } : {}), ...(suite !== undefined ? { suite: SUITES[suite] ?? `0x${suite.toString(16).padStart(4, '0')}` } : {}),
+              ...(c4 ? { ja4: c4.ja4 } : {}), ...(c3 ? { ja3: c3.hash } : {}), ...(s3 ? { ja3s: s3.hash } : {}),
+              ...(a.raw ? { ...(c4 ? { ja4_r: c4.raw } : {}), ...(c3 ? { ja3_chaine: c3.text } : {}), ...(s3 ? { ja3s_chaine: s3.text } : {}) } : {}),
+            };
+            if (c3) ja3Text.set(row, c3.text);
+            return row;
+          }).filter((r) => !f || f.test(Object.values(r).join(' ')));
+          // Ce qui n'a pas pu être lu est dit : ClientHello QUIC incomplet (paquets manquants), ou Initial non authentifié
+          const partial = sessions.filter((s) => !s.hello).length;
+          // group=true : une ligne par empreinte JA4 (un même client, ses connexions réunies, sans répétition)
+          let list: any[] = rows;
+          if (a.group) {
+            const by = new Map<string, { ja4: string; n: number; transport: Set<string>; sni: Set<string>; alpn: Set<string>; ja3: Set<string>; ja3t: Set<string>; servers: Set<string> }>();
+            for (const r of rows as any[]) { const k = r.ja4 ?? '—', g = by.get(k) ?? { ja4: k, n: 0, transport: new Set<string>(), sni: new Set<string>(), alpn: new Set<string>(), ja3: new Set<string>(), ja3t: new Set<string>(), servers: new Set<string>() }; g.n++; g.transport.add(r.transport ?? 'TLS'); if (r.sni) g.sni.add(r.sni); if (r.alpn) g.alpn.add(r.alpn); if (r.ja3) { g.ja3.add(r.ja3); g.ja3t.add(ja3Text.get(r) ?? ''); } g.servers.add(r.serveur); by.set(k, g); }
+            const few = (s: Set<string>, n = 6) => [...s].slice(0, n).join(', ') + (s.size > n ? ` … (${s.size} au total)` : '');
+            // JA3 multiples pour un même JA4 : l'ordre seul des extensions change-t-il (comme chez Chrome), ou autre chose ?
+            const why = (t: Set<string>) => (new Set([...t].map((x) => { const f2 = x.split(','); f2[2] = f2[2].split('-').sort().join('-'); return f2.join(','); })).size === 1 ? 'seul l’ordre des extensions change' : 'suites, extensions ou courbes différentes');
+            list = [...by.values()].sort((m, n) => n.n - m.n).map((g) => ({ ja4: g.ja4, connexions: g.n, transport: [...g.transport].join(', '), serveurs: g.servers.size, ...(g.sni.size ? { sni: few(g.sni) } : {}), ...(g.alpn.size ? { alpn: [...g.alpn].join(' | ') } : {}), ...(g.ja3.size ? { ja3: g.ja3.size === 1 ? [...g.ja3][0] : `${g.ja3.size} valeurs (${why(g.ja3t)})` } : {}) }));
+          }
+          const pg = page(list, a);
+          return { ...pg, ...(rows.length ? {} : { data: 'aucune poignée de main TLS lisible (TLS sur TCP, QUIC) dans cette capture' }), limits: [...pg.limits, ...(partial ? [`${partial} connexion(s) au ClientHello incomplet dans la capture (segments TCP ou paquets Initial QUIC manquants ou illisibles) : sans empreinte`] : [])] };
+        }
         case 'http': { const out: any[] = []; for (const q of fl.filter((z) => z.app === 'HTTP')) { const s = stream(p.packets, q.key); const rq = http(s.a), rs = http(s.b); rq.forEach((r, i) => { const h = r.head.split('\r\n'); out.push({ requete: h[0], hote: h.find((z) => /^host:/i.test(z))?.slice(6) ?? '', reponse: rs[i]?.head.split('\r\n')[0] ?? '', type: rs[i]?.head.match(/^content-type:\s*(.+)$/im)?.[1] ?? '', octets: rs[i]?.body.length ?? '' }); }); } return page(out.filter((q) => !f || f.test(q.requete + q.hote)), a); }
         case 'stream': { if (!a.flow) throw new InputError('Indiquez « flow » (voir view=flows).'); const k = fl.find((q) => q.key === a.flow) ?? fl.find((q) => q.key.includes(a.flow)); if (!k) throw new InputError('Flux introuvable.'); const s = stream(p.packets, k.key), show = (b: Buffer) => (a.as === 'hex' ? b.toString('hex', 0, 20000) : b.toString('utf8', 0, 60000).replace(/[^\x09\x0a\x0d\x20-\x7e -￿]/g, '.')); return { text: `── ${k.a} → ${k.b} (${s.a.length} octets)\n${show(s.a)}\n\n── ${k.b} → ${k.a} (${s.b.length} octets)\n${show(s.b)}` }; }
-      }
+      } })();
+      if (view) return { ...view, limits: [...(view.limits ?? []), ...p.notes] };
       const by: any = {}; for (const q of p.packets) by[q.proto ?? '?'] = (by[q.proto ?? '?'] ?? 0) + 1;
       return { data: { format: p.format, liaison: p.link, paquets: p.packets.length, debut: p.packets[0] && when(p.packets[0].ts), duree_s: p.packets.length ? Math.round((p.packets[p.packets.length - 1].ts - p.packets[0].ts) * 1000) / 1000 : 0, protocoles: by, conversations: fl.length, hotes: [...new Set(p.packets.flatMap((q) => [q.src, q.dst]))].filter(Boolean).length, notes: p.notes }, next: ['pcap view=flows', 'pcap view=dns', 'pcap view=tls', 'pcap view=http'] };
     },
@@ -248,8 +288,8 @@ export const formatTools: Tool[] = [
   { name: 'har', group: 'web', title: 'Archive HTTP / API', desc: 'HAR, mitmproxy, Fiddler (SAZ), qlog (QUIC/HTTP3), OpenAPI/Swagger, AsyncAPI, collection Postman, schéma GraphQL, trace Playwright : points d’accès, hôtes, authentification, actions.', input: { target: TARGET, filter: t.str('regex'), ...PAGE }, run: (a, c) => { const x = c.target(); let h0: any = null; if (x.data[0] === 0x50 && x.data[1] === 0x4b) { const z = archive(x), m = new Map(z.entries.map((e) => [e.path, e.read])); if (![...m.keys()].some((k) => /^raw[\\/]\d+_c\.txt$/i.test(k))) return { data: playwrightTrace(m) }; h0 = wrapErr(() => sazSessions(m)); } else if (isMitm(x.data)) h0 = wrapErr(() => mitmFlows(x.data)); if (h0) { const { liste, ...r } = harSummary(JSON.stringify(h0)), f = rx(a.filter); if (f) return page(liste.filter((q: any) => f.test(q.url)), a); return { data: { ...r, ...(h0.autres?.length ? { autres: h0.autres.slice(0, 100) } : {}) }, next: ['har filter=<regex>'] }; } const s = text(x); if (isQlog(s)) return { data: wrapErr(() => qlogSummary(s)) }; if (!/^\s*\{/.test(s)) { const eps = [...s.matchAll(/^ {2}(\/[^\s:]+):\s*$/gm)].map((m) => m[1]); return { data: { format: 'OpenAPI (YAML)', chemins: eps, operations: [...s.matchAll(/^ {4}(get|post|put|delete|patch):/gm)].length } }; } const j = json(x); if (j.log?.entries) { const h = harSummary(s), f = rx(a.filter); const { liste, ...r } = h; if (f) return page(liste.filter((q: any) => f.test(q.url)), a); return { data: r, next: ['har filter=<regex>'] }; } return { data: openApiSummary(j) }; } },
   { name: 'linux_kernel', group: 'firmware', title: 'Noyau Linux', desc: 'Configuration intégrée (IKCONFIG) d’un noyau, informations d’un module .ko.', input: { target: TARGET, filter: t.str('regex') }, run: (a, c) => { const x = c.target(), f = rx(a.filter), k = ikconfig(x.data); if (k) return { text: k.split('\n').filter((l) => !f || f.test(l)).join('\n') }; if (x.isNative && x.program.elf) { const s = x.program.elf.sections.find((q: any) => q.name === '.modinfo') as any; if (s) return { data: { modinfo: modinfo(x.data.subarray(s.offset, s.offset + s.size)), symboles_importes: x.program.imports.length } }; } const banner = x.data.toString('latin1').match(/Linux version [^\x00\n]{10,300}/)?.[0]; return { data: banner ?? 'Ni configuration intégrée ni module de noyau.' }; } },
   {
-    name: 'js', group: 'web', title: 'JavaScript', core: true, desc: 'Analyse (API, URL, imports, obfuscation), mise en forme, débundlage (webpack, Metro, Browserify, esbuild, Parcel…), graphe des modules et cycles, fonctions et appels, références à une variable, imports, exports (et leur comparaison), suivi d’un texte, désobfuscation statique sans exécution, source map, recherche, comparaison.',
-    input: { target: TARGET, view: t.oneOf(['analyze', 'beautify', 'modules', 'module', 'graph', 'functions', 'refs', 'imports', 'exports', 'trace', 'deobfuscate', 'sourcemap', 'search', 'compare', 'unbundle'] as const, 'vue', { def: 'analyze' }), name: t.str('module, fonction, variable (refs), texte (trace), ou position ligne:colonne (sourcemap)'), filter: t.str('regex'), other: t.str('autre fichier (compare) ou source map'), out: t.str('dossier ou fichier de sortie'), ...PAGE },
+    name: 'js', group: 'web', title: 'JavaScript', core: true, desc: 'Analyse (API, URL, imports, obfuscation), mise en forme, débundlage (webpack, Metro, Browserify, esbuild, Parcel…), graphe des modules et cycles, fonctions et appels, références à une variable, imports, exports (et leur comparaison), suivi d’un texte, désobfuscation statique sans exécution, source map, recherche, comparaison, routes (Expo Router, React Router, Vue, Angular, Next.js, serveur HTTP).',
+    input: { target: TARGET, view: t.oneOf(['analyze', 'beautify', 'modules', 'module', 'graph', 'functions', 'refs', 'imports', 'exports', 'trace', 'deobfuscate', 'sourcemap', 'search', 'compare', 'unbundle', 'routes'] as const, 'vue', { def: 'analyze' }), name: t.str('module, fonction, variable (refs), texte (trace), ou position ligne:colonne (sourcemap)'), filter: t.str('regex'), other: t.str('autre fichier (compare) ou source map'), out: t.str('dossier ou fichier de sortie'), ...PAGE },
     run: (a, c) => {
       const x = c.target(), src = text(x), f = rx(a.filter);
       const write = (p: string, data: string) => { c.session.need('write', 'l’écriture'); const o = c.session.path(p); if (existsSync(o)) throw new InputError(`« ${o} » existe déjà.`); mkdirSync(dirname(o), { recursive: true }); writeNew(o, data); return o; };
@@ -276,6 +316,7 @@ export const formatTools: Tool[] = [
           return page(m.sources.map((s: string, i: number) => ({ source: s, octets: m.sourcesContent?.[i]?.length ?? '' })).filter((q: any) => !f || f.test(q.source)), a);
         }
         case 'search': { if (!f) throw new InputError('Indiquez « filter ».'); const ast = wrapErr(() => parseJs(src)), out: any[] = [], ln: number[] = [0]; for (let i = src.indexOf('\n'); i >= 0; i = src.indexOf('\n', i + 1)) ln.push(i + 1); const line = (p: number) => { let lo = 0, hi = ln.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (ln[m] <= p) lo = m; else hi = m - 1; } return `${lo + 1}:${p - ln[lo]}`; }; walk(ast, (n) => { if (out.length > 3000) return false; const s = n.type === 'Identifier' ? n.name : n.type === 'Literal' && typeof n.value === 'string' ? n.value : n.type === 'TemplateElement' ? n.value.cooked : undefined; if (s !== undefined && f.test(s)) out.push({ position: line(n.start), genre: n.type === 'Identifier' ? 'identifiant' : 'chaîne', texte: String(s).slice(0, 160), contexte: src.slice(Math.max(0, n.start - 60), n.end + 60).replace(/\s+/g, ' ') }); }); return page(out, a); }
+        case 'routes': { const r = wrapErr(() => jsRoutes(src)), p = page(r.routes.filter((q) => !f || f.test(q.route)).map((q) => ({ route: q.route, ...(q.methode ? { methode: q.methode } : {}), genre: q.genre, source: q.source, ...(q.fichier ? { fichier: q.fichier } : {}) })), a); return { data: p.data, limits: [...p.limits, `cadres reconnus : ${r.cadres.join(', ') || 'aucun'}`, ...(r.non_montrees ? [`${r.non_montrees} route(s) au-delà de 5 000 non listées`] : [])] }; }
         case 'compare': { if (!a.other) throw new InputError('Indiquez « other ».'); const o = c.session.get(a.other); const r = wrapErr(() => compareJs(src, o.data.toString('utf8'))); c.session.current = x; return { data: r }; }
       }
       return { data: analyzeJs(src), next: ['js view=modules', 'js view=deobfuscate', 'js view=beautify'] };

@@ -5,7 +5,7 @@ import type { Program } from './program.ts';
 
 export interface DwarfFunc { addr: number; end: number; name: string; linkage: string; die: number; file: string; line: number; cu: number; external: boolean; noreturn: boolean }
 export interface DwarfVar { addr: number; name: string; die: number; cu: number }
-export interface Cu { off: number; end: number; die: number; version: number; addrSize: number; dw64: boolean; abbrev: number; name: string; dir: string; producer: string; lang: number; stmt: number; low: number; strOff: number; addrBase: number; rngBase: number }
+export interface Cu { off: number; end: number; die: number; version: number; addrSize: number; dw64: boolean; abbrev: number; name: string; dir: string; producer: string; dwo: string; lang: number; stmt: number; low: number; strOff: number; addrBase: number; rngBase: number }
 export interface Die { off: number; tag: number; parent: number; cu: number; name: string; type: number; size: number; kids: number[]; off2: number; spec: number; enc: number; val: bigint | null; upper: number; decl: boolean; bits: number; bitOff: number; dataBit: number; artificial: boolean }
 interface Abbrev { tag: number; kids: boolean; at: [number, number, number][] }
 
@@ -41,8 +41,8 @@ export class Dwarf {
       const end = h + len, version = b.u16(h), W = (x: number) => (dw64 ? b.n64(x) : b.u32(x)), w = dw64 ? 8 : 4;
       let abbrev: number, addrSize: number, die: number;
       if (version >= 5) { const ut = b.u8(h + 2); addrSize = b.u8(h + 3); abbrev = W(h + 4); die = h + 4 + w; if (ut === 4 || ut === 5) die += 8; else if (ut === 2 || ut === 6) die += 8 + w; } else { abbrev = W(h + 2); addrSize = b.u8(h + 2 + w); die = h + 3 + w; }
-      const cu: Cu = { off: o, end, die, version, addrSize, dw64, abbrev, name: '', dir: '', producer: '', lang: 0, stmt: -1, low: 0, strOff: dw64 ? 16 : 8, addrBase: dw64 ? 16 : 8, rngBase: 0 };
-      if (version >= 2 && version <= 5) { try { const a = this.#attrs(cu, die, true); Object.assign(cu, { strOff: a.n(0x72) ?? cu.strOff, addrBase: a.n(0x73) ?? a.n(0x2133) ?? cu.addrBase, rngBase: a.n(0x74) ?? 0 }); const r = this.#attrs(cu, die, false); cu.name = r.s(0x03); cu.dir = r.s(0x1b); cu.producer = r.s(0x25); cu.lang = r.n(0x13) ?? 0; cu.stmt = r.n(0x10) ?? -1; cu.low = r.n(0x11) ?? 0; this.cus.push(cu); } catch { this.warnings.push(`unité illisible à 0x${o.toString(16)}`); } }
+      const cu: Cu = { off: o, end, die, version, addrSize, dw64, abbrev, name: '', dir: '', producer: '', dwo: '', lang: 0, stmt: -1, low: 0, strOff: dw64 ? 16 : 8, addrBase: dw64 ? 16 : 8, rngBase: 0 };
+      if (version >= 2 && version <= 5) { try { const a = this.#attrs(cu, die, true); Object.assign(cu, { strOff: a.n(0x72) ?? cu.strOff, addrBase: a.n(0x73) ?? a.n(0x2133) ?? cu.addrBase, rngBase: a.n(0x74) ?? 0 }); const r = this.#attrs(cu, die, false); cu.name = r.s(0x03); cu.dir = r.s(0x1b); cu.producer = r.s(0x25); cu.dwo = r.s(0x76) || r.s(0x2130); cu.lang = r.n(0x13) ?? 0; cu.stmt = r.n(0x10) ?? -1; cu.low = r.n(0x11) ?? 0; this.cus.push(cu); } catch { this.warnings.push(`unité illisible à 0x${o.toString(16)}`); } }
       o = end;
     }
   }

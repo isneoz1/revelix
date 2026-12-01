@@ -87,7 +87,7 @@ export const symbolTools: Tool[] = [
     run: (a, c) => {
       const x = c.target(), d = dwarfOf(x), p = x.program, f = rx(a.filter);
       switch (a.view) {
-        case 'units': return page(d.cus.filter((u) => !f || f.test(u.name)).map((u, i) => ({ n: i, fichier: u.name, dossier: u.dir, langage: d.langName(u.lang), dwarf: u.version, producteur: u.producer.slice(0, 100) })), a);
+        case 'units': return page(d.cus.filter((u) => !f || f.test(u.name)).map((u, i) => ({ n: i, fichier: u.name, dossier: u.dir, langage: d.langName(u.lang), dwarf: u.version, producteur: u.producer.slice(0, 100), ...(u.dwo ? { dwo: u.dwo } : {}) })), a);
         case 'functions': return page(d.funcs.filter((g) => !f || f.test(g.name + ' ' + g.file)).map((g) => ({ adresse: p.fmt(g.addr), taille: g.end - g.addr, prototype: d.funcText(g), source: g.file ? `${g.file}:${g.line}` : '' })), a);
         case 'types': return page(d.types(f ?? undefined).map((q) => ({ genre: q.kind, nom: q.name, taille: q.size })), a);
         case 'type': { const q = d.types().filter((z) => z.name === a.name || z.name.endsWith('::' + a.name)); if (!q.length) throw new InputError(`Type introuvable : ${a.name}`); return { text: q.slice(0, 6).map((z) => d.typeText(z.off)).join('\n\n') }; }
@@ -97,7 +97,7 @@ export const symbolTools: Tool[] = [
       }
       const langs = new Map<string, number>();
       for (const u of d.cus) langs.set(d.langName(u.lang), (langs.get(d.langName(u.lang)) ?? 0) + 1);
-      return { data: { unites: d.cus.length, langages: [...langs].map(([k, v]) => `${k} (${v})`), producteurs: [...new Set(d.cus.map((u) => u.producer).filter(Boolean))].slice(0, 6), fonctions: d.funcs.length, variables: d.vars.length, types: d.types().length, sections: d.sections, avertissements: d.warnings.slice(0, 10) } };
+      return { data: { unites: d.cus.length, ...(d.cus.some((u) => u.dwo) ? { unites_squelettes_dwo: d.cus.filter((u) => u.dwo).length, fichiers_dwo: [...new Set(d.cus.map((u) => u.dwo).filter(Boolean))].slice(0, 20) } : {}), langages: [...langs].map(([k, v]) => `${k} (${v})`), producteurs: [...new Set(d.cus.map((u) => u.producer).filter(Boolean))].slice(0, 6), fonctions: d.funcs.length, variables: d.vars.length, types: d.types().length, sections: d.sections, avertissements: d.warnings.slice(0, 10) } };
     },
   },
   {

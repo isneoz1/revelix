@@ -16,9 +16,9 @@ export function parityRows(s) {
 export function parityMarkdown(rows) {
   const n = (k) => rows.filter((r) => r.kind === k).length;
   const line = (r) => `| \`${r.name}\` | ${r.kind === '-' ? 'non repris' : `${r.kind === '~' ? 'indirect : ' : ''}${r.to.map((t) => `\`${t.text.replace(/\s*\(.*?\)/, '')}\`${t.note ? ` (${t.note})` : ''}`).join(', ')}`} |`;
-  return `# Parité avec REA 6.10.1
+  return `# Parité avec REA 6.10.1 et 7.0.0
 
-Chaque outil de REA d'origine (263) et ce qui le remplace dans Revelix. Table vérifiée par \`tests/parity.test.ts\` : les outils, vues et actions cités existent.
+Chaque outil de REA d'origine (${rows.length} : les 263 de la version 6.10.1 et les 11 ajoutés par la 7.0.0) et ce qui le remplace dans Revelix. Table vérifiée par \`tests/parity.test.ts\` : les outils, vues et actions cités existent.
 
 - repris nativement : ${n('=')}
 - accessibles par la fédération ou un logiciel externe installé : ${n('~')}

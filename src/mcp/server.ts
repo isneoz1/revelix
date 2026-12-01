@@ -34,7 +34,7 @@ export class McpServer {
     if (this.profile === 'full') return [];
     const groups = Object.entries(GROUPS).map(([k, v]) => `${k} (${v})`).join(', ');
     return [
-      { name: 'find_tools', title: 'Chercher un outil', description: `Cherche parmi les ${this.reg.list().length} outils de REA (par mot-clé, français ou anglais, ou par groupe : ${groups}). Renvoie leur description et leurs paramètres, à utiliser avec call_tool.`, inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'mots-clés, nom ou groupe' }, limit: { type: 'integer', default: 12 } }, required: ['query'], additionalProperties: false }, annotations: { readOnlyHint: true, openWorldHint: false } },
+      { name: 'find_tools', title: 'Chercher un outil', description: `Cherche parmi les ${this.reg.list().length} outils de Revelix (par mot-clé, français ou anglais, ou par groupe : ${groups}). Renvoie leur description et leurs paramètres, à utiliser avec call_tool.`, inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'mots-clés, nom ou groupe' }, limit: { type: 'integer', default: 12 } }, required: ['query'], additionalProperties: false }, annotations: { readOnlyHint: true, openWorldHint: false } },
       { name: 'call_tool', title: 'Appeler un outil', description: 'Appelle n’importe quel outil Revelix par son nom (voir find_tools).', inputSchema: { type: 'object', properties: { name: { type: 'string' }, args: { type: 'object' } }, required: ['name'], additionalProperties: false } },
     ];
   }

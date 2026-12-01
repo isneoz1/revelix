@@ -40,13 +40,6 @@ export function valveVpk(b: Buffer): Archive {
   return { type: 'vpk', entries, notes: [`version ${ver}`, ...(other ? [`${other} fichiers dans d’autres archives`] : [])] };
 }
 export function wxapkg(b: Buffer): Archive { const n = b.readUInt32BE(14), entries: Entry[] = []; let p = 18; for (let i = 0; i < n && i < 100_000; i++) { const l = b.readUInt32BE(p), nm = b.toString('utf8', p + 4, p + 4 + l), o = b.readUInt32BE(p + 4 + l), s = b.readUInt32BE(p + 8 + l); entries.push({ path: nm.replace(/^\/+/, ''), size: s, read: () => b.subarray(o, o + s) }); p += 12 + l; } return { type: 'wxapkg', entries, notes: [] }; }
-export function ndsRom(b: Buffer): Archive {
-  const u = (o: number) => b.readUInt32LE(o), entries: Entry[] = [], part = (path: string, o: number, s: number) => { if (s && o + s <= b.length) entries.push({ path, size: s, read: () => b.subarray(o, o + s) }); };
-  part('arm9.bin', u(0x20), u(0x2c)); part('arm7.bin', u(0x30), u(0x3c)); part('entete.bin', 0, 0x200); part('banniere.bin', u(0x68), u(0x68) ? 0x840 : 0);
-  const fnt = u(0x40), fat = u(0x48), nf = u(0x4c) / 8, walk = (id: number, path: string, d: number): void => { const e = fnt + (id & 0xfff) * 8; let p = fnt + u(e), f = b.readUInt16LE(e + 4); for (let g = 0; g < 20_000 && d < 32; g++) { const t = b[p++]; if (!t) break; const l = t & 0x7f, nm = b.toString('latin1', p, p + l); p += l; const q = path ? `${path}/${nm}` : nm; if (t & 0x80) { const sub = b.readUInt16LE(p); p += 2; entries.push({ path: `data/${q}`, size: 0, dir: true, read: none }); walk(sub, q, d + 1); } else { if (f < nf) part(`data/${q}`, u(fat + f * 8), u(fat + f * 8 + 4) - u(fat + f * 8)); f++; } } };
-  try { if (fnt) walk(0xf000, '', 0); } catch { /* table des noms illisible */ }
-  return { type: 'nds', entries, notes: [z(b, 0, 12)] };
-}
 export function pfs0(b: Buffer, base = 0, prefix = '', hfs = false): Archive {
   const n = b.readUInt32LE(base + 4), ss = b.readUInt32LE(base + 8), es = hfs ? 64 : 24, st = base + 16 + n * es, data = st + ss, entries: Entry[] = [], notes: string[] = [];
   for (let i = 0; i < n && i < 10_000; i++) { const e = base + 16 + i * es, o = data + n64(b, e), s = n64(b, e + 8), nm = z(b, st + b.readUInt32LE(e + 16), 512); if (b.toString('latin1', o, o + 4) === 'HFS0') { const a = pfs0(b, o, `${prefix}${nm}/`, true); entries.push(...a.entries); } else entries.push({ path: prefix + nm, size: s, read: () => b.subarray(o, o + s) }); }

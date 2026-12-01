@@ -10,7 +10,7 @@ const ST: Record<number, string> = { 0x10: 'pe', 0x11: 'pic', 0x12: 'te', 0x13: 
 export interface UefiFile { guid: string; name: string; type: string; off: number; size: number; volume: string; sections: { kind: string; data: () => Buffer; size: number }[]; deps?: string }
 export interface UefiVol { off: number; size: number; fs: string; path: string }
 export class Uefi {
-  vols: UefiVol[] = []; files: UefiFile[] = []; warnings: string[] = []; vars: { name: string; guid: string; size: number; attrs: string; data: Buffer; state: string }[] = [];
+  vols: UefiVol[] = []; files: UefiFile[] = []; warnings: string[] = []; vars: { name: string; guid: string; size: number; attrs: string; data: Buffer; state: string }[] = []; stores: { off: number; size: number; auth: boolean; format: string; state: string }[] = [];
   constructor(b: Buffer) { this.#scan(b, 'racine', 0); }
   #scan(b: Buffer, path: string, depth: number) {
     for (let p = b.indexOf('_FVH', 0, 'latin1'); p >= 0; ) {
@@ -69,13 +69,38 @@ export class Uefi {
       const g = guid(b, p), auth = g === 'AAF32C78-947B-439A-A180-2E144EC37792', plain = g === 'DDCF3616-3275-4164-98B6-FE85707FFE7D';
       if (!auth && !plain) continue;
       const size = b.readUInt32LE(p + 16);
-      for (let q = p + 28, e = Math.min(b.length, p + size); q + 32 <= e;) { if (b.readUInt16LE(q) !== 0x55aa) break; const st = b[q + 2], at = b.readUInt32LE(q + 4), h = auth ? 60 : 32, ns = b.readUInt32LE(q + (auth ? 36 : 8)), ds = b.readUInt32LE(q + (auth ? 40 : 12)), vg = guid(b, q + (auth ? 44 : 16)); if (ns > 4096 || ds > e - q) break; this.vars.push({ name: b.toString('utf16le', q + h, q + h + ns).replace(/\0+$/, ''), guid: vg, size: ds, attrs: vattr(at), data: b.subarray(q + h + ns, q + h + ns + ds), state: st === 0x3f ? 'valide' : 'supprimée' }); q = (q + h + ns + ds + 3) & ~3; }
+      // En-tête du magasin EDK2 : format 0x5A (formaté), état 0xFE (sain)
+      this.stores.push({ off: p, size, auth, format: b[p + 20] === 0x5a ? 'formaté' : `0x${b[p + 20].toString(16)}`, state: b[p + 21] === 0xfe ? 'sain' : b[p + 21] === 0xff ? 'vierge' : `0x${b[p + 21].toString(16)}` });
+      for (let q = p + 28, e = Math.min(b.length, p + size); q + 32 <= e;) { if (b.readUInt16LE(q) !== 0x55aa) break; const st = b[q + 2], at = b.readUInt32LE(q + 4), h = auth ? 60 : 32, ns = b.readUInt32LE(q + (auth ? 36 : 8)), ds = b.readUInt32LE(q + (auth ? 40 : 12)), vg = guid(b, q + (auth ? 44 : 16)); if (ns > 4096 || ds > e - q) break; this.vars.push({ name: b.toString('utf16le', q + h, q + h + ns).replace(/\0+$/, ''), guid: vg, size: ds, attrs: vattr(at), data: b.subarray(q + h + ns, q + h + ns + ds), state: varState(st) }); q = (q + h + ns + ds + 3) & ~3; }
       p += Math.max(0, size - 4);
     }
     this.#nvar(b);
   }
   #nvar(b: Buffer) { for (let p = b.indexOf('NVAR', 0, 'latin1'), n = 0; p >= 0 && n < 5000; n++) { const size = b.readUInt16LE(p + 4), at = b[p + 9]; if (size < 11 || p + size > b.length) { p = b.indexOf('NVAR', p + 4, 'latin1'); continue; } if (at & 0x80) { let q = p + 10; let g = ''; if (!(at & 4)) q += 1; else { g = guid(b, q); q += 16; } if (!(at & 8)) { let nm: string; if (at & 2) { const e = b.indexOf(0, q); nm = b.toString('latin1', q, e); q = e + 1; } else { let e = q; while (e + 1 < p + size && (b[e] || b[e + 1])) e += 2; nm = b.toString('utf16le', q, e); q = e + 2; } if (nm && /^[\x20-\x7e]+$/.test(nm)) this.vars.push({ name: nm, guid: g, size: p + size - q, attrs: `0x${at.toString(16)}`, data: b.subarray(q, p + size), state: 'AMI NVAR' }); } } p = b.indexOf('NVAR', p + size, 'latin1'); } }
   archive(): Archive { const entries: Entry[] = []; for (const f of this.files) f.sections.forEach((s, i) => { if (s.kind === 'volume') return; entries.push({ path: `${(f.name || f.guid).replace(/[^\w.-]/g, '_')}/${s.kind}${i}.${s.kind === 'pe' ? 'efi' : s.kind === 'te' ? 'te' : 'bin'}`, size: s.size, method: f.type, read: s.data }); }); for (const v of this.vars) entries.push({ path: `nvram/${v.name.replace(/[^\w.-]/g, '_')}-${v.guid.slice(0, 8)}.bin`, size: v.size, read: () => v.data }); return { type: 'uefi', entries, notes: this.warnings.slice(0, 20) }; }
+}
+/** État d'une variable EDK2 (bits effacés au fil de sa vie : 0x7F en-tête seul, 0x3F ajoutée, ~0x01 transition de
+ *  suppression, ~0x02 supprimée). */
+const varState = (s: number) => (s === 0x3f ? 'valide' : s === 0x3e ? 'en cours de suppression (encore valide)' : s === 0x7f ? 'en-tête seul (écriture inachevée)' : !(s & 0x02) ? 'supprimée' : `état 0x${s.toString(16)}`);
+const EFI_GLOBAL = '8BE4DF61-93CA-11D2-AA0D-00E098032B8C', IMAGE_DB = 'D719B2CB-3D3A-4596-A3BC-DAD00E67656F';
+const SIGTYPE: Record<string, [string, number]> = { 'A5C059A1-94E4-4AA7-87B5-AB155C2BF072': ['X.509', 0], 'C1C41626-504C-4092-ACA9-41F936934328': ['SHA-256', 32], '826CA512-CF10-4AC9-B187-BE01496631BD': ['SHA-1', 20], '3C5766E8-269C-4E34-AA14-ED776E85B3B6': ['RSA-2048', 256], '3BD2A492-96C0-4079-B420-FCF98EF103ED': ['X.509 SHA-256', 48], '7076876E-80C2-4EE6-AAD2-28B349A6865B': ['X.509 SHA-384', 64], '446DBF63-2502-4CDA-BCFA-2465D2B0FE9D': ['X.509 SHA-512', 80], 'FF3E5307-9FD0-48C9-85F1-8AD56C701E01': ['SHA-384', 48], '093E0FAE-A6C4-4F50-9F1B-D41E2B89C19A': ['SHA-512', 64] };
+/** Listes de signatures EFI (EFI_SIGNATURE_LIST) d'une variable PK, KEK, db ou dbx : certificats et empreintes. */
+export function signatureLists(d: Buffer, certName: (der: Buffer) => string): { type: string; entrees: number; certificats?: string[]; empreintes?: string[] }[] {
+  const out: any[] = [];
+  for (let p = 0; p + 28 <= d.length && out.length < 256;) {
+    const t = guid(d, p), ls = d.readUInt32LE(p + 16), hs = d.readUInt32LE(p + 20), ss = d.readUInt32LE(p + 24);
+    if (ls < 28 || p + ls > d.length || ss < 16) break;
+    const k = SIGTYPE[t]?.[0] ?? t, n = Math.floor((ls - 28 - hs) / ss), row: any = { type: k, entrees: n };
+    for (let i = 0; i < n && i < 2000; i++) {
+      const o = p + 28 + hs + i * ss + 16, v = d.subarray(o, o + ss - 16);
+      if (k === 'X.509') (row.certificats ??= []).push(certName(v));
+      else if (i < 50) { const h = v.toString('hex'); (row.empreintes ??= []).push(h === 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' ? `${h} (SHA-256 de la chaîne vide : entrée de remplissage, ne révoque rien)` : h); }
+    }
+    if (n > 50 && row.empreintes) row.empreintes_non_montrees = n - 50;
+    out.push(row);
+    p += ls;
+  }
+  return out;
 }
 const vattr = (a: number) => [[1, 'NV'], [2, 'BS'], [4, 'RT'], [8, 'HR'], [0x20, 'AT']].filter(([x]) => a & (x as number)).map(([, n]) => n).join('+');
 function depex(b: Buffer): string { const o: string[] = []; for (let p = 0; p < b.length;) { const c = b[p++]; if (c <= 2) { o.push(`${['BEFORE', 'AFTER', 'PUSH'][c]} ${guid(b, p)}`); p += 16; } else if (c === 8) break; else o.push(['', '', '', 'AND', 'OR', 'NOT', 'TRUE', 'FALSE', 'END', 'SOR'][c] ?? `0x${c.toString(16)}`); } return o.join(' '); }

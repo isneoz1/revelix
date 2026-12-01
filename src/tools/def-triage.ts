@@ -1,5 +1,7 @@
 // Triage, YARA, rapport, schémas protobuf, traitements par lots et tâches de fond.
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { denoAt } from '../formats/deno.ts';
 import { createRequire } from 'node:module';
 import { gunzipSync } from 'node:zlib';
 import { join, relative } from 'node:path';
@@ -23,14 +25,26 @@ let yx: any;
 /** YARA-X embarqué (WebAssembly). */
 function yara(): any { if (!yx) { const req = createRequire(import.meta.url), m = req('@virustotal/yara-x'); m.initSync({ module: readFileSync(req.resolve('@virustotal/yara-x').replace(/yara_x_js\.js$/, 'yara_x_js_bg.wasm')) }); yx = m; } return yx; }
 export function yaraScan(rules: { name: string; text: string }[], data: Uint8Array, timeoutMs: number): { hits: any[]; warnings: string[] } {
-  const y = yara(), c = new y.Compiler();
-  for (const r of rules) { c.newNamespace(r.name.replace(/\W/g, '_') || 'defaut'); try { c.addSource(r.text); } catch (e: any) { throw new InputError(`Règle YARA invalide (${r.name}) : ${e.message ?? e}`); } }
+  const y = yara(), c = new y.Compiler(), ns = new Map<string, { name: string; sha256: string }>();
+  for (const r of rules) { const n = r.name.replace(/\W/g, '_') || 'defaut'; ns.set(n, { name: r.name, sha256: createHash('sha256').update(r.text).digest('hex') }); c.newNamespace(n); try { c.addSource(r.text); } catch (e: any) { throw new InputError(`Règle YARA invalide (${r.name}) : ${e.message ?? e}`); } }
   if (c.errors?.length) throw new InputError(`Règle YARA invalide : ${c.errors.slice(0, 3).join('\n')}`);
-  const w = [...(c.warnings ?? [])], built = c.build(), s = built.scanner();
+  const w = [...(c.warnings ?? [])].map(String), built = c.build(), s = built.scanner(), CAP = 1000;
   s.setTimeoutMs(timeoutMs);
-  s.setMaxMatchesPerPattern(64);
+  s.setMaxMatchesPerPattern(CAP);
   const r = s.scan(data), list = r.matchingRules ?? r.matches ?? r.rules ?? [];
-  const hits = list.map((m: any) => ({ regle: m.identifier ?? m.name ?? m.rule, espace: m.namespace, etiquettes: m.tags ?? [], meta: m.metadata ?? m.meta, motifs: (m.patterns ?? m.strings ?? []).flatMap((q: any) => (q.matches ?? []).slice(0, 8).map((z: any) => ({ motif: q.identifier ?? q.name, decalage: '0x' + Number(z.offset ?? z.range?.start ?? z[0] ?? 0).toString(16), longueur: Number(z.length ?? ((z.range?.end ?? 0) - (z.range?.start ?? 0))) }))).slice(0, 60) }));
+  // Chaque correspondance est comptée ; 200 sont montrées par règle, le reste est compté, jamais écarté en silence
+  const hits = list.map((m: any) => {
+    const shown: any[] = [], capped: string[] = [];
+    let total = 0;
+    for (const q of m.patterns ?? m.strings ?? []) {
+      const ms = q.matches ?? [], id = q.identifier ?? q.name;
+      total += ms.length;
+      if (ms.length >= CAP) capped.push(id);
+      for (const z of ms) if (shown.length < 200) shown.push({ motif: id, decalage: '0x' + Number(z.offset ?? z.range?.start ?? z[0] ?? 0).toString(16), longueur: Number(z.length ?? ((z.range?.end ?? 0) - (z.range?.start ?? 0))) });
+    }
+    const src = ns.get(m.namespace);
+    return { regle: m.identifier ?? m.name ?? m.rule, espace: m.namespace, ...(src ? { fichier_regles: src.name, sha256_regles: src.sha256 } : {}), etiquettes: m.tags ?? [], meta: m.metadata ?? m.meta, correspondances: total, motifs: shown, ...(total > shown.length ? { non_montrees: total - shown.length } : {}), ...(capped.length ? { plafond_atteint: `${capped.join(', ')} : ${CAP} correspondances au plus par motif, il peut y en avoir davantage` } : {}) };
+  });
   s.free?.();
   return { hits, warnings: w };
 }
@@ -73,6 +87,118 @@ function html(x: Target, r: any): string {
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rapport ${esc(x.name)}</title><style>:root{color-scheme:light dark;--a:#b9501b}body{font:14px/1.5 "Segoe UI",system-ui,sans-serif;max-width:1200px;margin:0 auto;padding:24px}h1{margin-bottom:4px}h2{border-bottom:2px solid var(--a);padding-bottom:4px;margin-top:32px}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:4px 10px 4px 0;border-bottom:1px solid #8884;overflow-wrap:anywhere}th{white-space:nowrap;color:#888}td{font-family:Consolas,monospace;font-size:13px}.s{overflow-x:auto}nav a{margin-right:12px;color:var(--a)}</style></head><body><h1>${esc(x.name)}</h1><p>${esc(x.ident.desc)} — ${human(x.data.length)} — généré par Revelix le ${new Date().toISOString().slice(0, 10)}. Analyse statique, sans exécution.</p><nav>${Object.keys(r).map((k) => `<a href="#${k}">${esc(title(k))}</a>`).join('')}</nav>${Object.entries(r).map(([k, v]) => `<h2 id="${k}">${esc(title(k))}</h2>${block(v)}`).join('')}</body></html>`;
 }
 
+// ───── explain : un fichier expliqué en langage simple ─────
+const SCRIPT = /^(?:ps1|psm1|vbs|vba|js|jse|hta|bat|cmd|wsf|sh|py|lua|php)$/;
+/** Indices qui méritent l'attention (poids) et ce qu'ils veulent dire, en mots simples. */
+const WATCH: [RegExp, number, string][] = [
+  [/^T1055/, 3, 'il sait agir à l’intérieur d’autres programmes (injection)'],
+  [/^T1056\.001/, 3, 'il peut observer ce qui est tapé au clavier'],
+  [/^T1555/, 3, 'il lit des mots de passe enregistrés'],
+  [/^T1113/, 2, 'il peut faire des captures d’écran'],
+  [/^T1547\.001/, 2, 'il cite les clés de démarrage automatique de Windows'],
+  [/^T1543\.003/, 2, 'il peut créer ou modifier un service Windows'],
+  [/^T1053/, 2, 'il peut programmer des tâches'],
+  [/^T1622/, 2, 'il vérifie s’il est observé par un débogueur'],
+  [/^T1497/, 2, 'il cherche à savoir s’il tourne dans une machine virtuelle'],
+  [/^T1547\.006/, 3, 'il charge des modules dans le noyau'],
+  [/^T1027\.007/, 3, 'il cache les fonctions Windows qu’il appelle'],
+];
+async function explainTarget(x: Target, c: Ctx, reg: Registry): Promise<{ text: string; data: any; next: string[]; limits: string[] }> {
+  // Une étape qui échoue est dite (explication partielle), jamais tue
+  const failed: string[] = [];
+  const call = async (tool: string, args: any = {}) => { try { return (await reg.call(tool, { target: x.id, ...args }, c.session, { signal: c.signal, raw: true })).out.data; } catch (e: any) { if (c.signal.aborted) throw e; failed.push(`${tool} : ${String(e?.message ?? e).split('\n')[0]}`); return undefined; } };
+  const out: string[] = [], points: { w: number; why: string }[] = [], next: string[] = [];
+  const plural = (n: number, s: string, p = s + 's') => `${n} ${n > 1 ? p : s}`;
+  const list = (l: string[], n = 8) => (l.length > n ? `${l.slice(0, n).join(', ')}, et ${l.length - n} autre(s)` : l.join(', '));
+  out.push(`${x.name} : ${x.ident.desc}, ${human(x.data.length)}.`);
+  // Signature
+  c.progress(1, 8, 'signature');
+  const s0 = (await call('verify_signature'))?.signatures?.[0], who = (s: string) => /CN=([^,]+)/.exec(s ?? '')?.[1] ?? /O=([^,]+)/.exec(s ?? '')?.[1] ?? s;
+  if (s0?.verdict) {
+    if (/MODIFIÉ|INVALIDE/.test(s0.verdict)) { out.push(`Signature : PROBLÈME — ${s0.verdict}. Le fichier n’est plus exactement celui qui a été signé.`); points.push({ w: 4, why: 'signature invalide ou fichier modifié après la signature' }); }
+    else if (/ABSENT DES CATALOGUES/.test(s0.verdict)) { out.push('Signature : le fichier se présente comme un composant de Microsoft, mais aucun catalogue de ce système ne le connaît (modifié, ou d’une autre version de Windows).'); points.push({ w: 2, why: 'fichier « de Microsoft » absent des catalogues' }); }
+    else if (/valide/.test(s0.verdict)) out.push(`Signature : valide, au nom de ${who(s0.signataire)}${s0.horodatage ? `, apposée le ${String(s0.horodatage).slice(0, 10)}` : ''} ; le fichier est intact depuis.`);
+    else if (/^non signé|^format sans signature/.test(s0.verdict) && x.isNative && x.program.pe) { out.push('Signature : aucune. On ne peut pas savoir par ce moyen qui a produit ce programme.'); points.push({ w: 1, why: 'programme Windows non signé' }); }
+  }
+  if (x.isNative) {
+    c.progress(2, 8, 'capacités');
+    const tr = await call('triage');
+    const comp = (tr?.compilateurs ?? []).map((q: any) => q.nom), pack = (tr?.empaqueteurs ?? []).map((q: any) => q.nom);
+    if (comp.length) out.push(`Fabriqué avec : ${list(comp, 4)}.`);
+    if (pack.length) { out.push(`Il est compressé ou protégé (${list(pack, 3)}) : une partie de son vrai contenu n’apparaît qu’à l’exécution.`); points.push({ w: 2, why: 'programme compressé ou protégé' }); }
+    else if ((tr?.entropie ?? 0) > 7.2) { out.push('Son contenu est très dense (entropie élevée) : une partie pourrait être compressée ou chiffrée.'); points.push({ w: 1, why: 'contenu très dense' }); }
+    const caps = (tr?.capacites ?? []) as { capacite: string; attack: string[] }[];
+    if (caps.length) out.push(`Ce qu’il peut faire (d’après les fonctions qu’il utilise) : ${list(caps.map((k) => k.capacite), 10)}.`);
+    const tech = (tr?.techniques_attack ?? []) as string[];
+    if (tech.length) out.push(`Techniques MITRE ATT&CK correspondantes : ${list(tech, 8)}.`);
+    for (const [re, w, why] of WATCH) if (tech.some((q) => re.test(q))) points.push({ w, why });
+    c.progress(4, 8, 'protections');
+    const h = await call('hardening');
+    if (h) {
+      const missing = Object.entries(h).filter(([k, v]) => v === false && /^(?:ASLR|DEP|CFG|NX|canari de pile|cookie de pile)$/.test(k)).map(([k]) => k);
+      if (h.PIE === 'non') missing.push('PIE');
+      if (h.RELRO === 'aucun') missing.push('RELRO');
+      if (missing.length) { out.push(`Protections absentes contre l’exploitation de failles : ${missing.join(', ')}.`); if (missing.some((m) => /ASLR|DEP|NX/.test(m))) points.push({ w: 1, why: 'protections de base absentes' }); }
+      else out.push('Protections de base contre l’exploitation de failles : présentes.');
+    }
+    next.push('triage', 'syscalls', 'decompile func=…', 'hooks');
+  } else if (x.ident.type === 'apk') {
+    c.progress(2, 8, 'application');
+    const d = await call('android');
+    if (d) {
+      out.push(`Application Android « ${d.libelle ?? d.paquet} » (${d.paquet}, version ${d.version ?? '?'}), pour Android ${d.sdk?.min ?? '?'} et plus.`);
+      const dang = (d.permissions ?? []).filter((q: any) => /dangereuse|spéciale|dangerous|signature/.test(q.niveau ?? '')).map((q: any) => String(q.nom).replace(/^android\.permission\./, ''));
+      if (dang.length) { out.push(`Elle demande ${plural(dang.length, 'autorisation sensible', 'autorisations sensibles')} : ${list(dang, 10)}.`); if (dang.some((q: string) => /SMS|CALL_LOG|READ_CONTACTS|RECORD_AUDIO|ACCESSIBILITY|BIND_DEVICE_ADMIN|CAMERA|LOCATION/.test(q))) points.push({ w: 2, why: 'autorisations très sensibles (SMS, contacts, micro, caméra, position…)' }); }
+      const exp = Object.values(d.composants ?? {}).flat().filter((q: any) => q?.exporte).length;
+      if (exp) out.push(`${plural(exp, 'composant', 'composants')} accessible(s) aux autres applications.`);
+      if (d.drapeaux?.debuggable) { out.push('Elle est compilée en mode « déboguable » (inhabituel pour une version publiée).'); points.push({ w: 2, why: 'application déboguable' }); }
+      if (d.cadriciels?.length) out.push(`Construite avec : ${list(d.cadriciels, 5)}.`);
+    }
+    next.push('android view=permissions', 'android view=jni', 'hooks at=…');
+  } else if (SCRIPT.test(x.ident.type) || /\.(ps1|vbs|js|jse|hta|bat|cmd|wsf)$/i.test(x.name)) {
+    c.progress(2, 8, 'script');
+    const d = await call('deobfuscate');
+    if (d) {
+      const layers = (d.couches ?? []).length;
+      out.push(`Script ${d.langage ?? ''}${layers > 1 ? `, masqué en ${layers} couches successives` : ''}.`.replace(' ,', ','));
+      if (layers > 1) points.push({ w: 2, why: 'script volontairement masqué' });
+      if (d.comportements?.length) { out.push(`Ce qu’il fait une fois démasqué : ${list(d.comportements, 8)}.`); if (d.comportements.some((q: string) => /télécharg|exécut|lance|download/i.test(q))) points.push({ w: 2, why: 'télécharge ou lance d’autres programmes' }); }
+    }
+    next.push('deobfuscate', 'iocs');
+  } else if (['archive', 'firmware', 'filesystem'].includes(x.ident.category)) {
+    c.progress(2, 8, 'contenu');
+    const l = await call('unpack');
+    if (Array.isArray(l)) { const exe = l.filter((e: any) => /\.(exe|dll|sys|so|dylib|apk|jar|ps1|vbs|js|bat|cmd|scr|msi)$/i.test(e.chemin ?? '')); out.push(`Archive de ${plural(l.length, 'élément')}${exe.length ? `, dont ${plural(exe.length, 'programme ou script', 'programmes ou scripts')} (${list(exe.map((e: any) => e.chemin), 5)})` : ''}.`); }
+    next.push('unpack', 'extract_firmware out=…', 'sbom');
+  }
+  // Réseau, secrets, composants
+  c.progress(5, 8, 'indicateurs');
+  const io = await call('iocs');
+  if (io && typeof io === 'object') {
+    // Adresses complètes d'abord ; domaines seuls s'ils sont plausibles (pas un fragment de données binaires : « q8g.eu »)
+    const urls = (io.url ?? []).filter((q: any) => !q.benin).map((q: any) => q.valeur), plausible = (dm: string) => { const l = dm.split('.'), sld = l[l.length - 2] ?? ''; return dm === dm.toLowerCase() && sld.length >= 4 && !/\d/.test(sld) && !urls.some((u: string) => u.includes(dm)); };
+    // Adresse IP : pas un numéro de version (1.2.1.3)
+    const ipOk = (v: string) => v.includes(':') || v.split('.').some((o) => Number(o) >= 10);
+    const net = [...urls, ...(io.domaine ?? []).filter((q: any) => !q.benin && plausible(q.valeur)).map((q: any) => q.valeur), ...['ipv4', 'ipv6'].flatMap((k) => (io[k] ?? []).filter((q: any) => !q.benin && ipOk(q.valeur)).map((q: any) => q.valeur))];
+    if (net.length) out.push(`Adresses réseau qu’il mentionne : ${list(net, 6)} (liste complète : iocs).`);
+  }
+  const sec = await call('secrets');
+  if (Array.isArray(sec) && sec.length) { out.push(`Il contient ${plural(sec.length, 'secret apparent', 'secrets apparents')} (clés, jetons, mots de passe) qui ne devraient pas s’y trouver.`); points.push({ w: 1, why: 'secrets laissés dans le fichier' }); }
+  c.progress(7, 8, 'composants');
+  const sb = (x.isNative || ['archive'].includes(x.ident.category) || x.ident.type === 'apk') ? await call('sbom', { limit: 100000 }) : undefined;
+  if (sb && typeof sb.composants === 'number' && sb.composants && Array.isArray(sb.liste)) {
+    // Composants embarqués (bibliothèques intégrées) et dépendances (bibliothèques du système qu'il appelle) : deux choses distinctes
+    const emb = sb.liste.filter((r: any) => r.origine !== 'dépendance dynamique'), dyn = sb.liste.length - emb.length;
+    if (emb.length) out.push(`Il embarque ${plural(emb.length, 'composant identifié', 'composants identifiés')} (${list(emb.slice(0, 5).map((r: any) => `${r.composant}${r.version && r.version !== '—' ? ' ' + r.version : ''}`), 5)}) ; « sbom vulns=true » cherche leurs failles connues.`);
+    if (dyn) out.push(`Il s’appuie sur ${plural(dyn, 'bibliothèque')} ${emb.length ? 'du système' : 'du système (dépendances)'}.`);
+  }
+  // Niveau d'attention
+  const score = points.reduce((s, p) => s + p.w, 0), level = score >= 4 ? 'élevé' : score >= 2 ? 'à examiner' : 'faible';
+  out.push('', `Niveau d’attention : ${level.toUpperCase()}${points.length ? ` — ${points.map((p) => p.why).join(' ; ')}` : ' — aucun indice particulier'}.`, 'Ce sont des indices tirés de l’analyse du fichier sans l’exécuter, pas une preuve : un logiciel légitime peut en réunir plusieurs.');
+  if (failed.length) out.push(`Explication partielle : ${plural(failed.length, 'étape n’a', 'étapes n’ont')} pas pu être menée(s) (${failed.map((f) => f.split(' : ')[0]).join(', ')}).`);
+  return { text: out.join('\n'), data: { niveau: level, indices: points.map((p) => p.why), explication: out.filter(Boolean) }, next: [...next, 'report'], limits: failed.map((f) => `étape impossible — ${f}`) };
+}
+
 export const triageTools = (reg: Registry): Tool[] => [
   {
     name: 'yara', group: 'triage', title: 'YARA', core: true, desc: 'Analyse avec des règles YARA (moteur YARA-X embarqué) : règles en texte, fichier ou dossier ; sur la cible ou sur tous les fichiers d’un dossier.',
@@ -82,11 +208,11 @@ export const triageTools = (reg: Registry): Tool[] => [
       if (a.rules) rules.push({ name: 'defaut', text: a.rules });
       if (a.file) { const f = c.session.path(a.file); if (!existsSync(f)) throw new InputError(`Introuvable : ${f}`); if (statSync(f).isDirectory()) { const l: string[] = []; walk(f, l, 5000); for (const q of l) if (/\.yara?$/i.test(q)) rules.push({ name: relative(f, q), text: readFileSync(q, 'utf8') }); } else rules.push({ name: f.split(/[\\/]/).pop()!, text: readFileSync(f, 'utf8') }); }
       if (!rules.length) throw new InputError('Indiquez rules ou file.');
-      if (!a.path) { const x = c.target(), r = yaraScan(rules, x.data, a.timeout * 1000); return { data: r.hits.length ? r.hits.map((h) => ({ ...h, motifs: h.motifs.map((m: any) => ({ ...m, adresse: x.isNative && x.program.fromFileOff(Number(m.decalage)) >= 0 ? x.program.fmt(x.program.fromFileOff(Number(m.decalage))) : '' })) })) : 'aucune règle ne correspond', limits: r.warnings.length ? [`${r.warnings.length} avertissement(s) de compilation`] : [] }; }
-      const root = c.session.path(a.path), l: string[] = [], out: any[] = [];
+      if (!a.path) { const x = c.target(), r = yaraScan(rules, x.data, a.timeout * 1000); return { data: r.hits.length ? r.hits.map((h) => ({ ...h, motifs: h.motifs.map((m: any) => ({ ...m, adresse: x.isNative && x.program.fromFileOff(Number(m.decalage)) >= 0 ? x.program.fmt(x.program.fromFileOff(Number(m.decalage))) : '' })) })) : 'aucune règle ne correspond', limits: r.warnings.map((x) => `avertissement de compilation : ${x}`) }; }
+      const root = c.session.path(a.path), l: string[] = [], out: any[] = [], unread: string[] = [], big: string[] = [];
       walk(root, l, a.max);
-      for (let i = 0; i < l.length; i++) { if (c.signal.aborted) break; c.progress(i, l.length, l[i]); try { if (statSync(l[i]).size > 256 << 20) continue; const r = yaraScan(rules, readFileSync(l[i]), a.timeout * 1000); if (r.hits.length) out.push({ fichier: relative(root, l[i]), regles: r.hits.map((h) => h.regle) }); } catch (e: any) { if (e instanceof InputError) throw e; } await new Promise((r) => setImmediate(r)); }
-      return { data: out.length ? out : 'aucune correspondance', limits: [`${l.length} fichiers examinés`] };
+      for (let i = 0; i < l.length; i++) { if (c.signal.aborted) break; c.progress(i, l.length, l[i]); try { if (statSync(l[i]).size > 256 << 20) { big.push(relative(root, l[i])); continue; } const r = yaraScan(rules, readFileSync(l[i]), a.timeout * 1000); if (r.hits.length) out.push({ fichier: relative(root, l[i]), regles: r.hits.map((h) => h.regle), correspondances: r.hits.reduce((t, h) => t + h.correspondances, 0) }); } catch (e: any) { if (e instanceof InputError) throw e; unread.push(relative(root, l[i])); } await new Promise((r) => setImmediate(r)); }
+      return { data: out.length ? out : 'aucune correspondance', limits: [`${l.length - unread.length - big.length} fichier(s) examiné(s) sur ${l.length}`, ...(big.length ? [`${big.length} fichier(s) de plus de 256 Mio non analysés : ${big.slice(0, 10).join(', ')}${big.length > 10 ? ', …' : ''}`] : []), ...(unread.length ? [`${unread.length} fichier(s) illisibles : ${unread.slice(0, 10).join(', ')}${unread.length > 10 ? ', …' : ''}`] : []), ...(c.signal.aborted ? ['analyse interrompue avant la fin'] : [])] };
     },
   },
   { name: 'crypto', group: 'triage', title: 'Cryptographie', core: true, desc: 'Constantes de chiffrement, d’empreinte, de contrôle, de codage et de compression, avec les fonctions qui les utilisent.', input: { target: TARGET }, run: (_a, c) => { const x = c.target(), l = findCrypto(x); return { data: l.length ? l.map((h) => ({ constante: h.name, famille: h.family, adresse: h.addr >= 0 && x.isNative ? x.program.fmt(h.addr) : '', decalage: '0x' + h.off.toString(16), forme: h.how, fonctions: h.funcs })) : 'aucune constante connue' }; } },
@@ -164,5 +290,11 @@ export const triageTools = (reg: Registry): Tool[] => [
       return { text: reg.format(j.result).text, noEvidence: true };
     },
   },
-  { name: 'guide', group: 'workflow', title: 'Mode d’emploi', desc: 'Que faire avec cette cible : suite d’outils conseillée selon son type.', input: { target: TARGET }, run: (_a, c) => { const x = c.target(), T: Record<string, string[]> = { native: ['triage', 'inspect', 'hardening', 'symbols', 'functions sort=size', 'strings kind=url', 'crypto', 'classes', 'decompile func=…', 'xrefs at=…', 'emulate func=…', 'diff other=…', 'report'], rust: ['rust_info', 'rust_functions', 'rust_decompile func=…', 'rust_project out=…'], go: ['go', 'go view=packages', 'go view=types', 'functions filter=main'], dotnet: ['dotnet', 'dotnet view=types', 'dotnet view=type name=…', 'dotnet view=export out=…'], java: ['java', 'java view=classes', 'java view=class name=…', 'java view=export out=…'], android: ['android', 'android view=manifest', 'android view=signature', 'android view=class name=…', 'android view=jni', 'protobuf_schemas', 'secrets'], ios: ['ios', 'ios view=open', 'classes', 'secrets'], archive: ['unpack', 'unpack action=open path=…', 'extract_firmware out=…', 'scan_embedded'], js: ['js', 'js view=modules', 'js view=deobfuscate', 'secrets'], other: ['identify', 'decode', 'strings', 'scan_embedded', 'yara rules=…'] }; const l: string[] = []; if (x.isNative) { l.push(...T.native); const b = x.data; if (b.includes('/rustc/')) l.push(...T.rust); if (b.includes('Go build') || b.includes('.gopclntab')) l.push(...T.go); } else l.push(...(T[({ dotnet: 'dotnet', jar: 'java', war: 'java', class: 'java', apk: 'android', dex: 'android', ipa: 'ios', js: 'js', ts: 'js' } as any)[x.ident.type] ?? (['archive', 'firmware', 'filesystem'].includes(x.ident.category) ? 'archive' : 'other')] ?? T.other)); return { data: { cible: `${x.name} — ${x.ident.desc}`, etapes: l, groupes: Object.entries(GROUPS).map(([k, v]) => `${k} : ${v}`) }, noEvidence: true }; } },
+  {
+    name: 'explain', group: 'workflow', title: 'Explication en clair', core: true, slow: true,
+    desc: 'Explique un fichier en langage simple, pour quelqu’un qui n’est pas spécialiste : ce que c’est, qui l’a signé, ce qu’il peut faire (et les techniques MITRE ATT&CK correspondantes), avec qui il communique, ce qu’il embarque, quelles protections lui manquent, et un niveau d’attention justifié par des indices nommés (jamais une preuve). Programmes de tous systèmes, applications Android, scripts, archives.',
+    input: { target: TARGET },
+    run: async (_a, c) => explainTarget(c.target(), c, reg),
+  },
+  { name: 'guide', group: 'workflow', title: 'Mode d’emploi', desc: 'Que faire avec cette cible : suite d’outils conseillée selon son type.', input: { target: TARGET }, run: (_a, c) => { const x = c.target(), T: Record<string, string[]> = { native: ['triage', 'inspect', 'hardening', 'symbols', 'functions sort=size', 'strings kind=url', 'crypto', 'classes', 'decompile func=…', 'xrefs at=…', 'emulate func=…', 'diff other=…', 'report'], rust: ['rust_info', 'rust_functions', 'rust_decompile func=…', 'rust_project out=…'], go: ['go', 'go view=packages', 'go view=types', 'functions filter=main'], dotnet: ['dotnet', 'dotnet view=types', 'dotnet view=type name=…', 'dotnet view=export out=…'], java: ['java', 'java view=classes', 'java view=class name=…', 'java view=export out=…'], android: ['android', 'android view=manifest', 'android view=signature', 'android view=class name=…', 'android view=jni', 'protobuf_schemas', 'secrets'], ios: ['ios', 'ios view=open', 'classes', 'secrets'], archive: ['unpack', 'unpack action=open path=…', 'extract_firmware out=…', 'scan_embedded'], js: ['js', 'js view=modules', 'js view=routes', 'js view=deobfuscate', 'secrets'], other: ['identify', 'decode', 'strings', 'scan_embedded', 'yara rules=…'] }; const l: string[] = []; if (x.isNative) { l.push(...T.native); const b = x.data; if (b.includes('/rustc/')) l.push(...T.rust); if (b.includes('Go build') || b.includes('.gopclntab')) l.push(...T.go); } else l.push(...(T[({ dotnet: 'dotnet', jar: 'java', war: 'java', class: 'java', apk: 'android', dex: 'android', ipa: 'ios', js: 'js', ts: 'js' } as any)[x.ident.type] ?? (['archive', 'firmware', 'filesystem'].includes(x.ident.category) ? 'archive' : 'other')] ?? T.other)); const first: Record<string, string[]> = { esp: ['firmware'], md: ['decode', 'unpack'], n64: ['decode', 'unpack'], nds: ['decode', 'unpack'], xar: ['package'], uefi: ['uefi'], uefifv: ['uefi'], labview: ['decode', 'unpack'] }; if (first[x.ident.type]) l.unshift(...first[x.ident.type].filter((q) => !l.includes(q))); if (x.isNative && denoAt(x.data) >= 0) l.unshift('decode', 'unpack'); return { data: { cible: `${x.name} — ${x.ident.desc}`, etapes: l, groupes: Object.entries(GROUPS).map(([k, v]) => `${k} : ${v}`) }, noEvidence: true }; } },
 ];

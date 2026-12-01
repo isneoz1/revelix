@@ -6,6 +6,20 @@ import { asl, binaryCookies, bsm, mlocate, msiecf, prefetch, systemdJournal, tzi
 import { gameInfo } from './game.ts';
 import { aeaInfo } from '../archive/extra.ts';
 import { ocamlBytecode } from '../managed/ocaml.ts';
+import { bink, dds, glb, ktx, vkPipelineCache, type AssetInfo } from './assets.ts';
+import { megaDrive, n64Rom, ndsLayout } from './roms.ts';
+import { labview, rsrcAll } from './labview.ts';
+import { denoAt, denoStandalone } from './deno.ts';
+import { auditd, k8sAudit } from './auditlog.ts';
+
+const ASSETS: Record<string, (b: Buffer) => AssetInfo> = { dds, ktx, glb, bink, vkcache: vkPipelineCache };
+/** Ressource à régions : faits d'en-tête, régions déclarées (extractibles par unpack) et désaccords. */
+function assetView(b: Buffer, type: string): any | null {
+  const f = ASSETS[type];
+  if (!f) return null;
+  const r = f(b);
+  return { ...r.info, regions: r.regions.map((x) => ({ chemin: x.path, decalage: '0x' + x.off.toString(16), taille: x.size })), ...(r.anomalies.length ? { anomalies: r.anomalies } : {}) };
+}
 
 export interface DecodeOpts { rows?: number; table?: string }
 const KEYS = new Set(['sshpub', 'sshkey', 'ppk', 'jks', 'jceks', 'kdbx', 'kdb', 'luks', 'bitlocker', 'age', 'openssl', 'pgp', 'keychain']);
@@ -13,6 +27,8 @@ const KEYS = new Set(['sshpub', 'sshkey', 'ppk', 'jks', 'jceks', 'kdbx', 'kdb', 
 export function structured(b: Buffer, type: string, name = '', o: DecodeOpts = {}): any | null {
   const rows = o.rows ?? 20;
   try {
+    const a = assetView(b, type);
+    if (a) return a;
     const m = mediaInfo(b, type);
     if (m) return m;
     if (KEYS.has(type)) return keyFile(b, type);
@@ -49,7 +65,15 @@ export function structured(b: Buffer, type: string, name = '', o: DecodeOpts = {
       case 'tzif': return tzif(b);
       case 'utmp': return utmp(b);
       case 'journal': return systemdJournal(b, Math.max(rows, 200));
+      case 'md': return megaDrive(b);
+      case 'n64': return n64Rom(b);
+      case 'nds': { const r = ndsLayout(b); return { ...r.info, contenu: r.files.map((f) => ({ chemin: f.path, decalage: '0x' + f.off.toString(16), taille: f.size, role: f.role, ...(f.extra ?? {}) })) }; }
+      case 'labview': return labview(b);
+      case 'auditd': return auditd(b.toString('utf8'), Math.max(rows, 50));
+      case 'k8saudit': return k8sAudit(b.toString('utf8'), Math.max(rows, 50));
     }
+    if ((type === 'pe' || type === 'elf' || type === 'macho') && denoAt(b) >= 0) return denoStandalone(b, Math.max(rows, 200)).info;
+    if (type === 'pe' && rsrcAll(b).length) return labview(b);
     const g = gameInfo(b, type);
     if (g) return g;
     if (type === 'data' && /\.(ldb|sst)$/i.test(name) && isLevelTable(b)) return levelTable(b, Math.max(rows, 100));

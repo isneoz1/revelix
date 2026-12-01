@@ -6,6 +6,9 @@ import type { Target } from '../core/session.ts';
 import { features, match, textDiff, similarity, type Feat, type Diff } from '../native/features.ts';
 import { openArchive } from '../archive/archive.ts';
 import { sha256 } from '../util/bin.ts';
+import { closeSync, existsSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { DotNet } from '../managed/dotnet.ts';
 import { JavaClass } from '../managed/javaclass.ts';
 import { zip } from '../archive/archive.ts';
@@ -45,9 +48,11 @@ function managedDiff(x: Target, y: Target): any | null {
 
 export const diffTools: Tool[] = [
   {
-    name: 'diff', group: 'diff', title: 'Comparer deux versions', core: true, desc: 'Compare deux cibles de même nature : fonctions natives appariées (identiques, modifiées, ajoutées, retirées), imports, exports, chaînes ; .NET, Java, APK, WebAssembly, JavaScript, archives, texte.',
-    input: { target: TARGET, other: OTHER, min: t.num('similarité au-dessous de laquelle une fonction est « modifiée »', { def: 0.999 }), filter: t.str('regex sur les noms'), limit: t.int('lignes par liste', { def: 60, max: 2000 }) },
+    name: 'diff', group: 'diff', title: 'Comparer deux versions', core: true, desc: 'Compare deux cibles de même nature : fonctions natives appariées (identiques, modifiées, ajoutées, retirées), imports, exports, chaînes ; .NET, Java, APK, WebAssembly, JavaScript, archives, texte ; deux dossiers (path, other_path) : empreinte de chaque arborescence, fichiers modifiés, ajoutés, retirés, déplacés (même contenu), droits et liens changés.',
+    input: { target: TARGET, other: t.str('seconde cible : chemin, identifiant ou nom', { alias: ['b', 'new'] }), path: t.str('dossier « avant » (comparaison de dossiers)'), other_path: t.str('dossier « après »'), max: t.int('fichiers au plus par dossier', { def: 200000 }), min: t.num('similarité au-dessous de laquelle une fonction est « modifiée »', { def: 0.999 }), filter: t.str('regex sur les noms'), limit: t.int('lignes par liste', { def: 60, max: 2000 }) },
     run: (a, c) => {
+      if (a.path || a.other_path) { if (!a.path || !a.other_path) throw new InputError('Indiquez path et other_path (deux dossiers).'); const p = c.session.path(a.path), q = c.session.path(a.other_path); for (const d of [p, q]) if (!existsSync(d) || !statSync(d).isDirectory()) throw new InputError(`Dossier introuvable : ${d}`); return dirDiff(p, q, a.limit, a.max, c.signal, a.path, a.other_path); }
+      if (!a.other) throw new InputError('Indiquez other (seconde cible), ou path et other_path pour deux dossiers.');
       const x = c.target(), y = c.session.get(a.other);
       c.session.current = x;
       const base: any = { avant: `${x.name} (${x.sha256.slice(0, 12)})`, apres: `${y.name} (${y.sha256.slice(0, 12)})` };
@@ -104,3 +109,61 @@ export const diffTools: Tool[] = [
     },
   },
 ];
+
+// ---------- Comparaison de dossiers ----------
+interface TreeItem { size: number; sha: string; mode: number; link?: string }
+/** Arborescence d'un dossier : empreinte SHA-256 de chaque fichier (lecture par blocs), cibles des liens (jamais suivis),
+ *  fichiers illisibles comptés. */
+function tree(root: string, max: number, signal: AbortSignal): { items: Map<string, TreeItem>; unread: string[]; truncated: boolean } {
+  const items = new Map<string, TreeItem>(), unread: string[] = [], buf = Buffer.alloc(1 << 20);
+  let truncated = false;
+  const walk = (dir: string, rel: string, depth: number): void => {
+    if (depth > 64 || signal.aborted) return;
+    let names: string[];
+    try { names = readdirSync(dir).sort(); } catch { unread.push(rel || '.'); return; }
+    for (const n of names) {
+      if (items.size >= max) { truncated = true; return; }
+      const f = join(dir, n), r = rel ? `${rel}/${n}` : n;
+      let st;
+      try { st = lstatSync(f); } catch { unread.push(r); continue; }
+      if (st.isSymbolicLink()) { let l = ''; try { l = readlinkSync(f); } catch { /* cible illisible */ } items.set(r, { size: 0, sha: '', mode: st.mode, link: l }); continue; }
+      if (st.isDirectory()) { walk(f, r, depth + 1); continue; }
+      if (!st.isFile()) continue;
+      try {
+        const h = createHash('sha256'), fd = openSync(f, 'r');
+        try { for (let n2; (n2 = readSync(fd, buf, 0, buf.length, null)) > 0;) h.update(buf.subarray(0, n2)); } finally { closeSync(fd); }
+        items.set(r, { size: st.size, sha: h.digest('hex'), mode: st.mode });
+      } catch { unread.push(r); }
+    }
+  };
+  walk(root, '', 0);
+  return { items, unread, truncated };
+}
+/** Empreinte d'une arborescence : SHA-256 des lignes « chemin NUL empreinte (ou ->lien) » triées. */
+const treeDigest = (m: Map<string, TreeItem>) => createHash('sha256').update([...m.keys()].sort().map((k) => `${k}\0${m.get(k)!.link !== undefined ? '->' + m.get(k)!.link : m.get(k)!.sha}\n`).join('')).digest('hex');
+export function dirDiff(a: string, b: string, limit: number, max: number, signal: AbortSignal, la = a, lb = b): any {
+  const A = tree(a, max, signal), B = tree(b, max, signal), cut = (l: any[]) => (l.length > limit ? { premiers: l.slice(0, limit), non_montres: l.length - limit } : l);
+  const same: string[] = [], changed: any[] = [], added: string[] = [], removed: string[] = [], modes: any[] = [], links: any[] = [];
+  for (const [k, x] of A.items) {
+    const y = B.items.get(k);
+    if (!y) { removed.push(k); continue; }
+    if (x.link !== undefined || y.link !== undefined) { if (x.link !== y.link) links.push({ chemin: k, avant: x.link ?? '(fichier)', apres: y.link ?? '(fichier)' }); else same.push(k); continue; }
+    if (x.sha === y.sha) { same.push(k); if ((x.mode & 0o777) !== (y.mode & 0o777)) modes.push({ chemin: k, avant: (x.mode & 0o777).toString(8), apres: (y.mode & 0o777).toString(8) }); continue; }
+    changed.push({ chemin: k, taille_avant: x.size, taille_apres: y.size, ecart: y.size - x.size });
+  }
+  for (const k of B.items.keys()) if (!A.items.has(k)) added.push(k);
+  // Déplacements : même contenu, chemin différent (un retrait apparié à un ajout)
+  const byHash = new Map<string, string[]>();
+  for (const k of added) { const s = B.items.get(k)!.sha; if (s) (byHash.get(s) ?? byHash.set(s, []).get(s)!).push(k); }
+  const moved: any[] = [];
+  for (const k of [...removed]) { const s = A.items.get(k)!.sha, l = s ? byHash.get(s) : undefined; if (l?.length) { const to = l.shift()!; moved.push({ avant: k, apres: to }); removed.splice(removed.indexOf(k), 1); added.splice(added.indexOf(to), 1); } }
+  const limits = [...(A.truncated || B.truncated ? [`plus de ${max} fichiers : comparaison limitée aux premiers (max=)`] : []), ...(A.unread.length ? [`${A.unread.length} élément(s) illisibles avant : ${A.unread.slice(0, 10).join(', ')}`] : []), ...(B.unread.length ? [`${B.unread.length} élément(s) illisibles après : ${B.unread.slice(0, 10).join(', ')}`] : [])];
+  return {
+    data: {
+      avant: la, apres: lb, empreinte_arborescence: { avant: treeDigest(A.items), apres: treeDigest(B.items) }, resultat: treeDigest(A.items) === treeDigest(B.items) ? 'arborescences identiques' : 'arborescences différentes',
+      nombres: { avant: A.items.size, apres: B.items.size, identiques: same.length, modifies: changed.length, ajoutes: added.length, retires: removed.length, deplaces: moved.length, droits_changes: modes.length, liens_changes: links.length },
+      modifies: cut(changed.sort((p, q) => Math.abs(q.ecart) - Math.abs(p.ecart))), ajoutes: cut(added), retires: cut(removed), deplaces: cut(moved), ...(modes.length ? { droits: cut(modes) } : {}), ...(links.length ? { liens: cut(links) } : {}),
+    },
+    limits, next: changed.length ? [`diff target=${join(la, changed[0].chemin)} other=${join(lb, changed[0].chemin)}`] : [],
+  };
+}

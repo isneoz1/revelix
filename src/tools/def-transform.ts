@@ -7,7 +7,7 @@ import type { Ctx, Tool } from '../core/registry.ts';
 import type { Target } from '../core/session.ts';
 import { TARGET, identity } from './def-session.ts';
 import { parseOps, runOps, OPS, ALIASES, TransformError, printable, detectLayer } from '../native/transforms.ts';
-import { extractIocs, defang, toCsv, toStix, toSuricata, type Ioc, type Source } from '../native/iocs.ts';
+import { extractIocs, defang, toCsv, toStix, toMisp, toSuricata, type Ioc, type Source } from '../native/iocs.ts';
 import { scanStrings } from '../native/strings.ts';
 import { xorSearch, stackStrings } from '../native/hidden.ts';
 import { identify } from '../formats/identify.ts';
@@ -81,11 +81,12 @@ function files(dir: string, max: number, out: string[] = [], depth = 0): string[
 /** Textes où chercher : chaînes (tout codage) ; avec `hidden`, chaînes masquées par XOR, construites sur la pile, codées en Base64. */
 const WIN = 4096, STEP = 3840;
 /** Découpe un long texte en fenêtres qui se chevauchent : rien n'est perdu, rien n'est compté deux fois. */
-function* windows(text: string, base: number, fmt: (n: number) => string, scale: number, where: string): Generator<Source> {
-  if (text.length <= WIN) { yield { text, where, base, fmt, scale }; return; }
+function* windows(text: string, base: number, fmt: (n: number) => string, scale: number, where: string, revealed = false): Generator<Source> {
+  const r = revealed ? { revealed: true } : {};
+  if (text.length <= WIN) { yield { text, where, base, fmt, scale, ...r }; return; }
   for (let k = 0; k < text.length; k += STEP) {
     const last = k + WIN >= text.length;
-    yield { text: text.slice(k, k + WIN), where, base: base + Math.round(k * scale), fmt, scale, ...(last ? {} : { until: STEP }) };
+    yield { text: text.slice(k, k + WIN), where, base: base + Math.round(k * scale), fmt, scale, ...(last ? {} : { until: STEP }), ...r };
     if (last) break;
   }
 }
@@ -134,8 +135,9 @@ function* sources(x: Target, hidden: boolean, notes: string[]): Generator<Source
   if (hidden && !native && (SCRIPTS.test(x.ident.type) || /\.(?:ps1|psm1|bat|cmd|vbs|vbe|js|jse|hta|wsf)$/i.test(x.name))) {
     try {
       const r = deobfuscate(scriptText(x.data.subarray(0, 8 << 20)));
-      yield* windows(r.text, 0, () => 'script désobscurci', 0, 'script désobscurci');
-      for (const [i, q] of r.layers.entries()) { const w = `couche ${i + 1} (${q.kind})`; yield* windows(q.text, 0, () => w, 0, w); }
+      // Mêmes octets relus : une valeur déjà vue n'est pas recomptée (revealed), seules les valeurs révélées s'ajoutent
+      yield* windows(r.text, 0, () => 'script désobscurci', 0, 'script désobscurci', true);
+      for (const [i, q] of r.layers.entries()) { const w = `couche ${i + 1} (${q.kind})`; yield* windows(q.text, 0, () => w, 0, w, true); }
     } catch { /* script illisible : les chaînes suffisent */ }
   }
   if (!hidden) return;
@@ -229,7 +231,7 @@ export const transformTools: Tool[] = [
   {
     name: 'iocs', group: 'triage', title: 'Indicateurs de compromission', core: true,
     desc: 'Indicateurs tirés de la cible ou d’un dossier : URL, domaines, IPv4/IPv6, courriels, clés de registre, chemins, mutex, tubes nommés, agents HTTP, portefeuilles (Bitcoin vérifiés par somme de contrôle, Ethereum, Monero), empreintes, CVE, y compris dans les chaînes masquées par XOR, construites sur la pile ou codées en Base64. Infrastructure bénigne et adresses privées écartées. Exports CSV, JSON, STIX 2.1 et règles Suricata.',
-    input: { target: TARGET, path: t.str('dossier à analyser (au lieu de la cible)'), type: t.str(`types à garder, séparés par des virgules (${TYPES.join(', ')})`), format: t.oneOf(['table', 'csv', 'json', 'stix', 'suricata'] as const, 'présentation ou export', { def: 'table' }), defang: t.bool('neutraliser les valeurs (hxxp://, [.]) pour les partager sans lien actif', { def: false }), private: t.bool('garder les adresses IP privées ou réservées', { def: false }), benign: t.bool('garder l’infrastructure bénigne (Microsoft, autorités de certification, W3C…)', { def: false }), hidden: t.bool('chercher aussi dans les chaînes masquées (XOR, pile, Base64)', { def: true }), limit: t.int('valeurs affichées par type', { def: 200, min: 1, max: 100000 }), max: t.int('fichiers au plus (dossier)', { def: 2000, min: 1, max: 100000 }), out: t.str('fichier d’export (csv, json, stix ou suricata)') },
+    input: { target: TARGET, path: t.str('dossier à analyser (au lieu de la cible)'), type: t.str(`types à garder, séparés par des virgules (${TYPES.join(', ')})`), format: t.oneOf(['table', 'csv', 'json', 'stix', 'misp', 'suricata'] as const, 'présentation ou export', { def: 'table' }), defang: t.bool('neutraliser les valeurs (hxxp://, [.]) pour les partager sans lien actif', { def: false }), private: t.bool('garder les adresses IP privées ou réservées', { def: false }), benign: t.bool('garder l’infrastructure bénigne (Microsoft, autorités de certification, W3C…)', { def: false }), hidden: t.bool('chercher aussi dans les chaînes masquées (XOR, pile, Base64)', { def: true }), limit: t.int('valeurs affichées par type', { def: 200, min: 1, max: 100000 }), max: t.int('fichiers au plus (dossier)', { def: 2000, min: 1, max: 100000 }), out: t.str('fichier d’export (csv, json, stix ou suricata)') },
     slow: true,
     run: (a, c) => {
       const keep = a.type ? new Set(String(a.type).split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)) : null;
@@ -241,7 +243,8 @@ export const transformTools: Tool[] = [
         if (!existsSync(root) || !statSync(root).isDirectory()) throw new InputError(`Dossier introuvable : ${root}`);
         const list = files(root, a.max);
         found = extractIocs((function* () { for (let i = 0; i < list.length; i++) { if (c.signal.aborted) return; c.progress(i, list.length, relative(root, list[i])); yield* fileStrings(list[i], relative(root, list[i]) || basename(list[i])); } })(), { priv: a.private, benign: a.benign });
-        name = root; sha = '-';
+        // Nom du dossier seul : un export partagé ne montre pas les chemins de la machine
+        name = basename(root) || root; sha = '-';
       } else {
         const x = c.target();
         name = x.name; sha = x.sha256;
@@ -255,7 +258,7 @@ export const transformTools: Tool[] = [
       const notes = [...capNotes, ...(found.hidden.benin ? [`${found.hidden.benin} valeur(s) d’infrastructure bénigne écartée(s) (benign=true pour les voir)`] : []), ...(found.hidden.reserve ? [`${found.hidden.reserve} adresse(s) privée(s) ou réservée(s) écartée(s) (private=true)`] : [])];
       if (a.format !== 'table') {
         const withFile: Ioc[] = file ? [...list, { type: 'empreinte', value: file.sha256, where: 'fichier analysé', context: file.nom, count: 1 }] : list;
-        const text = a.format === 'csv' ? toCsv(list, a.defang) : a.format === 'stix' ? toStix(withFile, { name, sha256: sha }) : a.format === 'suricata' ? toSuricata(list) : JSON.stringify({ source: name, ...(file ? { fichier: file } : {}), indicateurs: list.map((q) => ({ type: q.type, valeur: a.defang ? defang(q.type, q.value) : q.value, occurrences: q.count, emplacement: q.where, ...(q.note ? { remarque: q.note } : {}), contexte: q.context })) }, null, 2) + '\n';
+        const text = a.format === 'csv' ? toCsv(list, a.defang) : a.format === 'stix' ? toStix(withFile, { name, sha256: sha }) : a.format === 'misp' ? toMisp(list, file ? { name, md5: file.md5, sha1: file.sha1, sha256: file.sha256, ...(file.imphash ? { imphash: file.imphash } : {}) } : { name }) : a.format === 'suricata' ? toSuricata(list) : JSON.stringify({ source: name, ...(file ? { fichier: file } : {}), indicateurs: list.map((q) => ({ type: q.type, valeur: a.defang ? defang(q.type, q.value) : q.value, occurrences: q.count, emplacement: q.where, ...(q.note ? { remarque: q.note } : {}), contexte: q.context })) }, null, 2) + '\n';
         if (a.out) {
           const o = c.session.path(a.out);
           if (existsSync(o)) throw new InputError(`« ${o} » existe déjà : choisissez un autre nom.`);
@@ -265,11 +268,11 @@ export const transformTools: Tool[] = [
         }
         return { text, data: { format: a.format, indicateurs: list.length }, limits: notes };
       }
-      if (a.out) throw new InputError('out= demande un format d’export : format=csv, json, stix ou suricata.');
+      if (a.out) throw new InputError('out= demande un format d’export : format=csv, json, stix, misp ou suricata.');
       const by: Record<string, any[]> = {};
       for (const q of list) { const l = (by[q.type] ??= []); if (l.length < a.limit) l.push({ valeur: a.defang ? defang(q.type, q.value) : q.value, occurrences: q.count, emplacement: q.where, ...(q.note ? { remarque: q.note } : {}) }); }
       const over = Object.entries(counts).filter(([, n]) => n > a.limit).map(([k, n]) => `${k} : ${n} valeurs, ${a.limit} affichées (limit)`);
-      return { data: { ...(file ? { fichier: file } : { dossier: name }), total: list.length, par_type: counts, ...(list.length ? by : { resultat: 'aucun indicateur' }) }, limits: [...notes, ...over], next: ['iocs format=stix', 'iocs format=suricata', 'yara_gen'] };
+      return { data: { ...(file ? { fichier: file } : { dossier: name }), total: list.length, par_type: counts, ...(list.length ? by : { resultat: 'aucun indicateur' }) }, limits: [...notes, ...over], next: ['iocs format=stix', 'iocs format=misp', 'iocs format=suricata', 'yara_gen'] };
     },
     writes: true,
   },

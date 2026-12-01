@@ -79,6 +79,8 @@ function android(x: Target): DroidBag {
   });
 }
 const apkOf = (x: Target): Apk => { const a = android(x).apk; if (!a) throw new InputError('Cette vue demande un APK complet.'); return a; };
+/** Classes Java d'un APK ou d'un DEX (« Lcom/x/Y; » → classe), chargées une fois par cible. */
+export const androidClasses = (x: Target) => android(x).env.all;
 const wasm = (x: Target): Wasm => x.slot('wasm', () => { try { return new Wasm(x.data); } catch (e: any) { throw new InputError(e.message); } });
 const py = (x: Target, ver?: string) => x.slot('py' + (ver ?? ''), () => { try { return parsePyc(x.data, ver); } catch (e: any) { throw new InputError(`${e.message}. Version forcée possible avec « version ».`); } });
 function hermes(x: Target): Hermes { return x.slot('hermes', () => { let b = x.data; if (b[0] === 0x50 && b[1] === 0x4b) { const e = zip(b).entries.find((q) => /(index\.android\.bundle|main\.jsbundle)$/.test(q.path)); if (!e) throw new InputError('Aucun bundle React Native dans cette archive.'); b = e.read(); } if (!isHermes(b)) throw new InputError('Ce bundle n’est pas du bytecode Hermes (JavaScript en clair : utilisez « js »).'); return new Hermes(b); }); }

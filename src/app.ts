@@ -18,6 +18,8 @@ import { transformTools } from './tools/def-transform.ts';
 import { structTools } from './tools/def-struct.ts';
 import { keyTools } from './tools/def-keys.ts';
 import { trustTools } from './tools/def-trust.ts';
+import { behaviorTools } from './tools/def-behavior.ts';
+import { firmwareTools } from './tools/def-firmware.ts';
 import { dynamicTools } from './tools/def-dynamic.ts';
 import { triageTools } from './tools/def-triage.ts';
 import { iosTools } from './tools/def-ios.ts';
@@ -32,7 +34,7 @@ import { autoDebug } from './native/debuginfo.ts';
 
 export function createRegistry(): Registry {
   const reg = new Registry();
-  reg.add(...sessionTools, ...nativeTools, ...navTools, ...appTools, ...symbolTools, ...exportTools, ...cpuTools, ...hiddenTools, ...sigTools, ...transformTools, ...structTools, ...keyTools, ...trustTools, ...dynamicTools, ...rustTools, ...managedTools, ...iosTools, ...formatTools, ...format2Tools, ...bytecodeTools, ...diffTools, ...externalTools);
+  reg.add(...sessionTools, ...nativeTools, ...navTools, ...appTools, ...symbolTools, ...exportTools, ...cpuTools, ...hiddenTools, ...sigTools, ...transformTools, ...structTools, ...keyTools, ...trustTools, ...behaviorTools, ...firmwareTools, ...dynamicTools, ...rustTools, ...managedTools, ...iosTools, ...formatTools, ...format2Tools, ...bytecodeTools, ...diffTools, ...externalTools);
   reg.add(...triageTools(reg), ...controlTools(reg));
   reg.add(...metaTools(reg));
   return reg;

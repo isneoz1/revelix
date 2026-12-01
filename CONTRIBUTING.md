@@ -8,7 +8,7 @@ Thank you for helping! Bug reports with a sample file, new format readers, decom
 git clone https://github.com/isneoz1/revelix && cd revelix
 npm install
 npm run typecheck      # TypeScript, no emit
-npm test               # automated tests (91, a few seconds to a minute)
+npm test               # automated tests (160, a few seconds to a minute)
 node bin/revelix.mjs doctor
 ```
 
@@ -50,9 +50,14 @@ The numbers in the README come from these tools (all in `scripts/dev/`, run from
 | Rust verification levels | `node scripts/dev/ruststat.mjs <binary>` |
 | MCP protocol end to end | `node scripts/dev/mcptest.mjs` |
 | Property-based tests (fast-check: identification, Mach-O mutations, transform round trips, rendering, version order, API hashes) | `node --test tests/properties.test.ts` |
-| Code signatures, SBOM, API hashes, ATT&CK | `node --test tests/trust.test.ts` — reference signatures made once with OpenSSL (kernel modules, JAR, APK v2 with verity), Authenticode and Apple signatures on real files from `REVELIX_SAMPLES`, OSV.dev answers replayed |
+| Code signatures, SBOM, API hashes, ATT&CK | `node --test tests/trust.test.ts` — reference signatures made once with OpenSSL (kernel modules, JAR, APK v2 with verity, a Windows catalogue), Authenticode and Apple signatures on real files from `REVELIX_SAMPLES`, OSV.dev answers replayed |
+| Whole-system inventories, OSV per distribution, KEV and EPSS | `node --test tests/systems.test.ts` — Debian, Alpine and Rocky systems, docker and OCI images, a `.deb` and an RPM SQLite database built in the test; rpm's own version-comparison cases; OSV, CISA and FIRST answers replayed |
+| System calls, observation scripts, explanation, MISP, TLS fingerprints, QUIC | `node --test tests/behavior.test.ts` — the JA4 specification examples, the JA3 README example, RFC 9001 Appendix A keys and packet |
+| Console ROMs, GPU and media assets, LabVIEW, deno compile, audit logs, macOS packages, UEFI Secure Boot, folder diff, routes, YARA counts | `node --test tests/formats24.test.ts` — fixtures built from the specifications (an N64 IPL3 forged to a known CIC, a CRC pair computed independently, NDS FNT/FAT trees, KTX/KTX2, GLB, Bink, XMA2, Opus, RSRC, Deno 2 data section, xar with a cpio payload) |
+| Firmware, Mach-O function starts, PE overlay and unwind chains, .deb/.vsix/OCI reports | `node --test tests/firmware24.test.ts` |
+| End-to-end scenario on real files | `node scripts/dev/e2e.mjs` with `REA2_SP` pointing at a folder holding `samples/` and `tools-dev/e2e.json` (copy of `scripts/dev/e2e.json`) |
 
-Screenshots and the demo video are regenerated with `npm run media -- --apk <termux.apk> --rust <rollup.node> --go <esbuild>`.
+Screenshots and the demo video are regenerated with `npm run media -- --apk <termux.apk> --rust <rollup.node> --go <esbuild-linux-x64> [--image <docker-save.tar>]`. The TLS capture they show is made on the spot: Edge (TCP and QUIC), curl and Node.js connect to a local recorder, nothing leaves the machine. With `--image`, the vulnerability lookup sends component names, versions and CVE identifiers to OSV.dev, CISA and FIRST.
 
 ## Releases
 

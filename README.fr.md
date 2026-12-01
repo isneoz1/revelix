@@ -8,13 +8,17 @@
 </p>
 
 <p align="center">
+  Créé et maintenu par <a href="https://github.com/isneoz1"><b>isneoz1</b></a> · libre et gratuit (MIT) · <a href="https://github.com/isneoz1/revelix/stargazers">⭐ une étoile</a> s’il vous fait gagner du temps, elle aide les autres à le trouver
+</p>
+
+<p align="center">
   <a href="https://github.com/isneoz1/revelix/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/isneoz1/revelix/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/isneoz1/revelix/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://github.com/isneoz1/revelix/actions/workflows/codeql.yml/badge.svg"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/isneoz1/revelix"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/isneoz1/revelix/badge"></a>
   <a href="https://github.com/isneoz1/revelix/releases/latest"><img alt="Dernière version" src="https://img.shields.io/github/v/release/isneoz1/revelix?color=e0703a&label=version"></a>
   <a href="LICENSE"><img alt="Licence MIT" src="https://img.shields.io/badge/licence-MIT-e0703a"></a>
   <img alt="Node.js ≥ 22.18" src="https://img.shields.io/badge/node-%E2%89%A5%2022.18-3c873a">
-  <img alt="131 outils" src="https://img.shields.io/badge/outils-131-7b61ff">
+  <img alt="135 outils" src="https://img.shields.io/badge/outils-135-7b61ff">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-pr%C3%AAt-0a84ff">
   <img alt="Ni Java ni Python" src="https://img.shields.io/badge/ni%20Java%20ni%20Python-%E2%9C%93-2ea043">
 </p>
@@ -24,7 +28,7 @@
   <a href="https://isneoz1.github.io/revelix/">Site</a> ·
   <a href="#démarrage-rapide">Démarrage rapide</a> ·
   <a href="docs/MCP.md">Avec une IA</a> ·
-  <a href="docs/REFERENCE.md">Les 131 outils</a> ·
+  <a href="docs/REFERENCE.md">Les 135 outils</a> ·
   <a href="README.md">🇬🇧 English</a>
 </p>
 
@@ -38,9 +42,9 @@
 
 ## Pourquoi Revelix ?
 
-- **Un moteur, trois visages.** Chaque capacité est une seule définition d'outil, servie à l'identique à une IA (MCP), à votre terminal (`revelix …`) et à une interface web locale. 131 outils, un seul comportement.
+- **Un moteur, trois visages.** Chaque capacité est une seule définition d'outil, servie à l'identique à une IA (MCP), à votre terminal (`revelix …`) et à une interface web locale. 135 outils, un seul comportement.
 - **De vrais décompilateurs, sans dépendance lourde.** Le décompilateur de Ghidra tourne compilé en WebAssembly avec 180 variantes de processeur SLEIGH ; à côté : décompilateurs C#, Java, Python, Hermes, BEAM, WebAssembly, ActionScript et **Rust**. Ni Java, ni Python, ni licence IDA : `npm install` et c'est parti.
-- **Pensé pour les agents d'IA.** Un profil par défaut compact (49 outils, plus `find_tools` et `call_tool` pour atteindre les autres), chaque résultat marqué d'une preuve (`ev_…`) que le modèle peut relire, le contenu des cibles signalé comme non fiable, progression et annulation par MCP.
+- **Pensé pour les agents d'IA.** Un profil par défaut compact (50 outils, plus `find_tools` et `call_tool` pour atteindre les autres), chaque résultat marqué d'une preuve (`ev_…`) que le modèle peut relire, le contenu des cibles signalé comme non fiable, progression et annulation par MCP.
 - **Une décompilation Rust qui se vérifie.** Paniques reconstruites avec `fichier:ligne`, littéraux `&str`, `match`, boucles étiquetées, structures déduites — et chaque fonction est confrontée au binaire (appels, littéraux, positions, flot) puis classée *complète*, *partielle* ou *secours*.
 - **Sûr par défaut.** Les fichiers sont lus, jamais exécutés. Réseau, exécution, appareils et écritures restent fermés tant que vous ne les ouvrez pas (`revelix policy`). Tout reste sur votre machine.
 - **Fluide.** Démarre en environ 0,1 s, analyse une bibliothèque de 6 Mo en environ 2 s, décompile en parallèle, et ouvre directement les fichiers imbriqués dans les archives, APK et micrologiciels.
@@ -91,7 +95,7 @@ Profils, transport HTTP, preuves et sécurité : **[docs/MCP.md](docs/MCP.md)**.
   </tr>
   <tr>
     <td><img src="docs/media/06-go.png" alt="Go"><br><b>Go.</b> Version, modules, fonctions par paquet.</td>
-    <td><img src="docs/media/07-tools.png" alt="Outils"><br><b>131 outils</b> dans l'interface, la ligne de commande et par MCP.</td>
+    <td><img src="docs/media/07-tools.png" alt="Outils"><br><b>135 outils</b> dans l'interface, la ligne de commande et par MCP.</td>
   </tr>
   <tr>
     <td><img src="docs/media/09-cli-call-args.png" alt="call_args"><br><b>Que reçoit chaque appel ?</b> <code>call_args</code></td>
@@ -102,12 +106,28 @@ Profils, transport HTTP, preuves et sécurité : **[docs/MCP.md](docs/MCP.md)**.
     <td><img src="docs/media/13-deobfuscate.png" alt="deobfuscate"><br><b>PowerShell obscurci, déroulé.</b> <code>deobfuscate</code>, couche par couche, rien n'est exécuté.</td>
   </tr>
   <tr>
-    <td><img src="docs/media/14-iocs.png" alt="iocs"><br><b>Les indicateurs, même cachés.</b> <code>iocs</code> → STIX 2.1, Suricata, CSV.</td>
+    <td><img src="docs/media/14-iocs.png" alt="iocs"><br><b>Les indicateurs, même cachés.</b> <code>iocs</code> → STIX 2.1, MISP, Suricata, CSV.</td>
     <td><img src="docs/media/15-cli-transform.png" alt="transform"><br><b>Chaînes de décodage à la CyberChef.</b> <code>transform</code> : Base64, XOR, AES, ChaCha20, zlib…</td>
   </tr>
   <tr>
-    <td><img src="docs/media/17-cli-verify-signature.png" alt="verify_signature"><br><b>Signé — et toujours intact ?</b> <code>verify_signature</code> : APK v1 à v3.1 avec verity, Authenticode, Apple, JAR, modules du noyau.</td>
+    <td><img src="docs/media/17-cli-verify-signature.png" alt="verify_signature"><br><b>Signé — et toujours intact ?</b> <code>verify_signature</code> : APK v1 à v3.1 avec verity, Authenticode, catalogues Windows, Apple, JAR, modules du noyau.</td>
     <td><img src="docs/media/18-cli-sbom.png" alt="sbom"><br><b>Qu’y a-t-il dedans ?</b> <code>sbom</code> → CycloneDX 1.5, SPDX 2.3, vulnérabilités connues d’OSV.dev.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/22-cli-sbom-system.png" alt="sbom d'une image de conteneur"><br><b>Un système entier, failles exploitées en tête.</b> Image Debian 12.1 : CVE distinctes, CVE-2023-4911 signalée par le catalogue KEV de la CISA, EPSS pour chacune.</td>
+    <td><img src="docs/media/23-cli-pcap-tls.png" alt="empreintes TLS"><br><b>Qui parle ?</b> <code>pcap view=tls</code> : JA4, JA3, JA3S — paquets Initial QUIC déchiffrés. Edge, curl et Node.js enregistrés en local.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/19-cli-explain.png" alt="explain"><br><b>Expliqué en mots simples.</b> <code>explain</code> : ce que c’est, ce qu’il peut faire, avec qui il parle, quelle attention il mérite.</td>
+    <td><img src="docs/media/20-cli-syscalls.png" alt="syscalls"><br><b>Appels système directs, nommés.</b> <code>syscalls</code> : Linux sur 9 processeurs et macOS, d’après les tables du noyau.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/21-cli-hooks.png" alt="hooks"><br><b>L’observer pendant qu’il tourne.</b> <code>hooks</code> écrit des scripts Frida, GDB ou LLDB : arguments et valeur de retour à chaque appel.</td>
+    <td><img src="docs/media/16-cli-signature.png" alt="signature"><br><b>Signatures d’octets uniques.</b> <code>signature</code> : formes IDA, x64dbg, C et YARA, retrouvées dans la version suivante.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/24-cli-uefi-secure-boot.png" alt="uefi démarrage sécurisé"><br><b>Les clés du démarrage sécurisé, lues dans le micrologiciel.</b> <code>uefi</code> : PK, KEK, db et dbx de l'OVMF de Debian, certificats nommés.</td>
+    <td><img src="docs/media/25-cli-macos-pkg.png" alt="paquet macOS"><br><b>Que va faire cet installeur ?</b> <code>package</code> : scripts d'un .pkg macOS et leurs gestes, contenu, signature RSA vérifiée (Munki).</td>
   </tr>
 </table>
 
@@ -115,21 +135,24 @@ Profils, transport HTTP, preuves et sécurité : **[docs/MCP.md](docs/MCP.md)**.
 
 | Domaine | Points forts |
 |---|---|
-| **Code natif** | PE, ELF, Mach-O, COFF, images brutes, 180 variantes de processeur (x86/x64, ARM/Thumb, AArch64, MIPS, PowerPC, RISC-V, SPARC, 68k, AVR, MSP430, LoongArch, Xtensa, 6502, Z80…). Découverte des fonctions, tables de sauts, références croisées, code i386 indépendant de la position, pseudo-C, assembleur, p-code, graphes, classes C++ (RTTI), émulation de n'importe quelle fonction, solveur Z3, assembleur et modification. |
+| **Code natif** | PE, ELF, Mach-O, COFF, images brutes, 180 variantes de processeur (x86/x64, ARM/Thumb, AArch64, MIPS, PowerPC, RISC-V, SPARC, 68k, AVR, MSP430, LoongArch, Xtensa, 6502, Z80…). Découverte des fonctions, tables de sauts, références croisées, code i386 indépendant de la position, pseudo-C, assembleur, p-code, graphes, classes C++ (RTTI), émulation de n'importe quelle fonction, solveur Z3, assembleur et modification. `syscalls` nomme les appels système directs (Linux sur x86, x86-64, ARM, arm64, MIPS, PowerPC, RISC-V, LoongArch, et macOS) d'après les tables des noyaux eux-mêmes. |
 | **Rust** | `rust_info` (version de rustc, crates, fichiers source), `rust_decompile` avec niveaux de vérification, `rust_project` reconstruit toute une arborescence avec `Cargo.toml`. |
 | **.NET** | Décompilateur C# (aucune perte sur 41 653 méthodes), IL, ressources, P/Invoke, PDB portable. |
 | **Java et Android** | Vineflower embarqué et décompilateur de secours, DEX/APK/AAB, manifeste, permissions, signatures v1 à v3, méthodes natives avec prototypes C exacts appliqués aux bibliothèques. |
 | **iOS et macOS** | IPA et paquets d'application, droits, profils, classes Objective-C, NIB compilés, Assets.car. |
 | **Bytecode** | Python 2.7 à 3.14 (source reconstruite), WebAssembly (du MVP au GC et aux exceptions), Hermes, BEAM/Erlang, Lua 5.1 à 5.4 et LuaJIT, bitcode LLVM, Flash/ActionScript 3, EVM, métadonnées IL2CPP, instantanés Dart et V8, bytecode OCaml (désassemblage). |
 | **Go** | Version, options de construction, modules, fonctions par paquet, types. |
-| **Micrologiciels et systèmes de fichiers** | Extraction récursive : UEFI, en-têtes de constructeurs, squashfs, ext2/3/4, XFS, F2FS, exFAT, APFS, HFS+, UBI/UBIFS, JFFS2, YAFFS, CPIO, images Android sparse/super/boot, dépaquetage UPX… |
+| **Micrologiciels et systèmes de fichiers** | Extraction récursive : UEFI, en-têtes de constructeurs, squashfs, ext2/3/4, XFS, F2FS, exFAT, APFS, HFS+, UBI/UBIFS, JFFS2, YAFFS, CPIO, images Android sparse/super/boot, dépaquetage UPX… `firmware` lit les tables de vecteurs ARM Cortex-M et RISC-V (interruptions nommées d’après un fichier CMSIS-SVD), les partitions NVS de l’ESP32 (CRC vérifiés, blobs reconstitués), les images Qualcomm MBN (empreinte de chaque segment recalculée), Apple Image4 et bFLT ; `uefi` lit les magasins de variables EDK2 et résume le **démarrage sécurisé** (PK, KEK, db, dbx avec certificats et empreintes révoquées). |
+| **Jeux et consoles** | Mega Drive/Genesis (copies SMD désentrelacées, somme recalculée), Nintendo 64 (tout ordre d’octets, CIC tirée du code d’amorçage, CRC de cartouche recalculée), Nintendo DS (recouvrements, arborescence), Game Boy, Switch, 3DS, PSX, Xbox ; Unity, Unreal, Godot, Wwise, FMOD ; textures et médias **DDS, KTX, KTX2, glTF/GLB, Bink 1/2, XMA/XMA2, Opus**, caches de pipelines Vulkan — faits d’en-tête, régions embarquées extractibles. |
+| **Installeurs et paquets** | `.pkg` macOS (scripts d’installation et leurs gestes, contenu, empreinte xar et signature RSA vérifiées), `.deb` (chaque fichier vérifié contre `md5sums`), `.vsix` de VS Code, images de conteneur (OCI, docker save, chaque blob vérifié), npm, PyPI, NuGet, crates, gems, conda ; VI LabVIEW et programmes construits par LabVIEW ; exécutables `deno compile` (sources et permissions retrouvées). |
 | **Archives et documents** | ZIP, 7z, RAR, TAR, CAB, ISO, WIM, DMG, VHD(X)/VMDK/QCOW2, objets et scripts PDF, macros Office/OLE, MSI. |
-| **Données et investigation** | Parquet, Avro, ORC, Arrow, HDF5, SQLite, LevelDB, ESE ; EVTX, ruches de registre, Prefetch, LNK, USN, vidages mémoire, artefacts de navigateurs et de macOS, plists, protobuf sans schéma… |
-| **Réseau et web** | pcap/pcapng (conversations, DNS, TLS SNI, HTTP), HAR, mitmproxy, Fiddler, qlog QUIC, OpenAPI ; JavaScript mis en forme, désobfusqué, débundlé (webpack, Metro, Browserify). |
-| **Chasse et triage** | YARA-X, constantes cryptographiques, secrets, chaînes construites sur la pile, texte masqué par XOR ou addition, processeur d'un code brut, protections (ASLR, NX, RELRO, CFG, CET…), capacités rattachées aux techniques **MITRE ATT&CK** (seulement quand les API les impliquent vraiment : lire un autre processus n'est pas l'injecter), `api_hashes` pour les API Windows résolues par empreinte (ROR13, `block_api` de Metasploit, CRC32, DJB2, FNV… sur 20 600 API). |
-| **Confiance et chaîne d'approvisionnement** | `verify_signature` vérifie vraiment les signatures de code : **Authenticode** (empreinte du fichier recalculée, signature CMS, chaîne de certificats, horodatage RFC 3161, signatures imbriquées), **signature de code Apple** (chaque page contre le CodeDirectory, puis le CMS), modules du noyau Linux, **APK v2/v3/v3.1** (empreintes SHA-256 par tranches et verity) et **JAR/APK v1** (comme jarsigner, section par section) — et dit si le fichier a été modifié après la signature, pour un fichier ou tout un dossier. `sbom` inventorie ce qui est embarqué (crates Rust, cargo-auditable compris, modules Go même sans en-tête buildinfo, références .NET, Maven/AndroidX/Kotlin, npm, PyPI, NuGet, bibliothèques natives reconnues à leur chaîne de version, dépendances dynamiques, outils de construction) et exporte en **CycloneDX 1.5** ou **SPDX 2.3** ; `vulns=true` interroge **OSV.dev** (noms et versions seulement) et donne pour chaque branche la version corrigée la plus proche. |
-| **Détection** | `yara_gen` écrit des règles YARA (chaînes caractéristiques et code à jokers, compilées et vérifiées par YARA-X, faux positifs écartés grâce à un dossier de fichiers sains) ; `signature` produit la signature d'octets unique la plus courte (IDA, x64dbg, C, YARA) et la retrouve dans une autre version ; `iocs` extrait URL, domaines, IP, clés de registre, mutex, tubes nommés, portefeuilles (sommes de contrôle vérifiées), empreintes et CVE, exportés en CSV, JSON, **STIX 2.1** et règles **Suricata** ; `hashes` donne MD5/SHA/CRC, **ssdeep** et **TLSH**, imphash, authentihash, empreinte Rich, identifiants de construction, et regroupe les fichiers semblables. |
+| **Données et investigation** | Parquet, Avro, ORC, Arrow, HDF5, SQLite, LevelDB, ESE ; EVTX, ruches de registre, Prefetch, LNK, USN, vidages mémoire, artefacts de navigateurs et de macOS, plists, protobuf sans schéma… **Journaux d’audit** : auditd sous Linux (commandes lancées, connexions, échecs, refus SELinux) et Kubernetes (exec dans les pods, accès aux secrets, pods privilégiés, changements RBAC — natif, AKS et GKE). `diff` compare deux dossiers entiers (empreintes d’arborescence, fichiers modifiés, ajoutés, retirés, déplacés). |
+| **Réseau et web** | pcap/pcapng (conversations, DNS, HTTP, flux réassemblés) avec les **empreintes TLS** : **JA4**, **JA3** et **JA3S**, poignées de main réassemblées sur plusieurs segments, STARTTLS, et paquets Initial **QUIC** déchiffrés (RFC 9001/9369) pour le JA4 « q » ; HAR, mitmproxy, Fiddler, qlog QUIC, OpenAPI ; JavaScript mis en forme, désobfusqué, débundlé (webpack, Metro, Browserify) et ses routes (Expo Router, React Router, Vue, Angular, Next.js, Express). Code GPU : SPIR-V, DXBC/DXIL, Metal, fatbins CUDA (noyaux PTX, entrées compressées décodées), objets de code AMD (cible gfx, noyaux et registres), lots HIP. |
+| **Chasse et triage** | YARA-X, constantes cryptographiques, secrets, chaînes construites sur la pile, texte masqué par XOR ou addition, processeur d'un code brut, protections (ASLR, NX, RELRO, CFG, CET…), capacités rattachées aux techniques **MITRE ATT&CK** (seulement quand les API les impliquent vraiment : lire un autre processus n'est pas l'injecter), `api_hashes` pour les API Windows résolues par empreinte (ROR13, `block_api` de Metasploit, CRC32, DJB2, FNV… sur 20 600 API). **`explain`** dit à tout le monde, en mots simples, ce qu'est un fichier, ce qu'il peut faire, avec qui il communique et quelle attention il mérite. |
+| **Confiance et chaîne d'approvisionnement** | `verify_signature` vérifie vraiment les signatures de code : **Authenticode** (empreinte du fichier recalculée, signature CMS, chaîne de certificats, horodatage RFC 3161, signatures imbriquées), **signature de code Apple** (chaque page contre le CodeDirectory, puis le CMS), modules du noyau Linux, **APK v2/v3/v3.1** (empreintes SHA-256 par tranches et verity) et **JAR/APK v1** (comme jarsigner, section par section), et les **signatures par catalogue de Windows** (les 5 000 fichiers `.cat` du système) — et dit si le fichier a été modifié après la signature, pour un fichier ou tout un dossier. `sbom` inventorie ce qui est embarqué (crates Rust, cargo-auditable compris, modules Go même sans en-tête buildinfo, références .NET, Maven/AndroidX/Kotlin, npm, PyPI, NuGet, bibliothèques natives reconnues à leur chaîne de version, dépendances dynamiques, outils de construction) — et des **systèmes entiers** : images de conteneur (docker save, OCI), paquets `.deb`/`.rpm`/`.apk`, systèmes de fichiers extraits, avec les paquets installés de Debian, Ubuntu, Alpine, de la famille RHEL et d'OpenWrt. Exports **CycloneDX 1.5** ou **SPDX 2.3** ; `vulns=true` interroge **OSV.dev** par distribution et paquet source, réunit les avis d'une même faille, et met en tête ce que le catalogue **KEV de la CISA** dit exploité et ce que l'**EPSS de FIRST** dit probable. Rien n'est compté deux fois : un fichier installé par un paquet, c'est ce paquet. |
+| **Détection** | `yara_gen` écrit des règles YARA (chaînes caractéristiques et code à jokers, compilées et vérifiées par YARA-X, faux positifs écartés grâce à un dossier de fichiers sains) ; `signature` produit la signature d'octets unique la plus courte (IDA, x64dbg, C, YARA) et la retrouve dans une autre version ; `iocs` extrait URL, domaines, IP, clés de registre, mutex, tubes nommés, portefeuilles (sommes de contrôle vérifiées), empreintes et CVE, exportés en CSV, JSON, **STIX 2.1**, **MISP** et règles **Suricata** ; `hashes` donne MD5/SHA/CRC, **ssdeep** et **TLSH**, imphash, authentihash, empreinte Rich, identifiants de construction, et regroupe les fichiers semblables. |
 | **Décodage et récupération** | `transform` enchaîne des opérations à la CyberChef (Base64/32/58/85, XOR, RC4, AES, DES/3DES, ChaCha20, Salsa20, TEA/XTEA, 20 décompresseurs, détection automatique des couches) et ouvre le résultat comme une nouvelle cible ; `deobfuscate` déroule PowerShell, VBScript et macros VBA, batch, sans rien exécuter ; `find_keys` retrouve tables de clés AES, clés privées RSA/EC/Ed25519, certificats et clés de portefeuille dans un vidage mémoire ; `infer_struct` reconstruit une structure C à partir des accès à un pointeur et l'applique au pseudo-C. |
+| **Analyse dynamique, préparée** | `hooks` écrit des scripts **Frida** (code natif et méthodes Java d'un APK), **GDB** et **LLDB** prêts à lancer, qui affichent arguments et valeur de retour des fonctions choisies, types tirés des prototypes connus ; `coverage` importe les traces d'exécution que vous enregistrez (drcov de DynamoRIO, Frida ou Lighthouse) et montre ce qui a tourné ; `emulate` exécute une seule fonction dans un émulateur isolé, sans lancer le programme. |
 | **Interopérabilité** | Import de PDB, DWARF, dSYM et fichiers `.map` (MSVC, IDA, GNU ld, lld, ld64) ; export des noms et commentaires vers **IDA, Ghidra, Binary Ninja, rizin/radare2, x64dbg** ou CSV. Fédération d'autres serveurs MCP. |
 
 La liste complète avec chaque paramètre : **[docs/REFERENCE.md](docs/REFERENCE.md)** · une ligne par outil : **[docs/OUTILS.md](docs/OUTILS.md)**.
@@ -138,6 +161,7 @@ La liste complète avec chaque paramètre : **[docs/REFERENCE.md](docs/REFERENCE
 
 ```sh
 revelix app.exe                                   # ouvrir et résumer (tout format)
+revelix explain suspect.exe                       # en mots simples : ce que c’est, ce qu’il peut faire, niveau d’attention
 revelix decompile app.exe main                    # pseudo-C
 revelix call_args app.exe GetProcAddress          # arguments à chaque appel
 revelix read app.exe 0x140000000 --type IMAGE_DOS_HEADER
@@ -157,9 +181,23 @@ revelix infer_struct app.exe sub_401000 --apply   # structure reconstruite : par
 revelix find_keys memoire.dmp                     # tables AES, clés privées, certificats
 revelix hashes echantillon.exe --with variante.exe   # ressemblance ssdeep et TLSH
 revelix verify_signature setup.exe                # Authenticode : intact ? qui a signé ? quand ?
+revelix verify_signature C:\Windows\System32\cmd.exe   # fichier système : présent dans un catalogue signé ?
 revelix sbom app.apk --vulns                      # composants embarqués et vulnérabilités connues
 revelix sbom app --format cyclonedx --out app.cdx.json   # CycloneDX 1.5 (ou --format spdx)
 revelix api_hashes shellcode.bin                  # API résolues par empreinte ROR13 / CRC32 / DJB2
+revelix syscalls busybox                          # appels système directs, nommés (Linux, macOS)
+revelix hooks libapp.so --at Java_com_app_Native_check   # script Frida (ou --format gdb / lldb)
+revelix sbom image.tar --vulns                    # image de conteneur entière : failles exploitées en tête (KEV, EPSS)
+revelix sbom --path rootfs/ --format cyclonedx --out systeme.cdx.json   # un système extrait
+revelix pcap capture.pcapng --view tls --group    # JA4 / JA3 / JA3S, QUIC compris, une ligne par client
+revelix iocs echantillon.exe --format misp --out evenement.json   # indicateurs en événement MISP
+revelix firmware stm32.bin                        # table de vecteurs Cortex-M, interruptions nommées avec --svd
+revelix package installeur.pkg                    # installeur macOS : scripts, contenu, signature vérifiée
+revelix decode audit.log                          # journal d’audit auditd ou Kubernetes, résumé
+revelix decode jeu.z64                            # ROM N64 : CIC, CRC recalculée (aussi Mega Drive, DS)
+revelix unpack modele.glb                         # glTF binaire : JSON, tampons, images embarquées
+revelix diff --path v1/ --other_path v2/          # deux dossiers : ce qui a changé, bougé, apparu
+revelix js bundle.js --view routes                # routes Expo Router / React Router / Next.js
 revelix help <outil>                              # aide de chaque outil
 ```
 
@@ -177,8 +215,8 @@ revelix help <outil>                              # aide de chaque outil
 
 | Contrôle | Résultat |
 |---|---|
-| Essais automatiques | 114 essais (`npm test`) sous Linux, macOS et Windows en intégration continue — aucun laissé de côté : l’intégration continue télécharge les vrais fichiers nécessaires (bibliothèque standard de Rust, Newtonsoft.Json) depuis leurs archives officielles |
-| Scénario de bout en bout | 292 appels d’outils sur de vrais fichiers : 289 résultats, 3 refus attendus vérifiés mot pour mot, 0 échec |
+| Essais automatiques | 161 essais (`npm test`) sous Linux, macOS et Windows en intégration continue — aucun laissé de côté : l’intégration continue télécharge les vrais fichiers nécessaires (bibliothèque standard de Rust, Newtonsoft.Json) depuis leurs archives officielles |
+| Scénario de bout en bout | 384 appels d’outils sur de vrais fichiers : 378 résultats, 6 refus attendus vérifiés mot pour mot, 0 échec |
 | Décompilateur C# | 0 appel, champ ou chaîne perdu sur 41 653 méthodes |
 | Hermes / BEAM / WebAssembly | 0 perte sur 72 116 / 13 983 / 2 432 fonctions |
 | Python | 4 fonctions imparfaites sur 51 147 |
@@ -187,14 +225,18 @@ revelix help <outil>                              # aide de chaque outil
 | Empreintes floues | TLSH : 80 empreintes sur 80 et 3 160 distances sur 3 160 identiques au jeu d'essai de référence de Trend Micro ; ssdeep : vecteurs publiés, deux formulations indépendantes d'accord sur 1 200 contenus |
 | Chiffrement et décodage | vecteurs FIPS-197 (AES-128/192/256), RFC 8439 (ChaCha20), eSTREAM (Salsa20), RC4, TEA, XTEA, DES |
 | Signatures de code | Authenticode valide sur Newtonsoft.Json, node.exe et msedge.exe, un seul octet changé détecté ; signatures Apple ad hoc : 2 305 pages sur 2 305 contrôlées ; trois APK F-Droid : schémas v1, v2 et v3 intacts, empreintes verity comprises (735, 1 248 et 1 610 fichiers) ; signatures de référence faites avec OpenSSL pour les modules du noyau et les JAR (intacts, altérés, manifeste complété ou falsifié) |
+| Nouveaux formats sur de vrais fichiers | Duck.glb de Khronos (deux blocs, son PNG de 16 302 octets extrait), un KTX BC3 à 7 couches et des KTX2 BasisLZ, les échantillons Bink 1, Bink 2 et XMA2 Xbox 360 de FFmpeg (nombre de blocs égal à la table de recherche), des VI de National Instruments (LabVIEW 20.0, sections nommées), une ROM N64 homebrew dont la paire de CRC recalculée égale l'en-tête, des homebrews DS de devkitPro (CRC du logo et de l'en-tête), une publication deno compile (son source retrouvé), l'OVMF de Debian (PK, KEK, db, dbx nommés), un paquet macOS signé (signature RSA valide jusqu'à l'autorité racine Apple), des images MicroPython ESP32, ESP32-C3 et ESP8266 (sommes et SHA-256 justes), les journaux d'essai auditd et Kubernetes d'Elastic |
+| Systèmes entiers | Images Alpine 3.20.3, Debian 12.1 et Rocky Linux 9.3 (docker save et OCI) : 15, 89 et 119 composants ; le 30 novembre 2026, 30, 209 et 249 CVE distinctes d’après les avis des distributions elles-mêmes, CVE-2023-4911 (glibc) signalée comme exploitée par le catalogue KEV de la CISA ; aucun composant compté deux fois |
+| Empreintes TLS | JA4 : l’exemple complet de la spécification et ses huit cas d’ALPN reproduits ; JA3 : l’exemple du README (`ada70206…`) ; le JA4 publié de Chrome retrouvé dans de vraies captures, en TCP et en QUIC ; QUIC : clés et paquet Initial de l’annexe A de la RFC 9001 déchiffrés à l’octet près, un paquet altéré refusé |
+| Appels système | esbuild pour 8 processeurs Linux : 32 à 45 appels directs chacun, 79 % à 93 % nommés (les autres ont un numéro calculé à l’exécution, et c’est dit) ; sa version macOS : aucun, à juste titre (Go y passe par libSystem) |
 | SBOM et empreintes d'API | exports CycloneDX 1.5 et SPDX 2.3 de structure valide (champs requis, identifiants, références) sur des cibles Rust, Go, Android et .NET ; valeurs publiées de ROR13 et de Metasploit retrouvées ; aucune correspondance sûre d'empreinte d'API sur cmd.exe |
-| Robustesse | ≈ 150 000 entrées passées au fuzz, 0 erreur interne ; outils 2.2 : 543 appels de plus ; outils 2.3 : 4 660 appels sur des copies abîmées de vrais PE, ELF, Mach-O, APK, binaires Go et Rust et des signatures de référence — 0 erreur interne, aucun appel de plus de 4 s, une fois corrigés les cas Mach-O qu’ils ont révélés |
+| Robustesse | ≈ 150 000 entrées passées au fuzz, 0 erreur interne ; outils 2.2 : 543 appels de plus ; outils 2.3 : 4 660 appels sur des copies abîmées de vrais PE, ELF, Mach-O, APK, binaires Go et Rust et des signatures de référence — 0 erreur interne, aucun appel de plus de 4 s, une fois corrigés les cas Mach-O qu’ils ont révélés ; outils 2.4 : 11 180 appels sur des copies abîmées d’images de conteneur, de paquets, de captures, de binaires, de catalogues, de fichiers glTF/KTX/DDS/Bink/XMA/Opus, de VI, de ROM, d’un exécutable Deno, de journaux d’audit, de paquets macOS, de magasins UEFI et d’images ESP32 — 0 erreur interne, aucun appel de plus de 4 s une fois corrigé le cas DDS qu’ils ont révélé |
 
 Méthode de chaque mesure : [CONTRIBUTING.md](CONTRIBUTING.md#quality-checks).
 
 ## Limites, en toute honnêteté
 
-Une décompilation ne rend pas le source d'origine : noms, commentaires et types effacés à la compilation restent perdus, sauf informations de débogage. Revelix n'ouvre pas encore StuffIt 5, ACE, cromfs, Pack200, mruby, YARV, GDScript ni le cache PHP ; le code s390x est identifié mais pas désassemblé ; l'observation d'interface graphique est limitée à Windows. Les signatures sont vérifiées hors ligne : la révocation des certificats n'est pas interrogée, et les fichiers système de Windows signés par catalogue (`.cat`) sont signalés comme tels, sans être vérifiés. Un binaire protégé par une machine virtuelle commerciale reste difficile à lire.
+Une décompilation ne rend pas le source d'origine : noms, commentaires et types effacés à la compilation restent perdus, sauf informations de débogage. Revelix n'ouvre pas encore StuffIt 5, ACE, cromfs, Pack200, mruby, YARV, GDScript ni le cache PHP ; le code s390x est identifié mais pas désassemblé ; l'observation d'interface graphique est limitée à Windows. Les signatures sont vérifiées hors ligne : la révocation des certificats n'est pas interrogée. Les anciennes bases RPM au format Berkeley DB (RHEL/CentOS 7 et 8) sont signalées mais pas lues, et les avis des distributions sont interrogés pour Debian, Ubuntu, Alpine, Rocky Linux et AlmaLinux (les autres systèmes sont inventoriés sans eux). KEV et EPSS demandent l'autorisation `network`, comme OSV. `hooks` écrit des scripts mais ne les lance jamais ; les empreintes QUIC viennent des paquets Initial, les seuls qu'un tiers puisse lire, par conception. L’arbre de programme des exécutables construits par LabVIEW (`LVzp`, codé par XOR) est listé mais non décodé ; les exécutables `deno compile` antérieurs à Deno 2.0 (queue eszip) sont reconnus sans que leurs fichiers soient listés ; un code d’amorçage N64 hors des cinq variantes CIC classiques laisse la CRC non vérifiée (dit, jamais deviné). Un binaire protégé par une machine virtuelle commerciale reste difficile à lire.
 
 ## Documentation
 
@@ -203,13 +245,13 @@ Une décompilation ne rend pas le source d'origine : noms, commentaires et types
 | [docs/REFERENCE.md](docs/REFERENCE.md) | chaque outil et chaque paramètre |
 | [docs/MCP.md](docs/MCP.md) | clients d'IA, profils, transport HTTP, preuves |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | fonctionnement interne |
-| [docs/PARITE.md](docs/PARITE.md) | correspondance avec les 263 outils du REA d'origine |
+| [docs/PARITE.md](docs/PARITE.md) | correspondance avec les 274 outils du REA d'origine (6.10.1 et 7.0.0) |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | développement, essais, ajout d'un outil |
 | [CHANGELOG.md](CHANGELOG.md) | versions |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | moteurs embarqués et licences |
 
 ## Remerciements
 
-Revelix est une réécriture indépendante sous licence MIT, inspirée de [REA — Reverse Engineer Anything](https://github.com/morluto/rea). Il embarque le décompilateur et les spécifications SLEIGH de [Ghidra](https://github.com/NationalSecurityAgency/ghidra) (Apache-2.0), [Vineflower](https://github.com/Vineflower/vineflower), [YARA-X](https://github.com/VirusTotal/yara-x), [Z3](https://github.com/Z3Prover/z3), [iced](https://github.com/icedland/iced) et un portage de [TLSH](https://github.com/trendmicro/tlsh) (Apache-2.0) ; le calcul compatible ssdeep est une implémentation indépendante. Liste complète : [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Revelix est créé et maintenu par [isneoz1](https://github.com/isneoz1). C’est une réécriture indépendante sous licence MIT, inspirée de [REA — Reverse Engineer Anything](https://github.com/morluto/rea). Il embarque le décompilateur et les spécifications SLEIGH de [Ghidra](https://github.com/NationalSecurityAgency/ghidra) (Apache-2.0), [Vineflower](https://github.com/Vineflower/vineflower), [YARA-X](https://github.com/VirusTotal/yara-x), [Z3](https://github.com/Z3Prover/z3), [iced](https://github.com/icedland/iced) et un portage de [TLSH](https://github.com/trendmicro/tlsh) (Apache-2.0) ; le calcul compatible ssdeep est une implémentation indépendante. Liste complète : [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 **Licence :** [MIT](LICENSE). À utiliser seulement sur des logiciels que vous avez le droit d'analyser.

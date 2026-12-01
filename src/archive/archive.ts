@@ -18,7 +18,7 @@ import { upxArchive, isUpx } from './upx.ts';
 import { diskArchive, rawDisk, qcow2, vdi, vmdk, vhd, vhdx, ewf } from './disk.ts';
 import { dmg, hfsPlus, apfs, im4p, sparseImage } from './apple.ts';
 import { otaPayload, superImage, erofs, vendorBoot, dtbo, adbBackup } from './android.ts';
-import { unityFs, quakePak, doomWad, valveVpk, wxapkg, ndsRom, pfs0, xci, chm, nsis, nsisAt, wim } from './containers.ts';
+import { unityFs, quakePak, doomWad, valveVpk, wxapkg, pfs0, xci, chm, nsis, nsisAt, wim } from './containers.ts';
 import { carArchive } from '../formats/car.ts';
 import { Swf } from '../managed/swf.ts';
 import { lzfse } from './lzfse.ts';
@@ -26,6 +26,10 @@ import * as F from './fs.ts';
 import { amiCapsule, bethesda, dfuse, exfat, f2fs, fmod, gecko, iconArchive, img3, intelFlash, mailArchive, n3ds, palmArchive, pciRom, rtfArchive, ttcArchive, vdex, woffArchive, wwise, xfs, zoo } from './extra.ts';
 import { Uefi } from '../formats/uefi.ts';
 import { Pdf, Ole } from '../formats/docs.ts';
+import { ndsLayout, mdImage, n64Image } from '../formats/roms.ts';
+import { bink, dds, glb, ktx, vkPipelineCache, type AssetInfo } from '../formats/assets.ts';
+import { rsrc, rsrcAll } from '../formats/labview.ts';
+import { denoAt, denoStandalone } from '../formats/deno.ts';
 
 export interface Entry { path: string; size: number; dir?: boolean; link?: string; encrypted?: boolean; method?: string; mode?: number; mtime?: number; read: () => Buffer }
 export interface Archive { type: string; entries: Entry[]; notes: string[]; meta?: any }
@@ -39,6 +43,10 @@ export function openArchive(b: Buffer, type: string, name = '', o: OpenOpts = {}
     // Installeur NSIS : exécutable Windows portant la signature
     if (!a && (type === 'pe' || type === 'dotnet') && nsisAt(b) > 0) a = nsis(b);
     if (!a && (type === 'pe' || type === 'elf') && isUpx(b)) a = upxArchive(b);
+    // Exécutable deno compile : fichiers virtuels, modules distants et métadonnées
+    // Exécutable construit par LabVIEW : conteneurs RSRC rangés dans ses ressources
+    if (!a && type === 'pe' && rsrcAll(b).length) a = labviewArchive(b);
+    if (!a && (type === 'pe' || type === 'elf' || type === 'macho') && denoAt(b) >= 0) { const r = denoStandalone(b); a = { type: 'deno compile', entries: r.files.map((q) => ({ path: q.path, size: q.size, method: q.role, read: () => b.subarray(q.off, q.off + q.size) })), notes: r.anomalies }; }
     if (a) for (const e of a.entries) { const f = e.read; e.read = () => { try { return f(); } catch (x) { throw clean(x); } }; }
     return a;
   } catch (e) { throw clean(e); }
@@ -140,7 +148,12 @@ function openAny(b: Buffer, type: string, name: string, o: OpenOpts): Archive | 
     case 'wad': return doomWad(b);
     case 'vpk': return valveVpk(b);
     case 'wxapkg': return wxapkg(b);
-    case 'nds': return ndsRom(b);
+    case 'nds': { const r = ndsLayout(b); return { type: 'nds', entries: r.files.map((f) => ({ path: f.path, size: f.size, method: f.role, read: () => b.subarray(f.off, f.off + f.size) })), notes: r.anomalies }; }
+    case 'md': { const m = mdImage(b), smd = m !== b; return { type: smd ? 'Mega Drive (SMD)' : 'Mega Drive', entries: [['vecteurs.bin', 0, 0x100], ['entete.bin', 0x100, 0x100], ['programme.bin', 0, m.length]].filter(([, o, n]) => (o as number) + (n as number) <= m.length).map(([p, o, n]) => ({ path: p as string, size: n as number, method: smd ? 'désentrelacé' : undefined, read: () => m.subarray(o as number, (o as number) + (n as number)) })), notes: smd ? ['copie SMD : contenus remis à plat (image linéaire)'] : [] }; }
+    case 'n64': { const d = n64Image(b), sw = d !== b; return { type: 'Nintendo 64', entries: [['entete.bin', 0, 0x40], ['ipl3.bin', 0x40, 0xfc0], ['programme.z64', 0, d.length]].filter(([, o, n]) => (o as number) + (n as number) <= d.length).map(([p, o, n]) => ({ path: p as string, size: n as number, method: sw ? 'remis en gros-boutiste' : undefined, read: () => d.subarray(o as number, (o as number) + (n as number)) })), notes: sw ? ['ROM d’un autre ordre d’octets : contenus remis en gros-boutiste (.z64)'] : [] }; }
+    case 'dds': case 'ktx': case 'glb': case 'bink': case 'vkcache': { const r = ({ dds, ktx, glb, bink, vkcache: vkPipelineCache } as Record<string, (x: Buffer) => AssetInfo>)[type](b); return { type, entries: r.regions.map((q) => ({ path: q.path, size: q.size, read: () => b.subarray(q.off, q.off + q.size) })), notes: r.anomalies }; }
+    case 'labview': return labviewArchive(b);
+    case 'wav': return xmaChunks(b);
     case 'pfs0': return pfs0(b);
     case 'xci': return xci(b);
     case 'chm': return chm(b);
@@ -262,24 +275,108 @@ export function tar(b: Buffer): Archive {
     }
     p = at + Math.ceil(size / 512) * 512;
   }
-  return { type: 'tar', entries, notes };
+  const unity = unityPaths(entries);
+  if (unity) notes.push(unity);
+  return { type: unity ? 'tar (paquet Unity)' : 'tar', entries, notes };
 }
+/** Paquet Unity (.unitypackage, tar sous gzip) : « <guid>/asset », « asset.meta » et « preview.png » prennent le chemin
+ *  écrit dans « <guid>/pathname » (première ligne) ; les fichiers pathname restent, ils gardent le lien GUID → chemin. */
+function unityPaths(entries: Entry[]): string | null {
+  const re = /^([0-9a-f]{32})\/(asset|asset\.meta|pathname|preview\.png)$/, files = entries.filter((e) => !e.dir);
+  if (!files.length || !files.every((e) => re.test(e.path)) || !files.some((e) => e.path.endsWith('/pathname'))) return null;
+  const pn = new Map<string, string>();
+  let unread = 0;
+  for (const e of files) { const m = e.path.match(re)!; if (m[2] !== 'pathname') continue; try { const t = e.read().toString('utf8').split(/\r?\n/)[0].trim(); if (t) pn.set(m[1], t); } catch { unread++; } }
+  let renamed = 0;
+  for (const e of entries) {
+    const m = e.path.match(re), real = m && m[2] !== 'pathname' ? pn.get(m[1]) : undefined;
+    if (!m || !real) continue;
+    e.path = m[2] === 'asset' ? real : m[2] === 'asset.meta' ? `${real}.meta` : `${real}.preview.png`;
+    renamed++;
+  }
+  return `paquet Unity : ${pn.size} ressource(s) nommée(s), ${renamed} entrée(s) renommées d’après leur fichier pathname${unread ? `, ${unread} pathname illisible(s)` : ''}`;
+}
+/** Conteneurs LabVIEW (RSRC) d'un fichier : chaque section, décodée quand elle est en zlib, brute sinon. */
+function labviewArchive(b: Buffer): Archive {
+  const found = rsrcAll(b), entries: Entry[] = [], notes: string[] = [];
+  for (const at of found) {
+    const r = rsrc(b, at), pre = found.length > 1 ? `rsrc_${at.toString(16)}/` : '';
+    notes.push(...r.anomalies);
+    for (const s of r.sections) entries.push({ path: `${pre}${s.block}/${s.index}${s.name ? `_${s.name}` : ''}.bin`, size: s.decoded ?? s.size, method: s.coding === 'aucun' ? undefined : s.coding, read: () => (s.coding === 'zlib' ? C.inflate(b.subarray(s.off + 4, s.off + s.size)) : b.subarray(s.off, s.off + s.size)) });
+  }
+  if (found.length > 1) notes.push(`${found.length} conteneurs RSRC dans ce fichier`);
+  return { type: 'labview', entries, notes };
+}
+/** RIFF WAVE en XMA ou XMA2 : chaque bloc du formulaire devient une entrée (contenu opaque, jamais décodé) ;
+ *  les autres WAVE n'ont pas de vue en archive. */
+function xmaChunks(b: Buffer): Archive | null {
+  if (b.length < 20 || b.toString('latin1', 0, 4) !== 'RIFF' || b.toString('latin1', 8, 12) !== 'WAVE') return null;
+  const end = Math.min(b.length, 8 + b.readUInt32LE(4)), entries: Entry[] = [], notes: string[] = [];
+  // XMA : bloc fmt 0x165 (XMA) ou 0x166 (XMA2), fmt qui contient un XMA2WAVEFORMAT, ou bloc « XMA2 »
+  let kind = '';
+  for (let p = 12, k = 0; p + 8 <= end && k < 10_000; k++) {
+    const id = b.toString('latin1', p, p + 4), n = b.readUInt32LE(p + 4);
+    if (id === 'fmt ' && n >= 2 && p + 10 <= b.length) { const tag = b.readUInt16LE(p + 8); if (tag === 0x165) kind ||= 'XMA'; else if (tag === 0x166 || ((b[p + 8] === 3 || b[p + 8] === 4) && n >= 40)) kind = 'XMA2'; }
+    else if (id === 'XMA2') kind = 'XMA2';
+    p += 8 + n + (n & 1);
+  }
+  if (!kind) return null;
+  const tag = kind === 'XMA2' ? 0x166 : 0x165;
+  let p = 12, i = 0;
+  for (; p + 8 <= end; i++) {
+    const id = b.toString('latin1', p, p + 4), n = b.readUInt32LE(p + 4), o = p + 8;
+    if (o + n > end) { notes.push(`bloc à 0x${p.toString(16)} qui dépasse la fin du formulaire RIFF : non listé`); break; }
+    const name = /^[A-Za-z0-9 ]{4}$/.test(id) ? id.trim() : 'bloc';
+    entries.push({ path: `blocs/${String(i).padStart(2, '0')}_${name}.bin`, size: n, read: () => b.subarray(o, o + n) });
+    if (n & 1 && o + n === end) notes.push(`bloc « ${name} » de taille impaire sans octet de remplissage à la fin du formulaire`);
+    p = o + n + (n & 1);
+  }
+  if (p < end && p + 8 > end) notes.push('en-tête de bloc partiel à la fin du formulaire : couverture inconnue');
+  if (8 + b.readUInt32LE(4) > b.length) notes.push(`formulaire RIFF déclaré sur ${8 + b.readUInt32LE(4)} octets, fichier de ${b.length}`);
+  else if (b.length > end) notes.push(`${b.length - end} octet(s) après la fin du formulaire RIFF`);
+  return { type: tag === 0x166 ? 'RIFF XMA2' : 'RIFF XMA', entries, notes };
+}
+/** Archive « ar » : GNU (table « // », noms « /n »), BSD (« #1/n »), Microsoft (.lib : noms longs terminés par NUL,
+ *  deux membres d'éditeur de liens), archives minces GNU (« !<thin> » : les membres désignent des fichiers extérieurs,
+ *  jamais ouverts ; « /n:m » : membre d'une archive imbriquée). Les tables de symboles sont comptées à part. */
 export function ar(b: Buffer): Archive {
-  const entries: Entry[] = [];
-  let names = '';
+  const entries: Entry[] = [], notes: string[] = [], thin = b.toString('latin1', 0, 8) === '!<thin>\n';
+  let names: Buffer | undefined, symtabs = 0, extern = 0, nestedRefs = 0;
+  const longName = (off: number): string | undefined => {
+    if (!names || off >= names.length) return undefined;
+    // Microsoft : table dont le dernier octet est NUL, chaînes terminées par NUL ; GNU : « nom/\n »
+    const ms = names[names.length - 1] === 0;
+    let e = off;
+    while (e < names.length && names[e] !== 0 && !(names[e] === 0x0a && !ms)) e++;
+    return names.toString('utf8', off, e).replace(/\/$/, '');
+  };
   for (let p = 8; p + 60 <= b.length;) {
+    if (b[p + 58] !== 0x60 || b[p + 59] !== 0x0a) { notes.push(`en-tête de membre mal formé à 0x${p.toString(16)} : lecture arrêtée, la suite n’est pas listée`); break; }
     let nm = b.toString('latin1', p, p + 16).trimEnd();
     const size = Number(b.toString('latin1', p + 48, p + 58).trim());
-    if (!Number.isFinite(size)) break;
-    let at = p + 60, n = size;
-    if (nm === '//') names = b.toString('latin1', at, at + size);
+    if (!Number.isFinite(size) || size < 0) { notes.push(`taille illisible à 0x${p.toString(16)} : lecture arrêtée`); break; }
+    const field = (o: number, n: number, base: number) => { const s = b.toString('latin1', p + o, p + o + n).trim(); const v = parseInt(s, base); return s && Number.isFinite(v) ? v : undefined; };
+    const mtime = field(16, 12, 10), mode = field(40, 8, 8);
+    let at = p + 60, n = size, nested: number | undefined;
+    const table = nm === '//' || nm === '/' || nm === '/SYM64/';
+    if (nm === '//') names = b.subarray(at, at + size);
     else if (nm.startsWith('#1/')) { const l = Number(nm.slice(3)); nm = b.toString('utf8', at, at + l).replace(/\0+$/, ''); at += l; n -= l; }
-    else if (/^\/\d+$/.test(nm)) { const o = Number(nm.slice(1)); nm = names.slice(o).split(/\/?\n|\0/)[0]; }
-    const path = nm.replace(/\/$/, '');
-    if (path && path !== '/' && path !== '__.SYMDEF' && !/^__\.SYMDEF/.test(path)) entries.push({ path, size: n, read: () => b.subarray(at, at + n) });
-    p = p + 60 + size + (size & 1);
+    else if (/^\/\d+(:\d+)?$/.test(nm)) { const m = nm.match(/^\/(\d+)(?::(\d+))?$/)!, ln = longName(Number(m[1])); if (m[2] !== undefined) { nested = Number(m[2]); nestedRefs++; } nm = ln ?? nm; if (ln === undefined) notes.push(`nom long ${nm} hors de la table des noms`); }
+    else nm = nm.replace(/\/$/, '');
+    const isSym = table && nm !== '//' || /^__\.SYMDEF( SORTED)?$|^__\.SYMDEF_64( SORTED)?$/.test(nm);
+    // Dans une archive mince, seules les tables de symboles et de noms sont stockées
+    const stored = !thin || table || isSym;
+    if (isSym) symtabs++;
+    else if (!table && nm) {
+      const path = nm, from = at, len = n;
+      if (stored) entries.push({ path, size: len, mode, mtime, read: () => b.subarray(from, from + len) });
+      else { extern++; entries.push({ path, size: len, mode, mtime, method: nested !== undefined ? `fichier extérieur, membre à ${nested} dans l’archive imbriquée` : 'fichier extérieur (archive mince)', read: () => { throw new C.CodecError(`archive mince : « ${path} » est un fichier extérieur, non stocké dans l’archive (rien n’est ouvert hors de l’archive)`); } }); }
+    }
+    p = p + 60 + (stored ? size + (size & 1) : 0);
   }
-  return { type: 'ar', entries, notes: [] };
+  if (symtabs) notes.push(`${symtabs} table(s) de symboles (comptées à part, non listées)`);
+  if (thin) notes.push(`archive mince GNU : ${extern} membre(s) désignent des fichiers extérieurs, déclarés seulement (chemin, taille), jamais ouverts${nestedRefs ? ` ; ${nestedRefs} membre(s) d’archives imbriquées` : ''}`);
+  return { type: thin ? 'ar mince' : 'ar', entries, notes };
 }
 export function cpio(b: Buffer): Archive {
   const entries: Entry[] = [];

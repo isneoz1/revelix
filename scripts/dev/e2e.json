@@ -1,0 +1,2804 @@
+[
+ [
+  "pe",
+  "C:/Windows/System32/notepad.exe",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "identify",
+    {}
+   ],
+   [
+    "inspect",
+    {
+     "view": "sections"
+    }
+   ],
+   [
+    "inspect",
+    {
+     "view": "imports",
+     "limit": 5
+    }
+   ],
+   [
+    "inspect",
+    {
+     "view": "version"
+    }
+   ],
+   [
+    "inspect",
+    {
+     "view": "resources",
+     "limit": 4
+    }
+   ],
+   [
+    "inspect",
+    {
+     "view": "manifest"
+    }
+   ],
+   [
+    "inspect",
+    {
+     "view": "debug"
+    }
+   ],
+   [
+    "inspect",
+    {
+     "view": "rich"
+    }
+   ],
+   [
+    "inspect",
+    {
+     "view": "loadconfig"
+    }
+   ],
+   [
+    "inspect",
+    {
+     "view": "tls"
+    }
+   ],
+   [
+    "inspect",
+    {
+     "view": "dependencies"
+    }
+   ],
+   [
+    "inspect",
+    {
+     "view": "unwind",
+     "limit": 3
+    }
+   ],
+   [
+    "inspect",
+    {
+     "view": "entropy"
+    }
+   ],
+   [
+    "inspect",
+    {
+     "view": "certificates"
+    }
+   ],
+   [
+    "hardening",
+    {}
+   ],
+   [
+    "functions",
+    {
+     "limit": 3,
+     "sort": "callers"
+    }
+   ],
+   [
+    "function",
+    {
+     "func": "0x1400206b4"
+    }
+   ],
+   [
+    "decompile",
+    {
+     "func": [
+      "0x1400206b4"
+     ],
+     "addresses": true
+    }
+   ],
+   [
+    "disassemble",
+    {
+     "at": "entry",
+     "bytes": true
+    }
+   ],
+   [
+    "pcode",
+    {
+     "at": "entry",
+     "count": 3
+    }
+   ],
+   [
+    "xrefs",
+    {
+     "at": "CreateFileW"
+    }
+   ],
+   [
+    "xrefs",
+    {
+     "at": "0x1400206b4",
+     "direction": "from",
+     "limit": 4
+    }
+   ],
+   [
+    "callgraph",
+    {
+     "func": "0x140021324",
+     "depth": 2,
+     "max": 20
+    }
+   ],
+   [
+    "callgraph",
+    {
+     "func": "entry",
+     "to": "CreateFileW"
+    }
+   ],
+   [
+    "cfg",
+    {
+     "func": "0x140021324",
+     "format": "mermaid"
+    }
+   ],
+   [
+    "strings",
+    {
+     "filter": "font",
+     "xrefs": true,
+     "limit": 4
+    }
+   ],
+   [
+    "search_code",
+    {
+     "query": "CreateFile"
+    }
+   ],
+   [
+    "search_bytes",
+    {
+     "hex": "48 8b ?? 05",
+     "limit": 3
+    }
+   ],
+   [
+    "search_bytes",
+    {
+     "text": "notepad",
+     "utf16": true,
+     "limit": 3
+    }
+   ],
+   [
+    "read",
+    {
+     "at": "entry",
+     "size": 32
+    }
+   ],
+   [
+    "read",
+    {
+     "at": "0x140029a88",
+     "as": "ptr",
+     "size": 16
+    }
+   ],
+   [
+    "annotate",
+    {
+     "at": "0x140021324",
+     "name": "imprimer",
+     "comment": "essai"
+    }
+   ],
+   [
+    "decompile",
+    {
+     "func": [
+      "imprimer"
+     ]
+    }
+   ],
+   [
+    "annotate",
+    {
+     "undo": 2
+    }
+   ],
+   [
+    "types",
+    {
+     "search": "^CreateFileMapping",
+     "show": "RECT"
+    }
+   ],
+   [
+    "types",
+    {
+     "show": "RECT"
+    }
+   ],
+   [
+    "types",
+    {
+     "constant": "0x112"
+    }
+   ],
+   [
+    "demangle",
+    {
+     "names": [
+      "_ZN4core3fmt9Formatter3pad17h0123456789abcdefE",
+      "?foo@Bar@@QEAAXH@Z"
+     ]
+    }
+   ],
+   [
+    "languages",
+    {
+     "filter": "cortex"
+    }
+   ],
+   [
+    "evidence",
+    {
+     "limit": 3
+    }
+   ],
+   [
+    "unknown",
+    {
+     "add": "que fait imprimer ?"
+    }
+   ],
+   [
+    "status",
+    {}
+   ],
+   [
+    "rust_decompile",
+    {
+     "func": [
+      "0x1400206b4"
+     ]
+    }
+   ],
+   [
+    "decompile_all",
+    {
+     "out": "notepad_c",
+     "max": 60
+    }
+   ],
+   [
+    "evidence_export",
+    {
+     "path": "out/ev_export_notepad2.json"
+    }
+   ]
+  ]
+ ],
+ [
+  "rustwin",
+  "node_modules/@oxlint/binding-win32-x64-msvc/oxlint.win32-x64-msvc.node",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "rust_info",
+    {}
+   ],
+   [
+    "rust_functions",
+    {
+     "limit": 4
+    }
+   ],
+   [
+    "rust_info",
+    {
+     "locations": "main",
+     "limit": 4
+    }
+   ]
+  ]
+ ],
+ [
+  "rustelf",
+  "node_modules/@rollup/rollup-linux-x64-gnu/rollup.linux-x64-gnu.node",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "inspect",
+    {}
+   ],
+   [
+    "inspect",
+    {
+     "view": "dynamic"
+    }
+   ],
+   [
+    "inspect",
+    {
+     "view": "notes"
+    }
+   ],
+   [
+    "inspect",
+    {
+     "view": "dependencies"
+    }
+   ],
+   [
+    "hardening",
+    {}
+   ],
+   [
+    "rust_info",
+    {}
+   ],
+   [
+    "rust_functions",
+    {
+     "limit": 4
+    }
+   ]
+  ]
+ ],
+ [
+  "macho",
+  "node_modules/@rollup/rollup-darwin-x64/rollup.darwin-x64.node",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "inspect",
+    {}
+   ],
+   [
+    "hardening",
+    {}
+   ],
+   [
+    "inspect",
+    {
+     "view": "codesign"
+    }
+   ],
+   [
+    "functions",
+    {
+     "limit": 3,
+     "sort": "size"
+    }
+   ],
+   [
+    "rust_info",
+    {}
+   ]
+  ]
+ ],
+ [
+  "arm",
+  "node_modules/@rollup/rollup-linux-arm-gnueabihf/rollup.linux-arm-gnueabihf.node",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "inspect",
+    {}
+   ],
+   [
+    "functions",
+    {
+     "limit": 3,
+     "sort": "size"
+    }
+   ],
+   [
+    "disassemble",
+    {
+     "at": "napi_register_module_v1",
+     "count": 8
+    }
+   ]
+  ]
+ ],
+ [
+  "dotnet",
+  "C:/Windows/Microsoft.NET/Framework64/v4.0.30319/System.Core.dll",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "dotnet",
+    {}
+   ],
+   [
+    "dotnet",
+    {
+     "view": "types",
+     "limit": 4,
+     "filter": "HashSet"
+    }
+   ],
+   [
+    "dotnet",
+    {
+     "view": "type",
+     "name": "System.Linq.Error"
+    }
+   ],
+   [
+    "dotnet",
+    {
+     "view": "method",
+     "name": "System.Linq.Enumerable.First"
+    }
+   ],
+   [
+    "dotnet",
+    {
+     "view": "il",
+     "name": "System.Linq.Enumerable.First"
+    }
+   ],
+   [
+    "dotnet",
+    {
+     "view": "pinvoke",
+     "limit": 4
+    }
+   ],
+   [
+    "dotnet",
+    {
+     "view": "references"
+    }
+   ],
+   [
+    "dotnet",
+    {
+     "view": "resources",
+     "limit": 4
+    }
+   ],
+   [
+    "dotnet",
+    {
+     "view": "search",
+     "filter": "Parallel",
+     "limit": 4
+    }
+   ],
+   [
+    "dotnet",
+    {
+     "view": "strings",
+     "limit": 4
+    }
+   ],
+   [
+    "dotnet",
+    {
+     "view": "export",
+     "out": "syscore",
+     "filter": "^System\\.Linq\\.Enum"
+    }
+   ]
+  ]
+ ],
+ [
+  "java",
+  "java/gson-2.13.2.jar",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "java",
+    {}
+   ],
+   [
+    "java",
+    {
+     "view": "classes",
+     "limit": 4
+    }
+   ],
+   [
+    "java",
+    {
+     "view": "class",
+     "name": "com.google.gson.JsonPrimitive"
+    }
+   ],
+   [
+    "java",
+    {
+     "view": "bytecode",
+     "name": "com.google.gson.JsonPrimitive",
+     "filter": "^equals"
+    }
+   ],
+   [
+    "java",
+    {
+     "view": "members",
+     "name": "com.google.gson.Gson"
+    }
+   ],
+   [
+    "java",
+    {
+     "view": "search",
+     "filter": "toJson",
+     "limit": 4
+    }
+   ],
+   [
+    "java",
+    {
+     "view": "xrefs",
+     "name": "StringBuilder.append",
+     "limit": 4
+    }
+   ],
+   [
+    "java",
+    {
+     "view": "strings",
+     "limit": 4
+    }
+   ],
+   [
+    "java",
+    {
+     "view": "signature"
+    }
+   ],
+   [
+    "java",
+    {
+     "view": "maven"
+    }
+   ],
+   [
+    "unpack",
+    {
+     "limit": 4
+    }
+   ],
+   [
+    "java",
+    {
+     "view": "export",
+     "out": "gson",
+     "max": 30
+    }
+   ]
+  ]
+ ],
+ [
+  "apk",
+  "apk/com.simplemobiletools.calculator_52.apk",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "android",
+    {}
+   ],
+   [
+    "android",
+    {
+     "view": "manifest"
+    }
+   ],
+   [
+    "android",
+    {
+     "view": "signature"
+    }
+   ],
+   [
+    "android",
+    {
+     "view": "resources"
+    }
+   ],
+   [
+    "android",
+    {
+     "view": "resources",
+     "name": "app_name"
+    }
+   ],
+   [
+    "android",
+    {
+     "view": "classes",
+     "limit": 4,
+     "filter": "calculator"
+    }
+   ],
+   [
+    "android",
+    {
+     "view": "class",
+     "name": "com.simplemobiletools.calculator.App"
+    }
+   ],
+   [
+    "android",
+    {
+     "view": "smali",
+     "name": "com.simplemobiletools.calculator.App"
+    }
+   ],
+   [
+    "android",
+    {
+     "view": "search",
+     "filter": "calculate",
+     "limit": 4
+    }
+   ],
+   [
+    "android",
+    {
+     "view": "xrefs",
+     "name": "handleResult",
+     "limit": 4
+    }
+   ],
+   [
+    "android",
+    {
+     "view": "strings",
+     "limit": 4
+    }
+   ],
+   [
+    "android",
+    {
+     "view": "jni"
+    }
+   ],
+   [
+    "android",
+    {
+     "view": "files",
+     "limit": 4
+    }
+   ],
+   [
+    "java",
+    {
+     "view": "class",
+     "name": "com.simplemobiletools.calculator.App"
+    }
+   ]
+  ]
+ ],
+ [
+  "py",
+  "py/python-3.12.10-embed-amd64.zip",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "unpack",
+    {
+     "limit": 5
+    }
+   ],
+   [
+    "unpack",
+    {
+     "action": "open",
+     "path": "python312.zip"
+    }
+   ]
+  ]
+ ],
+ [
+  "wasm",
+  "../audit/_run-slicer_vf/package/vf.wasm",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "wasm",
+    {}
+   ],
+   [
+    "wasm",
+    {
+     "view": "functions",
+     "limit": 4
+    }
+   ],
+   [
+    "wasm",
+    {
+     "view": "decompile",
+     "name": [
+      "100"
+     ]
+    }
+   ],
+   [
+    "wasm",
+    {
+     "view": "wat",
+     "name": [
+      "100"
+     ]
+    }
+   ],
+   [
+    "wasm",
+    {
+     "view": "imports",
+     "limit": 3
+    }
+   ],
+   [
+    "wasm",
+    {
+     "view": "exports",
+     "limit": 3
+    }
+   ],
+   [
+    "wasm",
+    {
+     "view": "strings",
+     "limit": 3
+    }
+   ],
+   [
+    "wasm",
+    {
+     "view": "callers",
+     "name": [
+      "100"
+     ]
+    }
+   ],
+   [
+    "wasm",
+    {
+     "view": "custom"
+    }
+   ]
+  ]
+ ],
+ [
+  "js",
+  "web/wp5.js",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "js",
+    {}
+   ],
+   [
+    "js",
+    {
+     "view": "modules",
+     "limit": 4
+    }
+   ],
+   [
+    "js",
+    {
+     "view": "beautify"
+    }
+   ],
+   [
+    "js",
+    {
+     "view": "deobfuscate"
+    }
+   ],
+   [
+    "js",
+    {
+     "view": "search",
+     "filter": "fetch"
+    }
+   ],
+   [
+    "strings",
+    {
+     "limit": 3
+    }
+   ]
+  ]
+ ],
+ [
+  "hermes",
+  "rn/joplin.apk",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "hermes",
+    {}
+   ],
+   [
+    "hermes",
+    {
+     "view": "functions",
+     "limit": 4,
+     "filter": "render"
+    }
+   ],
+   [
+    "hermes",
+    {
+     "view": "decompile",
+     "name": [
+      "100"
+     ]
+    }
+   ],
+   [
+    "hermes",
+    {
+     "view": "strings",
+     "limit": 3
+    }
+   ],
+   [
+    "hermes",
+    {
+     "view": "xrefs",
+     "filter": "https://joplin",
+     "limit": 4
+    }
+   ],
+   [
+    "android",
+    {
+     "view": "overview"
+    }
+   ]
+  ]
+ ],
+ [
+  "pcap",
+  "fmt/http.pcap",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "pcap",
+    {}
+   ],
+   [
+    "pcap",
+    {
+     "view": "flows",
+     "limit": 4
+    }
+   ],
+   [
+    "pcap",
+    {
+     "view": "packets",
+     "limit": 4
+    }
+   ],
+   [
+    "pcap",
+    {
+     "view": "http",
+     "limit": 4
+    }
+   ]
+  ]
+ ],
+ [
+  "pcapng",
+  "fmt/tls.pcapng",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "pcap",
+    {}
+   ],
+   [
+    "pcap",
+    {
+     "view": "tls",
+     "limit": 4
+    }
+   ]
+  ]
+ ],
+ [
+  "dns",
+  "fmt/dns.pcapng",
+  [
+   [
+    "pcap",
+    {
+     "view": "dns",
+     "limit": 4
+    }
+   ]
+  ]
+ ],
+ [
+  "pdf",
+  "fmt/a.pdf",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "pdf",
+    {}
+   ],
+   [
+    "pdf",
+    {
+     "view": "objects",
+     "limit": 4
+    }
+   ],
+   [
+    "pdf",
+    {
+     "view": "text"
+    }
+   ],
+   [
+    "pdf",
+    {
+     "view": "urls"
+    }
+   ]
+  ]
+ ],
+ [
+  "evtx",
+  "fmt/s.evtx",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "windows_artifact",
+    {
+     "limit": 2
+    }
+   ]
+  ]
+ ],
+ [
+  "fw",
+  "fw/openwrt.bin",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "scan_embedded",
+    {
+     "limit": 8
+    }
+   ],
+   [
+    "scan_embedded",
+    {
+     "entropy": true
+    }
+   ],
+   [
+    "unpack",
+    {
+     "limit": 5
+    }
+   ],
+   [
+    "extract_firmware",
+    {
+     "out": "ow",
+     "max": 20
+    }
+   ]
+  ]
+ ],
+ [
+  "7z",
+  "fw/7z-src.7z",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "unpack",
+    {
+     "limit": 4
+    }
+   ]
+  ]
+ ],
+ [
+  "deb",
+  "fw/ovmf.deb",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "unpack",
+    {
+     "limit": 8
+    }
+   ]
+  ]
+ ],
+ [
+  "beam",
+  "beam/jason.tar",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "unpack",
+    {
+     "limit": 8
+    }
+   ]
+  ]
+ ],
+ [
+  "diff",
+  "node_modules/@rollup/rollup-linux-x64-gnu/rollup.linux-x64-gnu.node",
+  [
+   [
+    "diff",
+    {
+     "other": "node_modules/@rollup/rollup-linux-arm64-gnu/rollup.linux-arm64-gnu.node"
+    }
+   ]
+  ]
+ ],
+ [
+  "diff2",
+  "C:/Windows/System32/notepad.exe",
+  [
+   [
+    "diff",
+    {
+     "other": "C:/Windows/SysWOW64/notepad.exe"
+    }
+   ],
+   [
+    "diff",
+    {
+     "other": "C:/Windows/SysWOW64/notepad.exe"
+    }
+   ],
+   [
+    "similar",
+    {
+     "func": "0x1400206b4"
+    }
+   ],
+   [
+    "diff_function",
+    {
+     "func": "0x1400206b4",
+     "other": "C:/Windows/SysWOW64/notepad.exe"
+    },
+    "précisez other_func"
+   ],
+   [
+    "port_names",
+    {
+     "from": "C:/Windows/SysWOW64/notepad.exe"
+    }
+   ]
+  ]
+ ],
+ [
+  "misc",
+  "C:/Windows/Web/Screen/img100.jpg",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "decode",
+    {}
+   ],
+   [
+    "scan_embedded",
+    {}
+   ],
+   [
+    "strings",
+    {
+     "limit": 3
+    }
+   ]
+  ]
+ ],
+ [
+  "ext",
+  "C:/Windows/System32/notepad.exe",
+  [
+   [
+    "external",
+    {
+     "filter": "natif"
+    }
+   ],
+   [
+    "external",
+    {
+     "tool": "ghidra"
+    }
+   ],
+   [
+    "external",
+    {
+     "installed": true
+    }
+   ],
+   [
+    "federate",
+    {
+     "action": "presets"
+    }
+   ],
+   [
+    "federate",
+    {}
+   ],
+   [
+    "external_run",
+    {
+     "tool": "upx",
+     "preset": "test"
+    },
+    "politique de sécurité"
+   ],
+   [
+    "process",
+    {
+     "filter": "explorer"
+    }
+   ],
+   [
+    "tools",
+    {
+     "group": "rust"
+    }
+   ]
+  ]
+ ],
+ [
+  "newsym",
+  "dbg/hello.bin",
+  [
+   [
+    "symbols",
+    {}
+   ],
+   [
+    "functions",
+    {
+     "limit": 4,
+     "sort": "size"
+    }
+   ],
+   [
+    "decompile",
+    {
+     "func": [
+      "main"
+     ]
+    }
+   ],
+   [
+    "emulate",
+    {
+     "func": "knuth_morris_pratt",
+     "args": [
+      "str:bonjour le monde",
+      "str:monde",
+      "5",
+      "buf:8"
+     ]
+    }
+   ],
+   [
+    "classes",
+    {}
+   ],
+   [
+    "triage",
+    {}
+   ],
+   [
+    "crypto",
+    {}
+   ],
+   [
+    "report",
+    {
+     "format": "markdown"
+    }
+   ],
+   [
+    "guide",
+    {}
+   ]
+  ]
+ ],
+ [
+  "newdw",
+  "dbg/hello.bin.debug",
+  [
+   [
+    "dwarf",
+    {}
+   ],
+   [
+    "dwarf",
+    {
+     "view": "functions",
+     "limit": 3
+    }
+   ],
+   [
+    "dwarf",
+    {
+     "view": "types",
+     "limit": 3
+    }
+   ],
+   [
+    "dwarf",
+    {
+     "view": "type",
+     "name": "mbchar"
+    }
+   ],
+   [
+    "dwarf",
+    {
+     "view": "variables",
+     "limit": 3
+    }
+   ],
+   [
+    "dwarf",
+    {
+     "view": "units",
+     "limit": 3
+    }
+   ],
+   [
+    "dwarf",
+    {
+     "view": "lines",
+     "name": "1",
+     "limit": 3
+    }
+   ]
+  ]
+ ],
+ [
+  "newpdb",
+  "rea-npm/node_modules/rea-agents/node_modules/@lydell/node-pty-win32-x64/conpty.node",
+  [
+   [
+    "symbols",
+    {}
+   ],
+   [
+    "pdb",
+    {}
+   ],
+   [
+    "pdb",
+    {
+     "view": "functions",
+     "limit": 3
+    }
+   ],
+   [
+    "pdb",
+    {
+     "view": "types",
+     "limit": 3
+    }
+   ],
+   [
+    "pdb",
+    {
+     "view": "type",
+     "name": "_OSVERSIONINFOEXA"
+    }
+   ],
+   [
+    "pdb",
+    {
+     "view": "modules",
+     "limit": 3
+    }
+   ],
+   [
+    "pdb",
+    {
+     "view": "lines",
+     "name": "1",
+     "limit": 3
+    }
+   ],
+   [
+    "classes",
+    {
+     "limit": 4
+    }
+   ],
+   [
+    "decompile",
+    {
+     "func": [
+      "PtyKill"
+     ]
+    }
+   ]
+  ]
+ ],
+ [
+  "newpdbf",
+  "rea-npm/node_modules/rea-agents/node_modules/@lydell/node-pty-win32-x64/conpty.pdb",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "pdb",
+    {}
+   ]
+  ]
+ ],
+ [
+  "newgo",
+  "node_modules/@esbuild/linux-x64/bin/esbuild",
+  [
+   [
+    "go",
+    {}
+   ],
+   [
+    "go",
+    {
+     "view": "packages",
+     "limit": 4
+    }
+   ],
+   [
+    "go",
+    {
+     "view": "functions",
+     "filter": "main\\.main",
+     "limit": 4
+    }
+   ],
+   [
+    "go",
+    {
+     "view": "files",
+     "limit": 4
+    }
+   ],
+   [
+    "go",
+    {
+     "view": "types",
+     "filter": "config",
+     "limit": 4
+    }
+   ],
+   [
+    "go",
+    {
+     "view": "type",
+     "name": "config.Options"
+    }
+   ],
+   [
+    "go",
+    {
+     "view": "itabs",
+     "limit": 4
+    }
+   ],
+   [
+    "decompile",
+    {
+     "func": [
+      "main.main"
+     ]
+    }
+   ]
+  ]
+ ],
+ [
+  "newcpp",
+  "dbg/ninja/_ninja.deb/_data.tar.xz/_data.tar/usr/bin/ninja",
+  [
+   [
+    "classes",
+    {
+     "limit": 4
+    }
+   ],
+   [
+    "classes",
+    {
+     "view": "hierarchy"
+    }
+   ],
+   [
+    "classes",
+    {
+     "view": "class",
+     "name": "BindingEnv"
+    }
+   ],
+   [
+    "classes",
+    {
+     "apply": true
+    }
+   ]
+  ]
+ ],
+ [
+  "newios",
+  "ios/t.ipa",
+  [
+   [
+    "open",
+    {}
+   ],
+   [
+    "ios",
+    {}
+   ],
+   [
+    "ios",
+    {
+     "view": "privacy"
+    }
+   ],
+   [
+    "ios",
+    {
+     "view": "classes",
+     "limit": 3
+    }
+   ]
+  ]
+ ],
+ [
+  "newyara",
+  "C:/Windows/System32/notepad.exe",
+  [
+   [
+    "yara",
+    {
+     "rules": "rule t { strings: $a = \"This program\" condition: $a }"
+    }
+   ],
+   [
+    "secrets",
+    {}
+   ],
+   [
+    "protobuf_schemas",
+    {}
+   ],
+   [
+    "solve",
+    {
+     "left": "(x ^ y) + 2*(x & y)",
+     "right": "x + y"
+    }
+   ],
+   [
+    "job",
+    {
+     "action": "start",
+     "tool": "functions",
+     "args": {
+      "limit": 2
+     }
+    }
+   ],
+   [
+    "job",
+    {
+     "action": "result",
+     "wait": 5
+    }
+   ],
+   [
+    "assemble",
+    {
+     "code": "xor eax, eax; ret"
+    }
+   ],
+   [
+    "emulate",
+    {
+     "func": "0x140028010",
+     "steps": 50,
+     "trace": 10
+    }
+   ]
+  ]
+ ],
+ [
+  "v22-pe",
+  "C:/Windows/System32/cmd.exe",
+  [
+   [
+    "hashes",
+    {
+     "sections": true
+    }
+   ],
+   [
+    "hashes",
+    {
+     "with": "C:/Windows/System32/cmd.exe"
+    }
+   ],
+   [
+    "yara_gen",
+    {
+     "code": 2
+    }
+   ],
+   [
+    "iocs",
+    {}
+   ],
+   [
+    "iocs",
+    {
+     "format": "stix"
+    }
+   ],
+   [
+    "signature",
+    {
+     "at": "0x140001488"
+    }
+   ],
+   [
+    "signature",
+    {
+     "find": "48 89 5C 24 18 55 56 57"
+    }
+   ],
+   [
+    "search_code",
+    {
+     "query": "call.*CreateProcessW",
+     "where": "instructions"
+    }
+   ],
+   [
+    "infer_struct",
+    {
+     "func": "0x140001f40"
+    }
+   ],
+   [
+    "find_keys",
+    {
+     "max_mb": 8
+    }
+   ],
+   [
+    "transform",
+    {
+     "ops": "auto",
+     "size": 4096
+    }
+   ]
+  ]
+ ],
+ [
+  "v22-elf",
+  "out/x86libs/libssl.so",
+  [
+   [
+    "hashes",
+    {}
+   ],
+   [
+    "yara_gen",
+    {
+     "code": 2,
+     "strings": 8
+    }
+   ],
+   [
+    "iocs",
+    {}
+   ],
+   [
+    "find_keys",
+    {
+     "max_mb": 16
+    }
+   ],
+   [
+    "search_code",
+    {
+     "query": "^call",
+     "where": "instructions",
+     "limit": 5
+    }
+   ]
+  ]
+ ],
+ [
+  "v22-apk",
+  "apk/com.termux_118.apk",
+  [
+   [
+    "hashes",
+    {}
+   ],
+   [
+    "iocs",
+    {}
+   ],
+   [
+    "find_keys",
+    {
+     "max_mb": 4
+    }
+   ]
+  ]
+ ],
+ [
+  "v22-ps1",
+  "scripts/loader.ps1",
+  [
+   [
+    "deobfuscate",
+    {}
+   ],
+   [
+    "iocs",
+    {}
+   ],
+   [
+    "iocs",
+    {
+     "format": "suricata"
+    }
+   ],
+   [
+    "transform",
+    {
+     "ops": "list"
+    }
+   ]
+  ]
+ ],
+ [
+  "v22-vbs",
+  "scripts/dropper.vbs",
+  [
+   [
+    "deobfuscate",
+    {}
+   ],
+   [
+    "iocs",
+    {
+     "format": "csv",
+     "defang": true
+    }
+   ]
+  ]
+ ],
+ [
+  "v22-bat",
+  "scripts/run.bat",
+  [
+   [
+    "deobfuscate",
+    {}
+   ],
+   [
+    "iocs",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v22-dump",
+  "keys/memory.dmp",
+  [
+   [
+    "find_keys",
+    {
+     "reveal": false
+    }
+   ],
+   [
+    "hashes",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v23-pe",
+  "C:/Windows/System32/cmd.exe",
+  [
+   [
+    "verify_signature",
+    {}
+   ],
+   [
+    "sbom",
+    {}
+   ],
+   [
+    "api_hashes",
+    {}
+   ],
+   [
+    "api_hashes",
+    {
+     "all": true,
+     "limit": 5
+    }
+   ],
+   [
+    "triage",
+    {}
+   ],
+   [
+    "disassemble",
+    {
+     "at": "entry",
+     "count": 4
+    }
+   ]
+  ]
+ ],
+ [
+  "v23-net",
+  "cisamples/nuget/Newtonsoft.Json.dll",
+  [
+   [
+    "verify_signature",
+    {}
+   ],
+   [
+    "sbom",
+    {}
+   ],
+   [
+    "sbom",
+    {
+     "format": "cyclonedx"
+    }
+   ],
+   [
+    "sbom",
+    {
+     "format": "spdx",
+     "out": "newtonsoft.spdx.json"
+    }
+   ],
+   [
+    "sbom",
+    {
+     "out": "x.json"
+    },
+    "demande un format"
+   ]
+  ]
+ ],
+ [
+  "v23-go",
+  "node_modules/@esbuild/linux-x64/bin/esbuild",
+  [
+   [
+    "sbom",
+    {
+     "vulns": true
+    }
+   ],
+   [
+    "sbom",
+    {
+     "format": "cyclonedx",
+     "vulns": true,
+     "out": "esbuild.cdx.json"
+    }
+   ],
+   [
+    "verify_signature",
+    {}
+   ],
+   [
+    "go",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v23-macho",
+  "node_modules/@esbuild/darwin-arm64/bin/esbuild",
+  [
+   [
+    "verify_signature",
+    {}
+   ],
+   [
+    "sbom",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v23-rust",
+  "rust2/win32-x64-gnu/package/rollup.win32-x64-gnu.node",
+  [
+   [
+    "sbom",
+    {
+     "vulns": true
+    }
+   ],
+   [
+    "api_hashes",
+    {}
+   ],
+   [
+    "verify_signature",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v23-apk",
+  "apk/com.termux_118.apk",
+  [
+   [
+    "verify_signature",
+    {}
+   ],
+   [
+    "sbom",
+    {
+     "limit": 5
+    }
+   ],
+   [
+    "android",
+    {
+     "view": "signature"
+    }
+   ]
+  ]
+ ],
+ [
+  "v23-dir",
+  "node_modules/@esbuild/linux-x64/bin/esbuild",
+  [
+   [
+    "verify_signature",
+    {
+     "path": "node_modules/@esbuild",
+     "max": 60
+    }
+   ]
+  ]
+ ],
+ [
+  "v23-sc",
+  "sbomt/hash/sc.bin",
+  [
+   [
+    "api_hashes",
+    {}
+   ],
+   [
+    "api_hashes",
+    {
+     "apply": true
+    }
+   ]
+  ]
+ ],
+ [
+  "v23-kmod",
+  "fixtures/test.ko",
+  [
+   [
+    "verify_signature",
+    {}
+   ],
+   [
+    "sbom",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v23-elf",
+  "out/x86libs/libssl.so",
+  [
+   [
+    "verify_signature",
+    {}
+   ],
+   [
+    "sbom",
+    {
+     "format": "spdx"
+    }
+   ],
+   [
+    "triage",
+    {}
+   ],
+   [
+    "report",
+    {
+     "format": "markdown"
+    }
+   ]
+  ]
+ ],
+ [
+  "v24-elf",
+  "node_modules/@esbuild/linux-x64/bin/esbuild",
+  [
+   [
+    "syscalls",
+    {}
+   ],
+   [
+    "syscalls",
+    {
+     "all": true,
+     "limit": 5
+    }
+   ],
+   [
+    "hooks",
+    {
+     "at": [
+      "main.main"
+     ]
+    }
+   ],
+   [
+    "hooks",
+    {
+     "at": [
+      "main.main"
+     ],
+     "format": "gdb"
+    }
+   ],
+   [
+    "hooks",
+    {
+     "at": [
+      "main.main"
+     ],
+     "format": "lldb"
+    }
+   ],
+   [
+    "explain",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24-arm64",
+  "node_modules/@esbuild/linux-arm64/bin/esbuild",
+  [
+   [
+    "syscalls",
+    {
+     "limit": 8
+    }
+   ]
+  ]
+ ],
+ [
+  "v24-mips",
+  "node_modules/@esbuild/linux-mips64el/bin/esbuild",
+  [
+   [
+    "syscalls",
+    {
+     "limit": 8
+    }
+   ]
+  ]
+ ],
+ [
+  "v24-riscv",
+  "node_modules/@esbuild/linux-riscv64/bin/esbuild",
+  [
+   [
+    "syscalls",
+    {
+     "limit": 8
+    }
+   ]
+  ]
+ ],
+ [
+  "v24-apk",
+  "apk/com.termux_118.apk",
+  [
+   [
+    "hooks",
+    {
+     "at": [
+      "com.termux.terminal.JNI"
+     ]
+    }
+   ],
+   [
+    "explain",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24-pe",
+  "C:/Windows/System32/notepad.exe",
+  [
+   [
+    "verify_signature",
+    {}
+   ],
+   [
+    "explain",
+    {}
+   ],
+   [
+    "syscalls",
+    {}
+   ],
+   [
+    "hooks",
+    {
+     "format": "lldb"
+    }
+   ]
+  ]
+ ],
+ [
+  "v24-cat",
+  "C:/Windows/System32/CatRoot/{F750E6C3-38EE-11D1-85E5-00C04FC295EE}/Microsoft-Windows-Client-Desktop-Required-Package001020~31bf3856ad364e35~amd64~~10.0.26100.1742.cat",
+  [
+   [
+    "verify_signature",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24-ps1",
+  "../scripts/loader.ps1",
+  [
+   [
+    "explain",
+    {}
+   ],
+   [
+    "iocs",
+    {
+     "format": "misp"
+    }
+   ],
+   [
+    "iocs",
+    {
+     "format": "stix"
+    }
+   ]
+  ]
+ ],
+ [
+  "v24-docker",
+  "../sysimg/deb121-docker.tar",
+  [
+   [
+    "sbom",
+    {
+     "limit": 5
+    }
+   ],
+   [
+    "sbom",
+    {
+     "format": "cyclonedx"
+    }
+   ],
+   [
+    "sbom",
+    {
+     "format": "spdx"
+    }
+   ],
+   [
+    "explain",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24-oci",
+  "../sysimg/rocky93-oci.tar",
+  [
+   [
+    "sbom",
+    {
+     "limit": 5
+    }
+   ]
+  ]
+ ],
+ [
+  "v24-alpine",
+  "../sysimg/alpine.tar.gz",
+  [
+   [
+    "sbom",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24-deb",
+  "../sysimg/debs/python3-urllib3_1.26.12-1+deb12u4_all.deb",
+  [
+   [
+    "sbom",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24-dir",
+  "../sysimg/alpine.tar.gz",
+  [
+   [
+    "sbom",
+    {
+     "path": "sysimg/debroot",
+     "limit": 5
+    }
+   ],
+   [
+    "iocs",
+    {
+     "path": "sysimg/debs",
+     "format": "misp"
+    }
+   ]
+  ]
+ ],
+ [
+  "v24-tls",
+  "../ja4/tls-sni.pcapng",
+  [
+   [
+    "pcap",
+    {
+     "view": "tls",
+     "limit": 5
+    }
+   ],
+   [
+    "pcap",
+    {
+     "view": "tls",
+     "raw": true,
+     "limit": 2,
+     "filter": "QUIC"
+    }
+   ],
+   [
+    "pcap",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24-quic",
+  "../ja4/chrome-quic.pcapng",
+  [
+   [
+    "pcap",
+    {
+     "view": "tls"
+    }
+   ]
+  ]
+ ],
+ [
+  "v24b-glb",
+  "../real24/glb/Duck.glb",
+  [
+   [
+    "decode",
+    {}
+   ],
+   [
+    "unpack",
+    {}
+   ],
+   [
+    "yara",
+    {
+     "rules": "rule gltf : modele { meta: note = \"essai\" strings: $a = \"glTF\" $b = \"COLLADA\" condition: all of them }"
+    }
+   ]
+  ]
+ ],
+ [
+  "v24b-bink",
+  "../real24/bink/logo_legal.bik",
+  [
+   [
+    "decode",
+    {}
+   ],
+   [
+    "unpack",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-bink2",
+  "../real24/bink2/ge_video_86l.bk2",
+  [
+   [
+    "decode",
+    {}
+   ],
+   [
+    "unpack",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-ktx2",
+  "../real24/ktx/kodim23.ktx2",
+  [
+   [
+    "decode",
+    {}
+   ],
+   [
+    "unpack",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-ktx2-cube",
+  "../real24/ktx/cubemap_yokohama_blze.ktx2",
+  [
+   [
+    "decode",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-ktx",
+  "../real24/ktx/bc3_unorm_array_7.ktx",
+  [
+   [
+    "decode",
+    {}
+   ],
+   [
+    "unpack",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-dds",
+  "../real24/dds/dds.hexpat.dds",
+  [
+   [
+    "decode",
+    {}
+   ],
+   [
+    "unpack",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-xma-fmt",
+  "../real24/xma/M02_bvo01_14.xma",
+  [
+   [
+    "decode",
+    {}
+   ],
+   [
+    "unpack",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-xma-chunk",
+  "../real24/xma/Title_Call.xma",
+  [
+   [
+    "decode",
+    {}
+   ],
+   [
+    "unpack",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-opus",
+  "../real24/opus/testvector05.ogg",
+  [
+   [
+    "decode",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-labview-vi",
+  "../real24/labview/poly.vi",
+  [
+   [
+    "decode",
+    {}
+   ],
+   [
+    "unpack",
+    {}
+   ],
+   [
+    "identify",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-labview-big",
+  "../real24/labview/glyph.vi",
+  [
+   [
+    "decode",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-labview-ctl",
+  "../real24/labview/IEColor.ctl",
+  [
+   [
+    "decode",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-n64",
+  "../real24/n64/Julia.z64",
+  [
+   [
+    "decode",
+    {}
+   ],
+   [
+    "unpack",
+    {}
+   ],
+   [
+    "open",
+    {}
+   ],
+   [
+    "functions",
+    {
+     "limit": 10
+    }
+   ]
+  ]
+ ],
+ [
+  "v24b-nds",
+  "../real24/nds/hb/hbmenu/BOOT.NDS",
+  [
+   [
+    "decode",
+    {}
+   ],
+   [
+    "unpack",
+    {}
+   ],
+   [
+    "open",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-nds-nologo",
+  "../real24/nds/hb/hbmenu/nds/argvTest.nds",
+  [
+   [
+    "decode",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-nds-ftpd",
+  "../real24/nds/hb/hbmenu/nds/ftpd.nds",
+  [
+   [
+    "decode",
+    {}
+   ],
+   [
+    "unpack",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-deno",
+  "../real24/deno/tsd.bin",
+  [
+   [
+    "decode",
+    {}
+   ],
+   [
+    "unpack",
+    {}
+   ],
+   [
+    "triage",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-auditd",
+  "../real24/audit/audit-rhel7.log",
+  [
+   [
+    "decode",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-auditd2",
+  "../real24/audit/test3.log",
+  [
+   [
+    "decode",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-auditd3",
+  "../real24/audit/test2.log",
+  [
+   [
+    "decode",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-k8s",
+  "../real24/k8s/test-audit.log",
+  [
+   [
+    "decode",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-k8s2",
+  "../real24/k8s/test-kube-audit.log",
+  [
+   [
+    "decode",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-macpkg",
+  "../real24/macpkg/autopkg-only.pkg",
+  [
+   [
+    "package",
+    {}
+   ],
+   [
+    "unpack",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-macpkg-signed",
+  "../real24/macpkg/munkitools.pkg",
+  [
+   [
+    "package",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-ovmf-ms",
+  "../real24/ovmf/OVMF_VARS_4M.ms.fd",
+  [
+   [
+    "uefi",
+    {}
+   ],
+   [
+    "uefi",
+    {
+     "view": "nvram"
+    }
+   ]
+  ]
+ ],
+ [
+  "v24b-ovmf-code",
+  "../real24/ovmf/OVMF_CODE_4M.secboot.fd",
+  [
+   [
+    "uefi",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-diff-dirs",
+  "../real24/glb/Duck.glb",
+  [
+   [
+    "diff",
+    {
+     "path": "real24/labview",
+     "other_path": "real24/ktx"
+    }
+   ],
+   [
+    "diff",
+    {
+     "path": "real24/audit",
+     "other_path": "real24/audit"
+    }
+   ]
+  ]
+ ],
+ [
+  "v24b-routes",
+  "web/wp5.js",
+  [
+   [
+    "js",
+    {
+     "view": "routes"
+    }
+   ]
+  ]
+ ],
+ [
+  "v24b-routes-vis",
+  "web/vis.js",
+  [
+   [
+    "js",
+    {
+     "view": "routes"
+    }
+   ]
+  ]
+ ],
+ [
+  "v24b-firmware-arm",
+  "../fw24/bmp-native.bin",
+  [
+   [
+    "firmware",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-firmware-rv",
+  "../fw24/bmp-riscv.bin",
+  [
+   [
+    "firmware",
+    {
+     "view": "riscv"
+    }
+   ]
+  ]
+ ],
+ [
+  "v24b-firmware-mbn",
+  "../fw24/venus.mbn",
+  [
+   [
+    "firmware",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-firmware-esp",
+  "mcu/ESP32_GENERIC-20250911-v1.26.1.bin",
+  [
+   [
+    "firmware",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-inspect-overlay",
+  "C:/Windows/System32/notepad.exe",
+  [
+   [
+    "inspect",
+    {
+     "view": "overlay"
+    }
+   ],
+   [
+    "inspect",
+    {
+     "view": "unwind",
+     "limit": 5
+    }
+   ]
+  ]
+ ],
+ [
+  "v24b-gpu-spv",
+  "gpu/glslang.tgz",
+  [
+   [
+    "unpack",
+    {}
+   ]
+  ]
+ ],
+ [
+  "v24b-ovmf-deb",
+  "fw/ovmf.deb",
+  [
+   [
+    "package",
+    {}
+   ]
+  ]
+ ]
+]

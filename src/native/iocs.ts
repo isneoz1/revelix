@@ -20,6 +20,11 @@ const FILEISH = new Set(['py', 'md', 'so', 'rs', 'cc', 'sh', 'pl', 'ps', 'mk', '
 const REVERSED = /^(?:com|org|net|edu|gov|io|android|androidx|java|javax|kotlin|kotlinx|dalvik|sun|jdk|scala|groovy|okhttp3|retrofit2|dagger|butterknife|me|de|fr|uk|ru|cn|jp|br|it|nl|in)\./i;
 const BENIGN = /(?:^|\.)(?:microsoft|windows|windowsupdate|msftncsi|msftconnecttest|msn|live|office|office365|bing|azure|azureedge|xboxlive|skype|w3|xmlsoap|apple|icloud|digicert|verisign|globalsign|sectigo|comodo|comodoca|symantec|symcb|symcd|thawte|entrust|usertrust|letsencrypt|lencr|identrust|godaddy|starfieldtech|amazontrust|openssl|gnu|python|mozilla|unicode|ietf|iana|purl|openxmlformats|adobe|oracle|java|example|schemas|ocsp|crl)\.(?:com|org|net|io|edu)$/i;
 
+/** Domaines nationaux délégués dans la racine (IANA) : un code de deux lettres quelconque n'en est pas un (.xt, .uh…). */
+const CCTLD = new Set(('ac ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bm bn bo bq br bs bt bw by bz ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz ' +
+  'de dj dk dm do dz ec ee eg er es et eu fi fj fk fm fo fr ga gb gd ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir is it je jm jo jp ' +
+  'ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mg mh mk ml mm mn mo mp mq mr ms mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl pm pn pr ps pt pw py ' +
+  'qa re ro rs ru rw sa sb sc sd se sg sh si sk sl sm sn so sr ss st su sv sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ua ug uk us uy uz va vc ve vg vi vn vu wf ws ye yt za zm zw').split(' '));
 function validDomain(d: string, standalone: boolean): boolean {
   if (d.length > 253 || d.length < 4) return false;
   const labels = d.split('.');
@@ -27,7 +32,7 @@ function validDomain(d: string, standalone: boolean): boolean {
   const tld = labels[labels.length - 1].toLowerCase();
   if (/^xn--[a-z0-9-]{2,}$/.test(tld)) return true;
   if (!/^[a-z]{2,24}$/i.test(tld)) return false;
-  if (!GTLD.has(tld) && tld.length !== 2) return false;
+  if (!GTLD.has(tld) && !(tld.length === 2 && CCTLD.has(tld))) return false;
   if (standalone) {
     if (/[a-z][A-Z]/.test(d) || /^[A-Z][a-z]+\.[A-Z]/.test(d)) return false;               // Espace.De.Noms, identifiants
     if (labels.some((l) => /[A-Z]/.test(l) && /[a-z]/.test(l))) return false;               // objet.Méthode (o.Run, wsh.Exec)
@@ -83,12 +88,15 @@ const RULES: Rule[] = [
 const clean = (t: IocType, v: string) => {
   if (t === 'url') return v.replace(/[.,;:!?)\]}>'"]+$/, '');
   if (t === 'chemin') v = v.replace(/^((?:.*[\\/])?[^\\/\s]*\.[A-Za-z0-9]{1,8})\s.*$/, '$1');   // « updater.exe et la suite »
-  return t === 'chemin' || t === 'registre' ? v.replace(/[.,;)\]]+$/, '').replace(/\s+$/, '') : v;
+  // Les noms d'objets (mutex, événements) peuvent contenir des espaces, jamais en fin de nom
+  return t === 'chemin' || t === 'registre' ? v.replace(/[.,;)\]]+$/, '').replace(/\s+$/, '') : t === 'objet_nomme' || t === 'tube_nomme' ? v.replace(/\s+$/, '') : v;
 };
 
 /** Texte à fouiller ; `base` et `fmt` donnent l'emplacement exact de chaque trouvaille, `until` ignore ce qui commence
  * au-delà (fenêtres qui se chevauchent). */
-export interface Source { text: string; where: string; base?: number; fmt?: (n: number) => string; scale?: number; until?: number }
+/** revealed : texte relu après démasquage (script désobscurci et ses couches) ; ses valeurs déjà vues ne sont pas
+ *  recomptées, seules les nouvelles s'ajoutent. */
+export interface Source { text: string; where: string; base?: number; fmt?: (n: number) => string; scale?: number; until?: number; revealed?: boolean }
 /** Ligne (ou fenêtre de 160 caractères) autour d'une trouvaille. */
 function around(t: string, i: number, n: number): string {
   let a = t.lastIndexOf('\n', i - 1) + 1, b = t.indexOf('\n', i + n);
@@ -101,13 +109,15 @@ export const SHARED = /(?:^|\.)(?:discord(?:app)?\.com|telegram\.org|t\.me|paste
 /** Indicateurs trouvés dans des chaînes ; `priv` garde les adresses privées ou réservées. */
 export function extractIocs(src: Iterable<Source>, o: { priv?: boolean; benign?: boolean } = {}): { iocs: Ioc[]; hidden: { benin: number; reserve: number } } {
   const map = new Map<string, Ioc>(), hidden = { benin: 0, reserve: 0 };
+  let relu = false;
   const add = (type: IocType, value: string, where: string, context: string, extra: Partial<Ioc> = {}) => {
     const k = `${type}:${type === 'domaine' || type === 'courriel' || type === 'empreinte' || type === 'ethereum' ? value.toLowerCase() : value}`, have = map.get(k);
-    if (have) { have.count++; return; }
+    if (have) { if (!relu) have.count++; return; }
     map.set(k, { type, value, where, context: context.length > 160 ? context.slice(0, 157) + '…' : context, count: 1, ...extra });
   };
   for (const s of src) {
     const t = s.text;
+    relu = !!s.revealed;
     if (t.length < 6) continue;
     const taken: [number, number][] = [], at = (i: number) => (s.fmt && s.base !== undefined ? s.fmt(s.base + Math.round(i * (s.scale ?? 1))) : s.where);
     for (const r of RULES) {
@@ -184,9 +194,42 @@ export function toStix(list: Ioc[], source: { name: string; sha256: string }): s
   for (const q of list) {
     const pattern = stixPattern(q);
     if (!pattern) continue;
-    objects.push({ type: 'indicator', spec_version: '2.1', id: `indicator--${randomUUID()}`, created: now, modified: now, name: `${q.type}: ${q.value.slice(0, 200)}`, description: `Extracted by Revelix from ${source.name} (sha256 ${source.sha256}) at ${q.where}${q.note ? ` (${q.note})` : ''}. Static extraction: review before blocking.`, indicator_types: ['unknown'], pattern, pattern_type: 'stix', valid_from: now });
+    objects.push({ type: 'indicator', spec_version: '2.1', id: `indicator--${randomUUID()}`, created: now, modified: now, name: `${q.type}: ${q.value.slice(0, 200)}`, description: `Extracted by Revelix from ${source.name}${source.sha256 && source.sha256 !== '-' ? ` (sha256 ${source.sha256})` : ''} at ${q.where}${q.note ? ` (${q.note})` : ''}. Static extraction: review before blocking.`, indicator_types: ['unknown'], pattern, pattern_type: 'stix', valid_from: now });
   }
   return JSON.stringify({ type: 'bundle', id: `bundle--${randomUUID()}`, objects }, null, 2) + '\n';
+}
+/** Type et catégorie MISP de chaque indicateur ; to_ids seulement pour ce qui peut servir à détecter sans bruit. */
+function mispAttr(q: Ioc): { type: string; category: string; value: string; to_ids: boolean } | null {
+  const ids = !q.benign;
+  switch (q.type) {
+    case 'url': return { type: 'url', category: 'Network activity', value: q.value, to_ids: ids };
+    case 'domaine': return { type: 'domain', category: 'Network activity', value: q.value, to_ids: ids && !SHARED.test(q.value) };
+    case 'ipv4': { const m = /^(.*):(\d+)$/.exec(q.value); return m ? { type: 'ip-dst|port', category: 'Network activity', value: `${m[1]}|${m[2]}`, to_ids: ids } : { type: 'ip-dst', category: 'Network activity', value: q.value, to_ids: ids }; }
+    case 'ipv6': return { type: 'ip-dst', category: 'Network activity', value: q.value, to_ids: ids };
+    case 'courriel': return { type: 'email', category: 'Network activity', value: q.value, to_ids: false };
+    case 'registre': return { type: 'regkey', category: 'Artifacts dropped', value: q.value, to_ids: false };
+    case 'chemin': return { type: 'filename', category: 'Artifacts dropped', value: q.value, to_ids: false };
+    case 'objet_nomme': return { type: 'mutex', category: 'Artifacts dropped', value: q.value, to_ids: ids };
+    case 'tube_nomme': return { type: 'named pipe', category: 'Artifacts dropped', value: q.value, to_ids: ids };
+    case 'user_agent': return { type: 'user-agent', category: 'Network activity', value: q.value, to_ids: false };
+    case 'bitcoin': return { type: 'btc', category: 'Financial fraud', value: q.value, to_ids: ids };
+    case 'monero': return { type: 'xmr', category: 'Financial fraud', value: q.value, to_ids: ids };
+    case 'ethereum': return { type: 'text', category: 'Financial fraud', value: q.value, to_ids: false };
+    case 'empreinte': return { type: q.value.length === 32 ? 'md5' : q.value.length === 40 ? 'sha1' : q.value.length === 64 ? 'sha256' : 'sha512', category: 'Payload delivery', value: q.value.toLowerCase(), to_ids: ids };
+    case 'cve': return { type: 'vulnerability', category: 'External analysis', value: q.value.toUpperCase(), to_ids: false };
+    default: return null;
+  }
+}
+/** Événement MISP (JSON d'import « Add event » et format des flux MISP) : non publié, diffusion limitée à
+ *  l'organisation, le fichier analysé en tête (nom et empreintes), puis un attribut par indicateur, avec son
+ *  emplacement en commentaire. À relire avant publication. */
+export function toMisp(list: Ioc[], source: { name: string; md5?: string; sha1?: string; sha256?: string; imphash?: string }): string {
+  const now = new Date(), ts = String(Math.floor(now.getTime() / 1000)), attrs: any[] = [], seen = new Set<string>();
+  const add = (a: { type: string; category: string; value: string; to_ids: boolean }, comment: string) => { const k = `${a.type}|${a.value}`; if (seen.has(k)) return; seen.add(k); attrs.push({ uuid: randomUUID(), type: a.type, category: a.category, value: a.value, to_ids: a.to_ids, comment, timestamp: ts, distribution: '5', disable_correlation: false }); };
+  for (const [t, h] of [['md5', source.md5], ['sha1', source.sha1], ['sha256', source.sha256]] as const) if (h) add({ type: `filename|${t}`, category: 'Payload delivery', value: `${source.name}|${h.toLowerCase()}`, to_ids: true }, 'Analysed file');
+  if (source.imphash) add({ type: 'imphash', category: 'Payload delivery', value: source.imphash, to_ids: false }, 'Import hash of the analysed file');
+  for (const q of list) { const a = mispAttr(q); if (a) add(a, `Extracted by Revelix at ${q.where}${q.note ? ` (${q.note})` : ''}${q.count > 1 ? `, ${q.count} occurrences` : ''}${q.benign ? ', known benign infrastructure' : ''}. Static extraction: review before blocking.`); }
+  return JSON.stringify({ Event: { uuid: randomUUID(), info: `Revelix: indicators extracted from ${source.name}`, date: now.toISOString().slice(0, 10), timestamp: ts, published: false, analysis: '0', threat_level_id: '4', distribution: '0', Attribute: attrs } }, null, 2) + '\n';
 }
 const surStr = (s: string) => s.replace(/[;"\\|\x00-\x1f\x7f-\uffff]/g, (ch) => `|${[...Buffer.from(ch, 'utf8')].map((b) => b.toString(16).padStart(2, '0')).join(' ')}|`);
 const msg = (s: string) => s.replace(/[^\x20-\x7e]|[;"\\]/g, '_').slice(0, 120);

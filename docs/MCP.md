@@ -1,6 +1,6 @@
 # Using Revelix with AI agents (MCP)
 
-Revelix is a [Model Context Protocol](https://modelcontextprotocol.io) server. Any MCP client — Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline, LM Studio… — can open files, decompile, search, compare and explain binaries through the same 131 tools you use on the command line.
+Revelix is a [Model Context Protocol](https://modelcontextprotocol.io) server. Any MCP client — Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline, LM Studio… — can open files, decompile, search, compare and explain binaries through the same 134 tools you use on the command line.
 
 ## 1. Connect your client
 
@@ -35,8 +35,8 @@ From a clone without a global install, use `"command": "node", "args": ["/path/t
 
 | Profile | What the client sees | When |
 |---|---|---|
-| `core` (default) | 49 essential tools + `find_tools` + `call_tool` | most agents; keeps the context small |
-| `full` | all 131 tools | clients that handle large catalogues |
+| `core` (default) | 50 essential tools + `find_tools` + `call_tool` | most agents; keeps the context small |
+| `full` | all 135 tools | clients that handle large catalogues |
 | `native,flow,data,…` | the listed groups only | focused agents |
 
 Choose it with `revelix mcp --profile full`, the `REVELIX_PROFILE` variable or `revelix settings`. In the core profile the agent calls `find_tools {"query": "jni"}` and then `call_tool {"name": "...", "args": {...}}` for anything else.
@@ -67,7 +67,7 @@ Revelix reads files; it never runs them unless you allow it.
 ```sh
 revelix policy                    # show the current rights
 revelix policy allow exec         # external tools, debuggers, live consoles (emulation stays isolated and needs nothing)
-revelix policy allow network      # symbol servers, downloads
+revelix policy allow network      # symbol servers, downloads, known vulnerabilities (OSV.dev, CISA KEV, FIRST EPSS)
 revelix policy allow device       # adb, connected devices
 revelix policy allow write        # exports and patched copies outside the data folder
 ```
@@ -95,6 +95,26 @@ The same rights can be granted for one run with `REVELIX_ALLOW_EXEC=1`, `REVELIX
 > Extract this firmware and tell me what CPU the bootloader is for.
 
 `unpack` → `extract_firmware out=…` → `cpu_guess` → `open lang=… base=…` → `functions`
+
+**Explain a file to someone who is not a specialist**
+> Is `invoice.js` dangerous? Explain it simply.
+
+`explain` → `deobfuscate` → `iocs format=misp out=…`
+
+**A container image before deployment**
+> Which known flaws does `image.tar` carry, and which ones are actually exploited?
+
+`sbom vulns=true` (OSV per distribution, CISA KEV, FIRST EPSS; exploited flaws first) → `sbom format=cyclonedx out=…`
+
+**A static IoT binary**
+> What does this busybox do directly with the kernel, and how could I watch it?
+
+`syscalls` → `decompile` → `hooks format=gdb out=…`
+
+**A network capture**
+> Which clients are in this capture? Fingerprint them.
+
+`pcap view=tls` (JA4, JA3, JA3S, QUIC included) → `pcap view=flows` → `pcap view=stream flow=…`
 
 ## 7. Troubleshooting
 

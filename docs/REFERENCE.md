@@ -1,6 +1,6 @@
 # Référence des outils
 
-Les 131 outils de Revelix, groupe par groupe. Chacun s'appelle de la même façon depuis une IA (MCP), la ligne de commande (`revelix <outil> <fichier> --paramètre valeur`) et l'interface web. Document produit par `npm run docs` à partir du registre : il suit toujours le code.
+Les 135 outils de Revelix, groupe par groupe. Chacun s'appelle de la même façon depuis une IA (MCP), la ligne de commande (`revelix <outil> <fichier> --paramètre valeur`) et l'interface web. Document produit par `npm run docs` à partir du registre : il suit toujours le code.
 
 **Légende** — ⭐ présent dans le profil MCP par défaut (les autres restent joignables par `find_tools` puis `call_tool`, ou avec `--profile full`) · ⏳ long (progression, annulable) · ✍️ écrit un fichier ou la base locale · 🔒 demande un droit (`revelix policy allow …`).
 
@@ -12,8 +12,8 @@ Les 131 outils de Revelix, groupe par groupe. Chacun s'appelle de la même faço
 - [Données et recherche](#données-et-recherche) —[`read`](#read), [`search_bytes`](#search_bytes), [`strings`](#strings), [`search_code`](#search_code), [`demangle`](#demangle), [`address`](#address), [`deps`](#deps), [`stack_strings`](#stack_strings), [`xor_search`](#xor_search), [`transform`](#transform)
 - [Types et annotations](#types-et-annotations) —[`annotate`](#annotate), [`types`](#types), [`symbols`](#symbols), [`pdb`](#pdb), [`dwarf`](#dwarf), [`classes`](#classes), [`export_names`](#export_names), [`infer_struct`](#infer_struct)
 - [Protections des binaires](#protections-des-binaires) —[`hardening`](#hardening), [`exposure`](#exposure), [`verify_signature`](#verify_signature), [`sbom`](#sbom), [`secrets`](#secrets)
-- [Triage et identification](#triage-et-identification) —[`identify`](#identify), [`cpu_guess`](#cpu_guess), [`hashes`](#hashes), [`yara_gen`](#yara_gen), [`deobfuscate`](#deobfuscate), [`iocs`](#iocs), [`find_keys`](#find_keys), [`api_hashes`](#api_hashes), [`yara`](#yara), [`crypto`](#crypto), [`triage`](#triage)
-- [Émulation](#émulation) —[`coverage`](#coverage), [`emulate`](#emulate), [`solve`](#solve)
+- [Triage et identification](#triage-et-identification) —[`identify`](#identify), [`cpu_guess`](#cpu_guess), [`hashes`](#hashes), [`yara_gen`](#yara_gen), [`deobfuscate`](#deobfuscate), [`iocs`](#iocs), [`find_keys`](#find_keys), [`api_hashes`](#api_hashes), [`syscalls`](#syscalls), [`yara`](#yara), [`crypto`](#crypto), [`triage`](#triage)
+- [Émulation](#émulation) —[`coverage`](#coverage), [`hooks`](#hooks), [`emulate`](#emulate), [`solve`](#solve)
 - [Modification](#modification) —[`assemble`](#assemble), [`patch`](#patch)
 - [Comparaison](#comparaison) —[`image_diff`](#image_diff), [`har_diff`](#har_diff), [`diff`](#diff), [`diff_function`](#diff_function), [`similar`](#similar), [`port_names`](#port_names)
 - [Formats et conteneurs](#formats-et-conteneurs) —[`app`](#app), [`package`](#package), [`unpack`](#unpack), [`decode`](#decode), [`sqlite`](#sqlite), [`pdf`](#pdf), [`ole`](#ole), [`windows_artifact`](#windows_artifact), [`model`](#model), [`gpu`](#gpu)
@@ -22,10 +22,10 @@ Les 131 outils de Revelix, groupe par groupe. Chacun s'appelle de la même faço
 - [Mobile](#mobile) —[`android`](#android), [`ios`](#ios), [`apple_resources`](#apple_resources), [`harmony`](#harmony)
 - [Web et JavaScript](#web-et-javascript) —[`har`](#har), [`js`](#js)
 - [Réseau et protocoles](#réseau-et-protocoles) —[`endpoints`](#endpoints), [`pcap`](#pcap), [`signal`](#signal), [`protobuf_schemas`](#protobuf_schemas)
-- [Micrologiciels](#micrologiciels) —[`scan_embedded`](#scan_embedded), [`extract_firmware`](#extract_firmware), [`uefi`](#uefi), [`linux_kernel`](#linux_kernel)
+- [Micrologiciels](#micrologiciels) —[`firmware`](#firmware), [`scan_embedded`](#scan_embedded), [`extract_firmware`](#extract_firmware), [`uefi`](#uefi), [`linux_kernel`](#linux_kernel)
 - [Exécution et appareils](#exécution-et-appareils) —[`console`](#console), [`browser`](#browser), [`device`](#device), [`process`](#process)
 - [Outils externes](#outils-externes) —[`external`](#external), [`external_install`](#external_install), [`external_run`](#external_run), [`federate`](#federate)
-- [Pilotage automatique](#pilotage-automatique) —[`appgraph`](#appgraph), [`report`](#report), [`batch`](#batch), [`job`](#job), [`guide`](#guide), [`check`](#check)
+- [Pilotage automatique](#pilotage-automatique) —[`appgraph`](#appgraph), [`report`](#report), [`batch`](#batch), [`job`](#job), [`explain`](#explain), [`guide`](#guide), [`check`](#check)
 - [Connaissances](#connaissances) —[`evidence`](#evidence), [`evidence_export`](#evidence_export), [`unknown`](#unknown), [`progress`](#progress), [`evidence_import`](#evidence_import), [`forget`](#forget), [`evidence_compare`](#evidence_compare)
 
 ## Session et cibles
@@ -133,7 +133,7 @@ Structures d’un PE/ELF/Mach-O/COFF selon la vue : sections, imports, exports, 
 | Paramètre | Type | Défaut | Description |
 |---|---|---|---|
 | `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `sections` · `imports` · `exports` · `symbols` · `relocations` · `resources` · `version` · `manifest` · `certificates` · `debug` · `rich` · `loadconfig` · `tls` · `dependencies` · `notes` · `dynamic` · `hardening` · `objc` · `codesign` · `slices` · `unwind` · `entropy` | `"overview"` | vue |
+| `view` | `overview` · `sections` · `imports` · `exports` · `symbols` · `relocations` · `resources` · `version` · `manifest` · `certificates` · `debug` · `rich` · `loadconfig` · `tls` · `dependencies` · `notes` · `dynamic` · `hardening` · `objc` · `codesign` · `slices` · `unwind` · `entropy` · `overlay` · `function_starts` · `data_in_code` | `"overview"` | vue |
 | `filter` | string |  | filtre (regex) |
 | `offset` | integer | `0` | décalage (min 0) |
 | `limit` | integer | `100` | nombre (min 1, max 200000) |
@@ -760,13 +760,14 @@ revelix exposure cible
 <a id="verify_signature"></a>
 ### `verify_signature` — Vérifier la signature ⭐
 
-Vérifie une signature de code : Authenticode des exécutables Windows (empreinte du fichier recalculée, signature contrôlée, chaîne de certificats, horodatage, signatures imbriquées), signature de code Apple (chaque page du code contre le CodeDirectory, puis le CMS), modules du noyau Linux, APK (schémas v2, v3 et v3.1 : empreintes SHA-256 et verity), archives JAR et APK v1 (comme jarsigner). Dit si le fichier a été modifié après la signature. path= vérifie tout un dossier.
+Vérifie une signature de code : Authenticode des exécutables Windows (empreinte du fichier recalculée, signature contrôlée, chaîne de certificats, horodatage, signatures imbriquées), signature de code Apple (chaque page du code contre le CodeDirectory, puis le CMS), modules du noyau Linux, APK (schémas v2, v3 et v3.1 : empreintes SHA-256 et verity), archives JAR et APK v1 (comme jarsigner), et fichiers système Windows signés par catalogue (empreinte cherchée dans les quelque 5 000 catalogues du système, catalogue vérifié ; un fichier de Microsoft absent des catalogues est signalé). Dit si le fichier a été modifié après la signature. path= vérifie tout un dossier ; un fichier .cat se vérifie lui-même.
 
 | Paramètre | Type | Défaut | Description |
 |---|---|---|---|
 | `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
 | `path` | string |  | dossier : vérifier chaque fichier signable |
 | `max` | integer | `2000` | fichiers au plus (dossier) (min 1, max 100000) |
+| `catalogs` | string |  | dossier de catalogues .cat (par défaut, celui de Windows : CatRoot) |
 
 ```sh
 revelix verify_signature cible
@@ -775,15 +776,17 @@ revelix verify_signature cible
 <a id="sbom"></a>
 ### `sbom` — Inventaire logiciel (SBOM) ⭐ ⏳ ✍️
 
-Inventaire des composants embarqués, avec leurs versions : crates Rust (cargo-auditable compris), modules Go, assemblées .NET référencées, bibliothèques Maven/AndroidX/Kotlin, paquets npm, PyPI et NuGet d’une archive, bibliothèques natives reconnues à leur chaîne de version (OpenSSL, zlib, SQLite, curl, FFmpeg, Qt, Electron, Unity…), dépendances dynamiques, outils de construction. Exports CycloneDX 1.5 et SPDX 2.3 ; vulns=true interroge OSV.dev (noms et versions seulement, autorisation réseau requise).
+Inventaire des composants, avec leurs versions : crates Rust (cargo-auditable compris), modules Go, assemblées .NET référencées, bibliothèques Maven/AndroidX/Kotlin (JAR « fat » imbriqués compris), paquets npm, PyPI et NuGet, bibliothèques natives reconnues à leur chaîne de version (OpenSSL, zlib, SQLite, curl, FFmpeg, Qt, Electron, Unity…), dépendances dynamiques, outils de construction. Systèmes entiers : paquets installés (Debian/Ubuntu, Alpine, RPM, OpenWrt) et identité du système, d’une image de conteneur (docker save, OCI, couches superposées), d’un .deb, d’un tar ou d’un dossier (path=). Exports CycloneDX 1.5 et SPDX 2.3. vulns=true interroge OSV.dev (par paquet source et version de la distribution pour les systèmes) et priorise : failles activement exploitées (catalogue KEV de la CISA) et probabilité d’exploitation (EPSS de FIRST) ; seuls des noms, versions et identifiants CVE sortent, sur autorisation réseau.
 
 | Paramètre | Type | Défaut | Description |
 |---|---|---|---|
 | `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
 | `format` | `table` · `cyclonedx` · `spdx` | `"table"` | présentation ou export |
-| `vulns` | boolean | `false` | chercher les vulnérabilités connues (OSV.dev, réseau) |
+| `vulns` | boolean | `false` | chercher les vulnérabilités connues et les prioriser (OSV.dev, CISA KEV, FIRST EPSS ; réseau) |
 | `out` | string |  | fichier d’export (cyclonedx ou spdx) |
 | `limit` | integer | `300` | composants affichés (min 1, max 100000) |
+| `path` | string |  | dossier : système de fichiers extrait, installation, image décompressée |
+| `max` | integer | `200000` | fichiers au plus (dossier) (min 1, max 5000000) |
 
 ```sh
 revelix sbom cible --format table
@@ -906,7 +909,7 @@ Indicateurs tirés de la cible ou d’un dossier : URL, domaines, IPv4/IPv6, cou
 | `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
 | `path` | string |  | dossier à analyser (au lieu de la cible) |
 | `type` | string |  | types à garder, séparés par des virgules (url, domaine, ipv4, ipv6, courriel, registre, chemin, objet_nomme, tube_nomme, user_agent, bitcoin, ethereum, monero, empreinte, cve) |
-| `format` | `table` · `csv` · `json` · `stix` · `suricata` | `"table"` | présentation ou export |
+| `format` | `table` · `csv` · `json` · `stix` · `misp` · `suricata` | `"table"` | présentation ou export |
 | `defang` | boolean | `false` | neutraliser les valeurs (hxxp://, [.]) pour les partager sans lien actif |
 | `private` | boolean | `false` | garder les adresses IP privées ou réservées |
 | `benign` | boolean | `false` | garder l’infrastructure bénigne (Microsoft, autorités de certification, W3C…) |
@@ -952,6 +955,21 @@ Reconnaît les API Windows résolues par empreinte, procédé des codes d’inje
 
 ```sh
 revelix api_hashes cible
+```
+
+<a id="syscalls"></a>
+### `syscalls` — Appels système ⏳
+
+Appels système directs du code (sans passer par une bibliothèque) : Linux x86, x86-64, ARM, arm64, MIPS, PowerPC, RISC-V, LoongArch et macOS, nommés d’après les tables officielles du noyau (Linux 6.12, XNU) ; Windows : appels directs signalés avec leur numéro de service (procédé de contournement des surveillances). Regroupés par appel, avec ce qui mérite l’attention (ptrace, chargement de module, exécution sans fichier, réseau…). Utile pour les binaires statiques, Go, le shellcode et les logiciels malveillants pour objets connectés.
+
+| Paramètre | Type | Défaut | Description |
+|---|---|---|---|
+| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `all` | boolean | `false` | chaque site plutôt que le regroupement par appel |
+| `limit` | integer | `300` | lignes (min 1, max 100000) |
+
+```sh
+revelix syscalls cible
 ```
 
 <a id="yara"></a>
@@ -1015,6 +1033,23 @@ Importe une trace (drcov de DynamoRIO/Frida/Lighthouse, ou liste d’adresses) e
 
 ```sh
 revelix coverage cible --path …
+```
+
+<a id="hooks"></a>
+### `hooks` — Scripts d’observation ✍️
+
+Écrit un script prêt à lancer pour observer des fonctions pendant l’exécution, arguments et valeur de retour à chaque appel : Frida pour un binaire natif (ELF, PE, Mach-O, bibliothèque .so d’un APK) ou des méthodes Java d’un APK/DEX, GDB (Python) et LLDB pour le natif. Décalages calculés depuis la base du module, types des arguments tirés des prototypes connus (chaînes lues, entiers, pointeurs). Sans at=, suit les fonctions exportées.
+
+| Paramètre | Type | Défaut | Description |
+|---|---|---|---|
+| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `at` | liste de string |  | fonctions ou adresses (natif), classes ou méthodes com.x.Classe[.methode] (Java) |
+| `format` | `frida` · `gdb` · `lldb` | `"frida"` | outil d’observation |
+| `args` | integer | `4` | arguments montrés quand le prototype est inconnu (min 0, max 8) |
+| `out` | string |  | fichier du script (sinon affiché) |
+
+```sh
+revelix hooks cible --format frida
 ```
 
 <a id="emulate"></a>
@@ -1125,18 +1160,21 @@ revelix har_diff cible --other …
 <a id="diff"></a>
 ### `diff` — Comparer deux versions ⭐
 
-Compare deux cibles de même nature : fonctions natives appariées (identiques, modifiées, ajoutées, retirées), imports, exports, chaînes ; .NET, Java, APK, WebAssembly, JavaScript, archives, texte.
+Compare deux cibles de même nature : fonctions natives appariées (identiques, modifiées, ajoutées, retirées), imports, exports, chaînes ; .NET, Java, APK, WebAssembly, JavaScript, archives, texte ; deux dossiers (path, other_path) : empreinte de chaque arborescence, fichiers modifiés, ajoutés, retirés, déplacés (même contenu), droits et liens changés.
 
 | Paramètre | Type | Défaut | Description |
 |---|---|---|---|
 | `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `other` *(obligatoire)* | string |  | seconde cible : chemin, identifiant ou nom |
+| `other` | string |  | seconde cible : chemin, identifiant ou nom |
+| `path` | string |  | dossier « avant » (comparaison de dossiers) |
+| `other_path` | string |  | dossier « après » |
+| `max` | integer | `200000` | fichiers au plus par dossier |
 | `min` | number | `0.999` | similarité au-dessous de laquelle une fonction est « modifiée » |
 | `filter` | string |  | regex sur les noms |
 | `limit` | integer | `60` | lignes par liste (max 2000) |
 
 ```sh
-revelix diff cible --other …
+revelix diff cible
 ```
 
 <a id="diff_function"></a>
@@ -1207,11 +1245,13 @@ revelix app cible
 <a id="package"></a>
 ### `package` — Paquet logiciel
 
-Métadonnées d’un paquet (npm, NuGet, wheel/sdist, crate, gem, deb, apk Alpine, JAR/Maven, extension VS Code ou navigateur, conda) ou d’un manifeste seul (pom.xml, Gradle .module, package.json, Cargo, go.mod, pyproject, verrous, CycloneDX, SPDX…) : identité, dépendances, scripts d’installation, code natif, permissions.
+Métadonnées d’un paquet (npm, NuGet, wheel/sdist, crate, gem, apk Alpine, JAR/Maven, extension de navigateur, conda) ou d’un manifeste seul (pom.xml, Gradle .module, package.json, Cargo, go.mod, pyproject, verrous, CycloneDX, SPDX…) : identité, dépendances, scripts d’installation, code natif, permissions. En détail, sans rien installer ni exécuter : paquet .deb (relations analysées, scripts de mainteneur et leurs commandes notables, conffiles, chaque fichier vérifié contre md5sums, setuid) ; extension VS Code .vsix (identités et désaccords, points d’entrée résolus, activation immédiate signalée, contributions, code natif et scripts hachés, fichiers de signature) ; image OCI en archive ou en dossier (path=) et docker save (index, manifestes, configuration : utilisateur, variables, commandes, ports, historique ; chaque blob vérifié par son empreinte ; root, secrets apparents et « curl | sh » signalés) ; paquet d’installation macOS .pkg (Distribution et ses contrôles JavaScript, chaque composant : identifiant, emplacement, scripts pré et post-installation hachés et leurs gestes à examiner, contenu, nomenclature ; empreinte de la table xar et signature RSA vérifiées, chaîne de certificats).
 
 | Paramètre | Type | Défaut | Description |
 |---|---|---|---|
 | `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `path` | string |  | dossier d’une image OCI (oci-layout, index.json, blobs/) |
+| `env_values` | boolean | `true` | montrer les valeurs des variables d’environnement d’une image (sinon les noms seuls) |
 
 ```sh
 revelix package cible
@@ -1220,7 +1260,7 @@ revelix package cible
 <a id="unpack"></a>
 ### `unpack` — Archives et conteneurs ⭐
 
-ZIP, 7z, RAR, TAR, LHA, ARJ, XAR, RPM, DEB, CAB, ISO, WIM, DMG (HFS+, APFS), disques virtuels (QCOW2, VMDK, VDI, VHD, EnCase), SquashFS, EROFS, ext, XFS, F2FS, FAT, exFAT, NTFS, OTA Android, NSIS, CHM, Unity, ASAR, OLE/MSI, PDF, UEFI, images Android, micrologiciels… (mots de passe et volumes compris) : lister, lire, ouvrir une entrée comme cible, extraire.
+ZIP, 7z, RAR, TAR, LHA, ARJ, XAR, RPM, DEB, CAB, ISO, WIM, DMG (HFS+, APFS), disques virtuels (QCOW2, VMDK, VDI, VHD, EnCase), SquashFS, EROFS, ext, XFS, F2FS, FAT, exFAT, NTFS, OTA Android, NSIS, CHM, Unity, ASAR, OLE/MSI, PDF, UEFI, images Android, micrologiciels, ar (dont archives minces et .lib), paquets Unity (noms d’origine), ROM Mega Drive/N64/DS, GLB/KTX/DDS/Bink/XMA, LabVIEW, deno compile… (mots de passe et volumes compris) : lister, lire, ouvrir une entrée comme cible, extraire.
 
 | Paramètre | Type | Défaut | Description |
 |---|---|---|---|
@@ -1241,7 +1281,7 @@ revelix unpack cible --action list
 <a id="decode"></a>
 ### `decode` — Décoder des données ⭐
 
-Tout format de données : plist (NSKeyedArchiver), protobuf sans schéma, MessagePack, CBOR, BSON, bencode, ASN.1/PEM/X.509, XML, arbre de périphériques, JSON ; Parquet, Avro, ORC, Arrow, HDF5, NumPy, LevelDB, base ESE (name=table) ; images, sons, vidéos, polices (EXIF, GPS, codecs) ; DICOM, courriels, RTF, Kindle ; clés et volumes chiffrés (en-têtes) ; tas Java, Prefetch, journaux EVT/ASL/BSM/systemd, Bluetooth HCI, vbmeta, cartouches et paquets de jeux ; bytecode OCaml (sections, primitives, désassemblage, limit=instructions).
+Tout format de données : plist (NSKeyedArchiver), protobuf sans schéma, MessagePack, CBOR, BSON, bencode, ASN.1/PEM/X.509, XML, arbre de périphériques, JSON ; Parquet, Avro, ORC, Arrow, HDF5, NumPy, LevelDB, base ESE (name=table) ; images, sons, vidéos, polices (EXIF, GPS, codecs) ; DICOM, courriels, RTF, Kindle ; clés et volumes chiffrés (en-têtes) ; tas Java, Prefetch, journaux EVT/ASL/BSM/systemd, journaux d’audit auditd (commandes, connexions, échecs, SELinux) et Kubernetes (exec, secrets, pods privilégiés, RBAC ; natif, AKS, GKE), Bluetooth HCI, vbmeta ; cartouches (Mega Drive et copies SMD, Nintendo 64 avec CIC et CRC recalculée, Nintendo DS) et paquets de jeux ; textures et modèles DDS, KTX, KTX2, GLB, vidéos Bink 1 et 2, audio XMA/XMA2 et Opus, caches de pipelines Vulkan (faits d’en-tête, régions extractibles, accord des tailles) ; conteneurs LabVIEW (VI, .llb, exécutables construits) ; exécutables deno compile ; bytecode OCaml (sections, primitives, désassemblage, limit=instructions).
 
 | Paramètre | Type | Défaut | Description |
 |---|---|---|---|
@@ -1749,12 +1789,12 @@ revelix har cible
 <a id="js"></a>
 ### `js` — JavaScript ⭐
 
-Analyse (API, URL, imports, obfuscation), mise en forme, débundlage (webpack, Metro, Browserify, esbuild, Parcel…), graphe des modules et cycles, fonctions et appels, références à une variable, imports, exports (et leur comparaison), suivi d’un texte, désobfuscation statique sans exécution, source map, recherche, comparaison.
+Analyse (API, URL, imports, obfuscation), mise en forme, débundlage (webpack, Metro, Browserify, esbuild, Parcel…), graphe des modules et cycles, fonctions et appels, références à une variable, imports, exports (et leur comparaison), suivi d’un texte, désobfuscation statique sans exécution, source map, recherche, comparaison, routes (Expo Router, React Router, Vue, Angular, Next.js, serveur HTTP).
 
 | Paramètre | Type | Défaut | Description |
 |---|---|---|---|
 | `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `analyze` · `beautify` · `modules` · `module` · `graph` · `functions` · `refs` · `imports` · `exports` · `trace` · `deobfuscate` · `sourcemap` · `search` · `compare` · `unbundle` | `"analyze"` | vue |
+| `view` | `analyze` · `beautify` · `modules` · `module` · `graph` · `functions` · `refs` · `imports` · `exports` · `trace` · `deobfuscate` · `sourcemap` · `search` · `compare` · `unbundle` · `routes` | `"analyze"` | vue |
 | `name` | string |  | module, fonction, variable (refs), texte (trace), ou position ligne:colonne (sourcemap) |
 | `filter` | string |  | regex |
 | `other` | string |  | autre fichier (compare) ou source map |
@@ -1787,7 +1827,7 @@ revelix endpoints cible
 <a id="pcap"></a>
 ### `pcap` — Capture réseau ⭐
 
-pcap/pcapng : conversations, paquets, DNS, TLS (SNI), HTTP, contenu d’un flux réassemblé, extraction des objets HTTP.
+pcap/pcapng : conversations, paquets, DNS, TLS (SNI, ALPN, version négociée, empreintes JA3, JA3S et JA4 des clients et serveurs, poignées de main réassemblées ; QUIC v1 et v2 : ClientHello lu dans les paquets Initial, empreinte JA4 « q » ; group=true : une ligne par client), HTTP, contenu d’un flux réassemblé, extraction des objets HTTP.
 
 | Paramètre | Type | Défaut | Description |
 |---|---|---|---|
@@ -1796,6 +1836,8 @@ pcap/pcapng : conversations, paquets, DNS, TLS (SNI), HTTP, contenu d’un flux 
 | `flow` | string |  | flux (colonne « flux ») |
 | `filter` | string |  | regex |
 | `as` | `text` · `hex` | `"text"` | affichage du flux |
+| `raw` | boolean | `false` | view=tls : chaînes complètes de JA3, JA3S et JA4 (forme lisible) |
+| `group` | boolean | `false` | view=tls : une ligne par empreinte JA4 (connexions réunies) |
 | `offset` | integer | `0` | décalage (min 0) |
 | `limit` | integer | `100` | nombre (min 1, max 200000) |
 
@@ -1864,6 +1906,25 @@ revelix protobuf_schemas cible
 ```
 
 ## Micrologiciels
+
+<a id="firmware"></a>
+### `firmware` — Structures de micrologiciel
+
+Structures propres aux micrologiciels, reconnues seules : table de vecteurs ARM M-profile (pile initiale, exceptions selon le profil v6-M à v8.1-M, interruptions externes, bit Thumb, talons partagés ; noms des interruptions tirés d’un fichier CMSIS-SVD) ou RISC-V (cases de mtvec : JAL, C.J, AUIPC+JALR) ; partition NVS d’ESP-IDF (pages, CRC vérifiés, espaces de noms, entiers, chaînes, blobs v1 et v2 reconstitués, pages chiffrées signalées) ; image Qualcomm MBN v3, v5, v6, v7 (segment de hachage : empreinte de chaque segment recalculée, chaînes de certificats et champs OU) ; conteneur Apple Image4 (IM4P : type, compression, chiffrement ; IM4M : appareil, ECID, empreintes des images, certificats ; IM4R) ; exécutable uClinux bFLT ; image d’application ou d’amorce ESP32/ESP8266 (puce, segments et zones mémoire, somme et SHA-256 vérifiés, version, projet et ESP-IDF du descripteur d’application). Rien n’est exécuté ni déchiffré.
+
+| Paramètre | Type | Défaut | Description |
+|---|---|---|---|
+| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `view` | `auto` · `vectors` · `riscv` · `nvs` · `mbn` · `img4` · `bflt` · `esp` | `"auto"` | structure |
+| `base` | string |  | adresse de chargement de l’image (vecteurs : sinon déduite) |
+| `offset` | string |  | décalage de la table de vecteurs dans le fichier (0 par défaut) |
+| `profile` | `auto` · `v6m` · `v7m` · `v8m-base` · `v8m-main` | `"auto"` | profil ARM M (noms des exceptions) |
+| `svd` | string |  | fichier CMSIS-SVD : noms des interruptions |
+| `slots` | integer | `64` | cases RISC-V lues au plus (min 1, max 4096) |
+
+```sh
+revelix firmware cible --view auto
+```
 
 <a id="scan_embedded"></a>
 ### `scan_embedded` — Contenus enfouis ⭐
@@ -2169,6 +2230,19 @@ Lance un outil long en arrière-plan (start), suit son avancement (status), lit 
 
 ```sh
 revelix job --action list
+```
+
+<a id="explain"></a>
+### `explain` — Explication en clair ⭐ ⏳
+
+Explique un fichier en langage simple, pour quelqu’un qui n’est pas spécialiste : ce que c’est, qui l’a signé, ce qu’il peut faire (et les techniques MITRE ATT&CK correspondantes), avec qui il communique, ce qu’il embarque, quelles protections lui manquent, et un niveau d’attention justifié par des indices nommés (jamais une preuve). Programmes de tous systèmes, applications Android, scripts, archives.
+
+| Paramètre | Type | Défaut | Description |
+|---|---|---|---|
+| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+
+```sh
+revelix explain cible
 ```
 
 <a id="guide"></a>

@@ -10,6 +10,7 @@ import { isUpx } from '../archive/upx.ts';
 import { strip, type CType } from '../native/ctypes.ts';
 import { stringAt } from '../native/strings.ts';
 import { VERSION } from '../core/version.ts';
+import { denoAt } from '../formats/deno.ts';
 import { writeNew } from '../util/write.ts';
 
 /** Valeur d'un type C lue en mémoire : champs, éléments, pointeurs résolus, énumérations nommées. */
@@ -99,10 +100,13 @@ const NEXT: Record<string, string[]> = {
   mitm: ['har', 'endpoints'],
   powershell: ['deobfuscate', 'iocs'], batch: ['deobfuscate', 'iocs'], vbs: ['deobfuscate', 'iocs'], qlog: ['har'], saz: ['har', 'endpoints'],
   spirv: ['gpu', 'gpu view=code'], dxbc: ['gpu'], metallib: ['gpu'], gpuobj: ['gpu'], fatbin: ['gpu'], ptx: ['gpu'], sigrok: ['signal'], vcd: ['signal'], nib: ['apple_resources'], bom: ['apple_resources'], hap: ['harmony'], abc: ['harmony', 'harmony view=classes'], png: ['image_diff other=…'],
+  glb: ['decode', 'unpack'], ktx: ['decode', 'unpack'], dds: ['decode', 'unpack'], bink: ['decode', 'unpack'], vkcache: ['decode'], labview: ['decode', 'unpack'], auditd: ['decode', 'iocs'], k8saudit: ['decode', 'iocs'],
+  md: ['decode', 'unpack', 'functions', 'decompile'], n64: ['decode', 'unpack', 'functions', 'decompile'], nds: ['decode', 'unpack', 'functions'], xar: ['package', 'unpack'], esp: ['firmware', 'functions', 'strings'],
 };
 /** Cas qui priment sur le type : exécutable paqueté, installeur, vidage mémoire. */
 function special(x: Target): string[] | null {
   if (isCore(x.data)) return ['windows_artifact', 'find_keys', 'iocs', 'strings'];
+  if ((x.ident.type === 'pe' || x.ident.type === 'elf' || x.ident.type === 'macho') && denoAt(x.data) >= 0) return ['decode', 'unpack', 'triage'];
   if (x.ident.type === 'pe' || x.ident.type === 'elf') { if (isUpx(x.data)) return ['unpack action=open', 'inspect', 'triage']; if (x.data.indexOf('NullsoftInst', 0, 'latin1') > 0) return ['unpack', 'extract_firmware out=…', 'triage']; }
   return null;
 }
