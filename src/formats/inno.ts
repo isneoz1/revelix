@@ -111,6 +111,8 @@ function ifpsInfo(d: Buffer): any {
   };
 }
 
+/** Désinstalleur Inno Setup (unins???.exe) : « InUn » à 0x30 ; ses données sont dans le unins???.dat voisin. */
+export const isInnoUninstaller = (b: Buffer) => b.length > 0x34 && b.readUInt32LE(0x30) === 0x6e556e49 && b.indexOf('Inno Setup') >= 0;
 /** Installeur Inno Setup (ou fichier setup-0 isolé). */
 export function innoSetup(b: Buffer, pe?: Pe): Packed | null {
   // Table de lancement : ressource 11111 (5.1.5 et suivantes), sinon « Inno » à 0x30 suivi de sa position et de son complément
@@ -118,9 +120,8 @@ export function innoSetup(b: Buffer, pe?: Pe): Packed | null {
   const r = pe?.resources.find((x) => x.type === 'RCDATA' && (x.name === '#11111' || x.name === '11111'));
   if (r) off = offsetsAt(b, r.off);
   if (!off && b.length > 0x40 && b.readUInt32LE(0x30) === 0x6f6e6e49) { const t = b.readUInt32LE(0x34); if ((t ^ b.readUInt32LE(0x38)) >>> 0 === 0xffffffff) off = offsetsAt(b, t); }
-  const mode = b.length > 0x34 ? b.readUInt32LE(0x30) : 0;
   if (!off) {
-    if (mode === 0x6e556e49 && b.indexOf('Inno Setup') >= 0) return { kind: 'Inno Setup', info: { format: 'désinstalleur Inno Setup (unins???.exe)', note: 'les données de désinstallation sont dans le fichier unins???.dat voisin', anomalies: [] }, files: [], anomalies: [] };
+    // Désinstalleur (« InUn » à 0x30) : rien d'emporté ; ses formulaires Delphi restent lisibles (voir isInnoUninstaller)
     if (b.toString('latin1', 0, 22) !== 'Inno Setup Setup Data ') return null;
   }
   const anomalies: string[] = [], files: PackedFile[] = [];
@@ -133,7 +134,11 @@ export function innoSetup(b: Buffer, pe?: Pe): Packed | null {
   const verStr = m[1].replace(/[a-z]$/, ''), v = vnum(verStr), unicode = /\((u|U)\)/.test(m[2]) || v >= vnum('6.0.0'), isx = /^My Inno/.test(id) || /ISX/.test(m[2]);
   let layout: InnoLayout | undefined = INNO_LAYOUTS[verStr];
   let note: string | undefined;
-  if (!layout && v > vnum('7.2.0')) { layout = INNO_LAYOUTS['7.2.0']; note = `version ${verStr} plus récente que les dispositions connues : celle de 7.2.0 est supposée`; anomalies.push(note); }
+  if (!layout && v >= vnum('5.4.2')) {
+    // Identifiant absent de la table : la disposition connue la plus proche par en dessous est supposée, et c'est dit
+    const near = Object.keys(INNO_LAYOUTS).filter((k) => vnum(k) <= v).sort((x, y) => vnum(y) - vnum(x))[0];
+    if (near) { layout = INNO_LAYOUTS[near]; note = `identifiant ${verStr} absent des dispositions connues : celle de ${near} est supposée`; anomalies.push(note); }
+  }
   const info: any = {
     format: 'installeur Inno Setup', version: verStr, unicode, ...(isx ? { isx: true } : {}), identifiant: id,
     ...(off ? { table_de_lancement: { position: hex(off.at), famille: off.family, ...(off.revision ? { revision: off.revision } : {}), taille_totale: off.totalSize, programme: { position: hex(off.exeOffset), taille: off.exeSize, crc32: hex(off.exeCrc) }, donnees_0: hex(off.header), donnees_1: off.data ? hex(off.data) : 'disques séparés (setup-1.bin)', ...(off.crcOk !== undefined ? { crc_ok: off.crcOk } : {}) } } : { forme: 'fichier setup-0 isolé' }),

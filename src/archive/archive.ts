@@ -33,7 +33,7 @@ import { denoAt, denoStandalone } from '../formats/deno.ts';
 import { dotnetBundle, nodeSea, bunGraph, pkgVfs, nexeBundle, ahkScript, burnBundle, delphi, dotnetResources, ps2exe, oneNote, type Packed, type PackedFile } from '../formats/packed.ts';
 import { parsePe, peVersion } from '../formats/pe.ts';
 import { autoitScript } from '../formats/autoit.ts';
-import { innoSetup } from '../formats/inno.ts';
+import { innoSetup, isInnoUninstaller } from '../formats/inno.ts';
 import { DotNet } from '../managed/dotnet.ts';
 
 export interface Entry { path: string; size: number; dir?: boolean; link?: string; encrypted?: boolean; method?: string; mode?: number; mtime?: number; read: () => Buffer }
@@ -561,6 +561,7 @@ export function packedOf(b: Buffer, type: string): Packed | null {
   let pe;
   try { pe = parsePe(b, { entropies: false, runtime: false, relocs: false }); } catch { return null; }
   const native = ahkScript(b, pe) ?? autoitScript(b, pe) ?? innoSetup(b, pe) ?? burnBundle(b, pe, (d) => cab(d).entries.map((e) => ({ path: e.path, size: e.size, read: e.read }))) ?? delphi(b, pe);
+  if (native?.kind === 'Delphi' && isInnoUninstaller(b)) native.info = { programme: 'désinstalleur Inno Setup (unins???.exe) : ses données sont dans le unins???.dat voisin', ...native.info };
   if (native || !pe.dirs[14]?.rva) return native;
   // Assemblage .NET : ressources du manifeste, fichiers .resources dépliés, script PS2EXE
   let n: DotNet;

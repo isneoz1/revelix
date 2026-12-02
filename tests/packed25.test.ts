@@ -12,7 +12,7 @@ import { openArchive, packedOf } from '../src/archive/archive.ts';
 import { dotnetBundle, nodeSea, bunGraph, pkgVfs, nexeBundle, ahkScript, burnBundle, dfmText, delphi, dotnetResources, oneNote, ps2exe } from '../src/formats/packed.ts';
 import { autoitScript, au3Tokens, au3Crypt, mtWords } from '../src/formats/autoit.ts';
 import { adler32, crc32 } from '../src/archive/crc.ts';
-import { innoSetup } from '../src/formats/inno.ts';
+import { innoSetup, isInnoUninstaller } from '../src/formats/inno.ts';
 import { INNO_LAYOUTS } from '../src/formats/innotab.ts';
 
 const i32 = (v: number) => { const b = Buffer.alloc(4); b.writeInt32LE(v); return b; };
@@ -481,4 +481,14 @@ test('Inno Setup 5.3 : setup-0 isolé, ordre des champs d’avant 5.4.2 (innoext
   const enc = cat([2], Buffer.alloc(16), i32(200000), Buffer.alloc(24), i32(0));
   const q = innoSetup(cat(Buffer.from('Inno Setup Setup Data (6.5.0)'.padEnd(64, '\0'), 'latin1'), u32(crc32(enc)), enc, Buffer.alloc(16)))!;
   assert.match(q.info.chiffrement, /complet/); assert.match(q.anomalies.join(' '), /chiffrés.*mot de passe/);
+});
+test('Inno Setup : identifiant inconnu → disposition connue la plus proche (dit) ; désinstalleur reconnu sans masquer le reste', () => {
+  const L = INNO_LAYOUTS['6.1.0'];
+  const header = cat(...L.strings.map((f) => innoStr(f === 'AppName' ? 'Proche' : '')), ...L.ansi.map(() => u32(0)), ...L.counts.map(() => i32(0)));
+  const b = cat(Buffer.from('Inno Setup Setup Data (6.3.0)'.padEnd(64, '\0'), 'latin1'), innoBlock(header, false));
+  const p = innoSetup(b)!;
+  assert.equal(p.info.application.AppName, 'Proche');
+  assert.match(p.anomalies.join(' '), /6\.3\.0 absent des dispositions connues : celle de 6\.1\.0 est supposée/);
+  const un = Buffer.alloc(0x100); un.writeUInt32LE(0x6e556e49, 0x30); un.write('Inno Setup', 0x80, 'latin1');
+  assert.equal(isInnoUninstaller(un), true); assert.equal(innoSetup(un), null);
 });

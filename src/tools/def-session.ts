@@ -122,9 +122,10 @@ export const sessionTools: Tool[] = [
     run: (a, c) => {
       const x = c.session.open(a.path, Object.fromEntries(Object.entries({ arch: a.arch, lang: a.lang, base: a.base, entry: a.entry }).filter(([, v]) => v !== undefined)));
       const known = c.session.db.notes(x.sha256).length;
-      // Application emportée (Bun, pkg, nexe, Node SEA, .NET single-file, AutoHotkey, Burn, Delphi, PS2EXE) : dite dès l'ouverture
+      // Application emportée (Bun, pkg, nexe, Node SEA, .NET single-file, AutoIt, AutoHotkey, Inno Setup, Burn, PS2EXE) : dite dès
+      // l'ouverture. Un programme Delphi (formulaires) ou les ressources d'un assemblage .NET n'en sont pas une.
       let pk: Packed | null = null;
-      if (/^(pe|elf|macho|dotnet)$/.test(x.ident.type)) try { pk = packedOf(x.data, x.ident.type); if (pk?.kind === 'ressources .NET') pk = null; } catch { pk = null; }
+      if (/^(pe|elf|macho|dotnet)$/.test(x.ident.type)) try { pk = packedOf(x.data, x.ident.type); if (pk?.kind === 'ressources .NET' || pk?.kind === 'Delphi') pk = null; } catch { pk = null; }
       return { data: { ...identity(x), entropie: entropy(x.data.subarray(0, 8 << 20)), ...(pk ? { application_emportee: { forme: pk.kind, fichiers: pk.files.length, ...(pk.anomalies.length ? { anomalies: pk.anomalies.length } : {}) } } : {}), ...(known ? { annotations: `${known} annotation(s) retrouvée(s) d’une session précédente` } : {}) }, next: (pk ? ['decode', 'unpack', 'triage'] : null) ?? special(x) ?? NEXT[x.ident.type] ?? (x.isNative ? NEXT.elf : CAT[x.ident.category] ?? ['identify', 'strings', 'scan_embedded', 'cpu_guess']) };
     },
   },
