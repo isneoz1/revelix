@@ -36,7 +36,7 @@ export function isPe(b: Uint8Array): boolean {
   return o + 24 <= b.length && b[o] === 0x50 && b[o + 1] === 0x45 && b[o + 2] === 0 && b[o + 3] === 0;
 }
 
-export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?: boolean; entropies?: boolean } = {}): Pe {
+export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?: boolean; entropies?: boolean; relocs?: boolean } = {}): Pe {
   const b = new Bin(data), warnings: string[] = [];
   const guard = <T>(what: string, f: () => T, d: T): T => { try { return f(); } catch (e: any) { warnings.push(`${what} : ${e.message}`); return d; } };
   const pe = b.u32(0x3c);
@@ -229,14 +229,17 @@ export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?:
   }, []);
 
   // Relocations
-  const relocs = guard('relocations', () => {
+  const relocs = opts.relocs === false ? [] : guard('relocations', () => {
     const out: { rva: number; type: number }[] = [];
     const o = dirs[5].rva ? rvaToOff(dirs[5].rva) : -1;
     if (o < 0) return out;
+    // Une taille de répertoire aberrante (fichier abîmé) ne doit pas produire des millions d'entrées : plafond dit
+    if (dirs[5].size > b.length) warnings.push(`répertoire des relocations de ${dirs[5].size} octets, plus grand que le fichier : borné au fichier`);
     for (let p = o; p + 8 <= o + dirs[5].size && b.has(p, 8);) {
       const page = b.u32(p), size = b.u32(p + 4);
       if (size < 8) break;
-      for (let q = p + 8; q + 2 <= p + size && b.has(q, 2); q += 2) { const e = b.u16(q); if (e >> 12) out.push({ rva: page + (e & 0xfff), type: e >> 12 }); }
+      for (let q = p + 8; q + 2 <= p + size && b.has(q, 2) && out.length < 4_000_000; q += 2) { const e = b.u16(q); if (e >> 12) out.push({ rva: page + (e & 0xfff), type: e >> 12 }); }
+      if (out.length >= 4_000_000) { warnings.push('4 000 000 relocations lues : lecture arrêtée là (répertoire abîmé ?)'); break; }
       p += size;
     }
     return out;

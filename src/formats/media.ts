@@ -126,8 +126,62 @@ function psd(b: Buffer): any {
   return out;
 }
 const DXGI: Record<number, string> = { 2: 'R32G32B32A32_FLOAT', 10: 'R16G16B16A16_FLOAT', 28: 'R8G8B8A8_UNORM', 29: 'R8G8B8A8_UNORM_SRGB', 61: 'R8_UNORM', 71: 'BC1_UNORM', 72: 'BC1_SRGB', 74: 'BC2_UNORM', 77: 'BC3_UNORM', 78: 'BC3_SRGB', 80: 'BC4_UNORM', 83: 'BC5_UNORM', 87: 'B8G8R8A8_UNORM', 95: 'BC6H_UF16', 98: 'BC7_UNORM', 99: 'BC7_SRGB' };
+// Métafichiers Windows : EMF (MS-EMF) et WMF (MS-WMF)
+// Types d'enregistrements (MS-EMF 2.1.1, de 1 à 122 ; 69, 107 et 117 n'existent pas)
+const EMR: Record<number, string> = Object.fromEntries(('HEADER POLYBEZIER POLYGON POLYLINE POLYBEZIERTO POLYLINETO POLYPOLYLINE POLYPOLYGON SETWINDOWEXTEX SETWINDOWORGEX SETVIEWPORTEXTEX SETVIEWPORTORGEX SETBRUSHORGEX EOF SETPIXELV SETMAPPERFLAGS SETMAPMODE SETBKMODE SETPOLYFILLMODE SETROP2 SETSTRETCHBLTMODE SETTEXTALIGN SETCOLORADJUSTMENT SETTEXTCOLOR SETBKCOLOR OFFSETCLIPRGN MOVETOEX SETMETARGN EXCLUDECLIPRECT INTERSECTCLIPRECT SCALEVIEWPORTEXTEX SCALEWINDOWEXTEX SAVEDC RESTOREDC SETWORLDTRANSFORM MODIFYWORLDTRANSFORM SELECTOBJECT CREATEPEN CREATEBRUSHINDIRECT DELETEOBJECT ANGLEARC ELLIPSE RECTANGLE ROUNDRECT ARC CHORD PIE SELECTPALETTE CREATEPALETTE SETPALETTEENTRIES RESIZEPALETTE REALIZEPALETTE EXTFLOODFILL LINETO ARCTO POLYDRAW SETARCDIRECTION SETMITERLIMIT BEGINPATH ENDPATH CLOSEFIGURE FILLPATH STROKEANDFILLPATH STROKEPATH FLATTENPATH WIDENPATH SELECTCLIPPATH ABORTPATH - COMMENT FILLRGN FRAMERGN INVERTRGN PAINTRGN EXTSELECTCLIPRGN BITBLT STRETCHBLT MASKBLT PLGBLT SETDIBITSTODEVICE STRETCHDIBITS EXTCREATEFONTINDIRECTW EXTTEXTOUTA EXTTEXTOUTW POLYBEZIER16 POLYGON16 POLYLINE16 POLYBEZIERTO16 POLYLINETO16 POLYPOLYLINE16 POLYPOLYGON16 POLYDRAW16 CREATEMONOBRUSH CREATEDIBPATTERNBRUSHPT EXTCREATEPEN POLYTEXTOUTA POLYTEXTOUTW SETICMMODE CREATECOLORSPACE SETCOLORSPACE DELETECOLORSPACE GLSRECORD GLSBOUNDEDRECORD PIXELFORMAT DRAWESCAPE EXTESCAPE - SMALLTEXTOUT FORCEUFIMAPPING NAMEDESCAPE COLORCORRECTPALETTE SETICMPROFILEA SETICMPROFILEW ALPHABLEND SETLAYOUT TRANSPARENTBLT - GRADIENTFILL SETLINKEDUFIS SETTEXTJUSTIFICATION COLORMATCHTOTARGETW CREATECOLORSPACEW').split(' ').map((n, i) => [i + 1, n] as const).filter(([, n]) => n !== '-'));
+const EMR_BITMAPS = new Set([76, 77, 78, 79, 80, 81, 93, 94, 114, 116]), EMR_TEXTS = new Set([83, 84, 96, 97, 108]);
+function emf(b: Buffer): any {
+  const rect = (o: number) => [b.readInt32LE(o), b.readInt32LE(o + 4), b.readInt32LE(o + 8), b.readInt32LE(o + 12)];
+  const nDesc = b.readUInt32LE(60), offDesc = b.readUInt32LE(64);
+  const desc = nDesc && offDesc + nDesc * 2 <= b.length ? b.toString('utf16le', offDesc, offDesc + nDesc * 2).split('\0').filter(Boolean) : [];
+  const hist: Record<string, number> = {};
+  let p = 0, k = 0, plus = 0, bitmaps = 0, texts = 0, eof = false, broken = '';
+  while (p + 8 <= b.length && k < 1_000_000) {
+    const t = b.readUInt32LE(p), sz = b.readUInt32LE(p + 4);
+    if (sz < 8 || sz % 4 || p + sz > b.length) { broken = `enregistrement abîmé à 0x${p.toString(16)}`; break; }
+    const n = EMR[t] ?? `type ${t}`;
+    hist[n] = (hist[n] ?? 0) + 1;
+    if (t === 70 && sz >= 16 && b.readUInt32LE(p + 12) === 0x2b464d45) plus++;
+    if (EMR_BITMAPS.has(t)) bitmaps++;
+    if (EMR_TEXTS.has(t)) texts++;
+    k++; p += sz;
+    if (t === 14) { eof = true; break; }
+  }
+  return {
+    format: 'EMF (métafichier amélioré)', version: '0x' + b.readUInt32LE(44).toString(16), octets_annonces: b.readUInt32LE(48), enregistrements_annonces: b.readUInt32LE(52), enregistrements_lus: k,
+    objets: b.readUInt16LE(56), limites: rect(8), cadre_centiemes_de_mm: rect(24), peripherique_pixels: [b.readInt32LE(72), b.readInt32LE(76)], peripherique_mm: [b.readInt32LE(80), b.readInt32LE(84)],
+    ...(desc.length ? { description: desc } : {}), par_type: hist, ...(plus ? { commentaires_emf_plus: plus } : {}), images_bitmap: bitmaps, textes: texts,
+    ...(broken ? { anomalie: broken } : !eof ? { anomalie: 'enregistrement de fin (EOF) absent' } : {}), ...(eof && p < b.length ? { octets_apres_la_fin: b.length - p } : {}),
+  };
+}
+const WMF: Record<number, string> = { 0: 'EOF', 0x0103: 'SETMAPMODE', 0x012d: 'SELECTOBJECT', 0x01f0: 'DELETEOBJECT', 0x020b: 'SETWINDOWORG', 0x020c: 'SETWINDOWEXT', 0x02fa: 'CREATEPENINDIRECT', 0x02fb: 'CREATEFONTINDIRECT', 0x02fc: 'CREATEBRUSHINDIRECT', 0x0324: 'POLYGON', 0x0325: 'POLYLINE', 0x0521: 'TEXTOUT', 0x0538: 'POLYPOLYGON', 0x0626: 'ESCAPE', 0x0922: 'BITBLT', 0x0940: 'DIBBITBLT', 0x0a32: 'EXTTEXTOUT', 0x0b23: 'STRETCHBLT', 0x0b41: 'DIBSTRETCHBLT', 0x0d33: 'SETDIBTODEV', 0x0f43: 'STRETCHDIB' };
+function wmf(b: Buffer): any {
+  const placeable = b.readUInt32LE(0) === 0x9ac6cdd7, h = placeable ? 22 : 0;
+  let x = 0;
+  if (placeable) for (let i = 0; i < 10; i++) x ^= b.readUInt16LE(i * 2);
+  const hist: Record<string, number> = {}, alerts: string[] = [];
+  let p = h + b.readUInt16LE(h + 2) * 2, k = 0, eof = false, broken = '';
+  while (p + 6 <= b.length && k < 1_000_000) {
+    const sz = b.readUInt32LE(p) * 2, fn = b.readUInt16LE(p + 4);
+    if (sz < 6 || p + sz > b.length) { broken = `enregistrement abîmé à 0x${p.toString(16)}`; break; }
+    const n = WMF[fn] ?? '0x' + fn.toString(16);
+    hist[n] = (hist[n] ?? 0) + 1;
+    // Échappement SETABORTPROC (9) : la faille WMF de 2005 (CVE-2005-4560) passait par lui
+    if (fn === 0x0626 && sz >= 8 && b.readUInt16LE(p + 6) === 9) alerts.push(`échappement SETABORTPROC à 0x${p.toString(16)} (faille WMF de 2005, CVE-2005-4560)`);
+    k++; p += sz;
+    if (fn === 0) { eof = true; break; }
+  }
+  return {
+    format: 'WMF (métafichier Windows)', ...(placeable ? { cadre: [b.readInt16LE(6), b.readInt16LE(8), b.readInt16LE(10), b.readInt16LE(12)], unites_par_pouce: b.readUInt16LE(14), somme_de_controle: x === b.readUInt16LE(20) ? 'valide' : 'fausse' } : {}),
+    stockage: b.readUInt16LE(h) === 2 ? 'disque' : 'mémoire', version: '0x' + b.readUInt16LE(h + 4).toString(16), taille_en_mots: b.readUInt32LE(h + 6), objets: b.readUInt16LE(h + 10), enregistrements_lus: k, par_fonction: hist,
+    ...(alerts.length ? { alertes: alerts } : {}), ...(broken ? { anomalie: broken } : !eof ? { anomalie: 'enregistrement de fin (EOF) absent' } : {}), ...(eof && p < b.length ? { octets_apres_la_fin: b.length - p } : {}),
+  };
+}
+
 function image(b: Buffer, type: string): any | null {
   switch (type) {
+    case 'emf': return emf(b);
+    case 'wmf': return wmf(b);
     case 'jpeg': return jpeg(b);
     case 'png': return png(b);
     case 'gif': return gif(b);

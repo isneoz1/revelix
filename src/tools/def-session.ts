@@ -11,6 +11,8 @@ import { strip, type CType } from '../native/ctypes.ts';
 import { stringAt } from '../native/strings.ts';
 import { VERSION } from '../core/version.ts';
 import { denoAt } from '../formats/deno.ts';
+import { packedOf } from '../archive/archive.ts';
+import type { Packed } from '../formats/packed.ts';
 import { writeNew } from '../util/write.ts';
 
 /** Valeur d'un type C lue en mémoire : champs, éléments, pointeurs résolus, énumérations nommées. */
@@ -100,7 +102,7 @@ const NEXT: Record<string, string[]> = {
   mitm: ['har', 'endpoints'],
   powershell: ['deobfuscate', 'iocs'], batch: ['deobfuscate', 'iocs'], vbs: ['deobfuscate', 'iocs'], qlog: ['har'], saz: ['har', 'endpoints'],
   spirv: ['gpu', 'gpu view=code'], dxbc: ['gpu'], metallib: ['gpu'], gpuobj: ['gpu'], fatbin: ['gpu'], ptx: ['gpu'], sigrok: ['signal'], vcd: ['signal'], nib: ['apple_resources'], bom: ['apple_resources'], hap: ['harmony'], abc: ['harmony', 'harmony view=classes'], png: ['image_diff other=…'],
-  glb: ['decode', 'unpack'], ktx: ['decode', 'unpack'], dds: ['decode', 'unpack'], bink: ['decode', 'unpack'], vkcache: ['decode'], labview: ['decode', 'unpack'], auditd: ['decode', 'iocs'], k8saudit: ['decode', 'iocs'],
+  onenote: ['decode', 'unpack', 'iocs'], a3x: ['decode', 'unpack', 'iocs'], innosetup: ['decode', 'unpack'], glb: ['decode', 'unpack'], ktx: ['decode', 'unpack'], dds: ['decode', 'unpack'], bink: ['decode', 'unpack'], vkcache: ['decode'], labview: ['decode', 'unpack'], auditd: ['decode', 'iocs'], k8saudit: ['decode', 'iocs'],
   md: ['decode', 'unpack', 'functions', 'decompile'], n64: ['decode', 'unpack', 'functions', 'decompile'], nds: ['decode', 'unpack', 'functions'], xar: ['package', 'unpack'], esp: ['firmware', 'functions', 'strings'],
 };
 /** Cas qui priment sur le type : exécutable paqueté, installeur, vidage mémoire. */
@@ -120,7 +122,10 @@ export const sessionTools: Tool[] = [
     run: (a, c) => {
       const x = c.session.open(a.path, Object.fromEntries(Object.entries({ arch: a.arch, lang: a.lang, base: a.base, entry: a.entry }).filter(([, v]) => v !== undefined)));
       const known = c.session.db.notes(x.sha256).length;
-      return { data: { ...identity(x), entropie: entropy(x.data.subarray(0, 8 << 20)), ...(known ? { annotations: `${known} annotation(s) retrouvée(s) d’une session précédente` } : {}) }, next: special(x) ?? NEXT[x.ident.type] ?? (x.isNative ? NEXT.elf : CAT[x.ident.category] ?? ['identify', 'strings', 'scan_embedded', 'cpu_guess']) };
+      // Application emportée (Bun, pkg, nexe, Node SEA, .NET single-file, AutoHotkey, Burn, Delphi, PS2EXE) : dite dès l'ouverture
+      let pk: Packed | null = null;
+      if (/^(pe|elf|macho|dotnet)$/.test(x.ident.type)) try { pk = packedOf(x.data, x.ident.type); if (pk?.kind === 'ressources .NET') pk = null; } catch { pk = null; }
+      return { data: { ...identity(x), entropie: entropy(x.data.subarray(0, 8 << 20)), ...(pk ? { application_emportee: { forme: pk.kind, fichiers: pk.files.length, ...(pk.anomalies.length ? { anomalies: pk.anomalies.length } : {}) } } : {}), ...(known ? { annotations: `${known} annotation(s) retrouvée(s) d’une session précédente` } : {}) }, next: (pk ? ['decode', 'unpack', 'triage'] : null) ?? special(x) ?? NEXT[x.ident.type] ?? (x.isNative ? NEXT.elf : CAT[x.ident.category] ?? ['identify', 'strings', 'scan_embedded', 'cpu_guess']) };
     },
   },
   { name: 'targets', group: 'session', title: 'Cibles', core: true, desc: 'Liste les cibles ouvertes et celles déjà vues.', input: { known: t.bool('inclure les cibles des sessions passées', { def: false }) }, run: (a, c) => ({ data: { ouvertes: [...c.session.targets.values()].map((x) => ({ id: x.id, nom: x.name, type: x.ident.type, taille: x.data.length, courante: x === c.session.current, analysee: x.analyzed })), ...(a.known ? { connues: c.session.db.targets().map((x) => ({ nom: x.name, type: x.kind, sha: x.sha.slice(0, 12), chemin: x.path })) } : {}) } }) },

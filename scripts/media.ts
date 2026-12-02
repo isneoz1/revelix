@@ -4,8 +4,9 @@
 // clavier, défilement, outils exécutés depuis l'interface, puis un terminal où les commandes sont tapées.
 // Aucun chemin local n'apparaît : un dossier personnel factice est donné à l'interface et tout chemin est effacé
 // à l'écran avant chaque image.
-//   node scripts/media.ts --apk termux.apk --rust rollup.node --go esbuild [--image debian.tar] [--ovmf OVMF_VARS_4M.ms.fd] [--pkg munkitools.pkg] [--out docs/media] [--no-stills] [--no-video]
+//   node scripts/media.ts --apk termux.apk --rust rollup.node --go esbuild [--image debian.tar] [--ovmf OVMF_VARS_4M.ms.fd] [--pkg munkitools.pkg] [--autoit WhyNotWin11.exe] [--bun opencode.exe] [--out docs/media] [--no-stills] [--no-video]
 // --ovmf : magasin de variables UEFI (paquet Debian ovmf, BSD) ; --pkg : paquet d'installation macOS signé (Munki, Apache-2.0).
+// --autoit : application AutoIt compilée (WhyNotWin11, LGPL-3.0) ; --bun : exécutable Bun --compile (opencode, MIT).
 // --image : image de conteneur (docker save) pour l'inventaire d'un système ; la recherche de failles interroge alors
 // OSV.dev, la CISA et FIRST (noms, versions et identifiants CVE seulement).
 import { spawn, execFileSync, spawnSync } from 'node:child_process';
@@ -27,7 +28,7 @@ const { defragment } = await import(new URL('./mp4.ts', import.meta.url).href);
 
 const arg = (k: string, d = '') => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
 const flag = (k: string) => process.argv.includes('--' + k);
-const APK = resolve(arg('apk')), RUST = resolve(arg('rust')), GO = resolve(arg('go')), OUT = resolve(arg('out', join(ROOT, 'docs', 'media'))), IMAGE = arg('image') ? resolve(arg('image')) : '', OVMF = arg('ovmf') ? resolve(arg('ovmf')) : '', PKG = arg('pkg') ? resolve(arg('pkg')) : '';
+const APK = resolve(arg('apk')), RUST = resolve(arg('rust')), GO = resolve(arg('go')), OUT = resolve(arg('out', join(ROOT, 'docs', 'media'))), IMAGE = arg('image') ? resolve(arg('image')) : '', OVMF = arg('ovmf') ? resolve(arg('ovmf')) : '', PKG = arg('pkg') ? resolve(arg('pkg')) : '', AU3 = arg('autoit') ? resolve(arg('autoit')) : '', BUN = arg('bun') ? resolve(arg('bun')) : '';
 for (const f of [APK, RUST, GO, ...(IMAGE ? [IMAGE] : []), ...(OVMF ? [OVMF] : []), ...(PKG ? [PKG] : [])]) if (!existsSync(f)) { console.error('Fichier absent :', f); process.exit(2); }
 // Nombres d'outils lus dans le registre (jamais écrits à la main)
 const { createRegistry } = await import(new URL('../src/app.ts', import.meta.url).href);
@@ -48,6 +49,8 @@ copyFileSync(APK, join(WORK, 'termux.apk')); copyFileSync(RUST, join(WORK, 'roll
 if (IMAGE) copyFileSync(IMAGE, join(WORK, 'debian-12.1.tar'));
 if (OVMF) copyFileSync(OVMF, join(WORK, 'OVMF_VARS.ms.fd'));
 if (PKG) copyFileSync(PKG, join(WORK, 'munkitools.pkg'));
+if (AU3) copyFileSync(AU3, join(WORK, 'WhyNotWin11.exe'));
+if (BUN) copyFileSync(BUN, join(WORK, 'opencode.exe'));
 writeFileSync(LIB, ent('lib/x86/libtermux.so'));
 { const p = loadProgram(ent('lib/armeabi-v7a/libtermux.so'), {}); writeFileSync(RAW, Buffer.from(p.segs.find((s: any) => s.name === '.text').data)); }
 // Script PowerShell obscurci de démonstration (inoffensif : adresses d'exemple seulement)
@@ -250,6 +253,8 @@ if (!flag('no-stills')) {
   await term('23-cli-pcap-tls', 'revelix pcap hellos.pcap --view tls --group', run(['pcap', 'hellos.pcap', '--view', 'tls', '--group', 'true']), 'Who is talking? TLS fingerprints', 'JA4 · JA3 · JA3S · QUIC Initial packets decrypted (RFC 9001) — here Edge, curl and Node.js, recorded locally', 30);
   if (OVMF) await term('24-cli-uefi-secure-boot', 'revelix uefi OVMF_VARS.ms.fd', run(['uefi', 'OVMF_VARS.ms.fd']), 'Secure Boot keys, read from the firmware', 'EDK2 variable stores · PK, KEK, db, dbx with their certificates and revoked hashes — here Debian\'s OVMF', 30);
   if (PKG) await term('25-cli-macos-pkg', 'revelix package munkitools.pkg', run(['package', 'munkitools.pkg']), 'What will this installer do?', 'macOS .pkg: install scripts and their gestures, payload, xar checksum and RSA signature verified — here Munki 7.3', 30);
+  if (AU3) await term('26-cli-autoit', 'revelix decode WhyNotWin11.exe', run(['decode', 'WhyNotWin11.exe']), 'A compiled AutoIt script, decompiled', 'EA05 · EA06 · .a3x: decrypted, decompressed, every token turned back into source; FileInstall files, DLL calls, URLs — here WhyNotWin11', 30);
+  if (BUN) await term('27-cli-bun', 'revelix decode opencode.exe', run(['decode', 'opencode.exe']), 'What does this executable carry?', 'Bun --compile (1.0 → 1.4), pkg, nexe, Node.js SEA, .NET single-file, AutoIt, Inno Setup, Burn… unpacked and checked — here opencode', 30);
   await term('16-cli-signature', 'revelix signature libtermux.so Java_com_termux_terminal_JNI_createSubprocess', run(['signature', 'libtermux.so', 'Java_com_termux_terminal_JNI_createSubprocess']), 'Unique byte signatures', 'IDA, x64dbg, C and YARA forms — found again in the next version');
 
   // ---------- Animation APNG (README) ----------

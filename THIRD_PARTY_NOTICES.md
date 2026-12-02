@@ -43,6 +43,11 @@ Les lecteurs de formats sont écrits pour ce projet. Les dispositions suivantes 
 | [Khronos SPIR-V](https://registry.khronos.org/SPIR-V/), LLVM Bitcode, Adobe AVM2 et SWF, Apache Parquet, Avro, ORC, Arrow, HDF5 (spécifications publiques) | — | formats correspondants |
 | [OCaml](https://github.com/ocaml/ocaml) (`runtime/caml/instruct.h`) | LGPL-2.1 avec exception (jeu d'instructions seulement, aucun code repris) | bytecode OCaml |
 | Spécification JNI (Oracle) et `jni.h` | — (interface publique) | prototypes des fonctions JNI |
+| [Bun](https://github.com/oven-sh/bun) (`StandaloneModuleGraph`, étiquettes 1.0.0 à 1.4.5) | MIT | graphe de modules des exécutables `bun build --compile` (sept dispositions) |
+| [pkg](https://github.com/vercel/pkg) et [yao-pkg](https://github.com/yao-pkg/pkg), [nexe](https://github.com/nexe/nexe), [Node.js](https://github.com/nodejs/node) (SEA), [.NET runtime](https://github.com/dotnet/runtime) (lots « single-file ») | MIT | applications Node.js et .NET emportées dans un exécutable |
+| [Inno Setup](https://github.com/jrsoftware/issrc) (`Shared.Struct.pas`, `Compression.Base.pas` de chaque version publiée) et [innoextract](https://github.com/dscharrer/innoextract) | licence d'Inno Setup ; zlib (format seulement, aucun code repris) | installeurs Inno Setup : table de lancement, blocs, en-tête ; `src/formats/innotab.ts` reprend les noms et l'ordre des champs, générés par un script |
+| [WiX Toolset](https://github.com/wixtoolset/wix) (`burn/engine/section.cpp`), [PS2EXE](https://github.com/MScholtes/PS2EXE), [AutoHotkey Ahk2Exe](https://github.com/AutoHotkey/Ahk2Exe) | MS-RL (WiX), MS-LPL 1.1 (PS2EXE), WTFPL (Ahk2Exe) — format seulement, aucun code repris | installeurs Burn, scripts PowerShell et AutoHotkey compilés |
+| Spécifications [MS-ONESTORE], [MS-EMF] et [MS-WMF] (Microsoft), format DFM de Delphi, format `.resources` de .NET | spécifications publiques | sections OneNote, métafichiers, formulaires et ressources |
 
 ## Algorithmes repris ou réimplémentés
 
@@ -59,6 +64,7 @@ Les lecteurs de formats sont écrits pour ce projet. Les dispositions suivantes 
 | QUIC : RFC 9000, 9001 (protection des paquets Initial) et 9369 (version 2) de l'IETF ; vecteurs de l'annexe A de la RFC 9001 repris dans les essais | spécifications publiques ; extraits de code des RFC sous licence BSD révisée (IETF Trust) | déchiffrement des paquets Initial de `pcap view=tls` |
 | Comparaison des versions de dpkg (`verrevcmp`), d'apk-tools et de rpm (`rpmvercmp`) | algorithmes publiés (GPL-2.0 et LGPL-2.1 pour leurs implémentations, aucun code repris) | `sbom` : versions corrigées des paquets de distributions |
 | Format d'événement [MISP](https://www.misp-project.org) (MISP core format) | spécification publique | `iocs format=misp` |
+| [AutoIt-Ripper](https://github.com/nazywam/AutoIt-Ripper), Copyright (c) 2020 Michał Praszmo | MIT | `src/formats/autoittab.ts` reprend ses tables de jetons (mots-clés, fonctions, macros) générées par un script ; `src/formats/autoit.ts` réécrit en TypeScript ses générateurs de clés (Mersenne Twister d'AutoIt, « LAME »), ses décompresseurs (EA05/EA06/JB00, Huffman de JB01) et sa lecture des conteneurs et des jetons. Le cœur MT19937 est vérifié sur les valeurs de référence (graine 5489). |
 
 ## Données et services
 

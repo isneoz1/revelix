@@ -1,5 +1,7 @@
 // Triage : constantes cryptographiques, empaqueteurs, compilateurs, capacités, secrets.
 import type { Target } from '../core/session.ts';
+import { packedOf } from '../archive/archive.ts';
+import type { Packed } from '../formats/packed.ts';
 import { entropy } from '../util/bin.ts';
 
 // [nom, famille, valeurs, largeur] — largeur 1 = octets, 2/4/8 = mots (cherchés dans les deux boutismes)
@@ -40,9 +42,17 @@ export function findCrypto(x: Target): CryptoHit[] {
 }
 
 const SECT: [RegExp, string][] = [[/^UPX[0-9!]/, 'UPX'], [/^\.(aspack|adata)$/, 'ASPack'], [/^\.(vmp\d|vmp)$/i, 'VMProtect'], [/^\.themida|^\.winlice/i, 'Themida / WinLicense'], [/^\.MPRESS\d/, 'MPRESS'], [/^\.petite/, 'Petite'], [/^PEC2|^\.pec\d?/i, 'PECompact'], [/^\.enigma\d/, 'Enigma Protector'], [/^\.nsp\d/, 'NsPack'], [/^\.perplex/, 'Perplex'], [/^\.boom/, 'The Boomerang'], [/^\.ccg/, 'CCG'], [/^\.charmve|^\.pinclie/, 'PIN'], [/^\.neolite?/i, 'NeoLite'], [/^\.shrink\d/, 'Shrinker'], [/^\.svkp/, 'SVKP'], [/^\.taz/, 'PESpin'], [/^\.tsuarch|^\.tsustub/, 'TSULoader'], [/^\.wwp32/, 'WWPack'], [/^\.yP|^\.y0da/, 'Y0da'], [/^ProCrypt/, 'ProCrypt'], [/^\.RLPack/, 'RLPack'], [/^\.ndata$/, 'NSIS (installeur)'], [/^\.(arch|xpdata|srdata)$/, 'Arxan / DRM'], [/^\.bind$/, 'SteamStub'], [/^\.denuv|^\.denu/i, 'Denuvo']];
-const STR: [string, string][] = [['Nullsoft.NSIS', 'NSIS (installeur)'], ['Inno Setup Setup Data', 'Inno Setup (installeur)'], ['InstallShield', 'InstallShield'], ['WinRAR SFX', 'WinRAR (auto-extractible)'], ['7-Zip SFX', '7-Zip (auto-extractible)'], ['MEI\x0c\x0b\x0a\x0b\x0e', 'PyInstaller'], ['PyInstaller:', 'PyInstaller'], ['Py2ExeResource', 'py2exe'], ['Nuitka', 'Nuitka'], ['cx_Freeze', 'cx_Freeze'], ['AutoIt v3', 'AutoIt'], ['AU3!EA06', 'AutoIt'], ['AutoHotkey', 'AutoHotkey'], ['Electron', 'Electron'], ['pkg/prelude/bootstrap', 'pkg (Node.js)'], ['NODE_SEA_FUSE', 'Node.js (exécutable unique)'], ['Bun v', 'Bun'], ['d3n0l4nd', 'Deno (deno compile)'], ['SDL_CreateWindow', 'SDL'], ['wxWidgets', 'wxWidgets'], ['gtk_window_new', 'GTK'], ['gtk_application_new', 'GTK'], ['lvrt.dll', 'LabVIEW (moteur d’exécution)'], ['LabVIEW Run-Time', 'LabVIEW (moteur d’exécution)'], ['tauri', 'Tauri'], ['.NET Reactor', '.NET Reactor'], ['ConfuserEx', 'ConfuserEx'], ['Dotfuscator', 'Dotfuscator'], ['SmartAssembly', 'SmartAssembly'], ['Themida', 'Themida'], ['VMProtect', 'VMProtect'], ['$Info: This file is packed with the UPX', 'UPX'], ['UPX!', 'UPX'], ['Obsidium', 'Obsidium'], ['MPRESS', 'MPRESS'], ['launch4j', 'launch4j'], ['exe4j', 'exe4j'], ['JWrapper', 'JWrapper'], ['squirrel', 'Squirrel'], ['WiX Toolset', 'WiX'], ['Wise Installation', 'Wise'], ['Advanced Installer', 'Advanced Installer'], ['Qt5Core', 'Qt 5'], ['Qt6Core', 'Qt 6'], ['UnityPlayer', 'Unity'], ['UnrealEngine', 'Unreal Engine'], ['Godot Engine', 'Godot'], ['GameMaker', 'GameMaker'], ['libcocos2d', 'Cocos2d'], ['libflutter', 'Flutter'], ['libil2cpp', 'Unity IL2CPP'], ['libreactnative', 'React Native'], ['libmonodroid', 'Xamarin']];
+const STR: [string, string][] = [['Nullsoft.NSIS', 'NSIS (installeur)'], ['Inno Setup Setup Data', 'Inno Setup (installeur)'], ['InstallShield', 'InstallShield'], ['WinRAR SFX', 'WinRAR (auto-extractible)'], ['7-Zip SFX', '7-Zip (auto-extractible)'], ['MEI\x0c\x0b\x0a\x0b\x0e', 'PyInstaller'], ['PyInstaller:', 'PyInstaller'], ['Py2ExeResource', 'py2exe'], ['Nuitka', 'Nuitka'], ['cx_Freeze', 'cx_Freeze'], ['AutoIt v3', 'AutoIt'], ['AU3!EA06', 'AutoIt'], ['AutoHotkey', 'AutoHotkey'], ['dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX', 'Electron'], ['ELECTRON_RUN_AS_NODE', 'Electron'], ['pkg/prelude/bootstrap', 'pkg (Node.js)'], ['NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2:1', 'Node.js (exécutable unique)'], ['<nexe~~sentinel>', 'nexe (Node.js)'], ['>AUTOHOTKEY SCRIPT<', 'AutoHotkey'], ['.wixburn', 'WiX Burn (installeur groupé)'], ['Bun v', 'Bun'], ['d3n0l4nd', 'Deno (deno compile)'], ['SDL_CreateWindow', 'SDL'], ['wxWidgets', 'wxWidgets'], ['gtk_window_new', 'GTK'], ['gtk_application_new', 'GTK'], ['lvrt.dll', 'LabVIEW (moteur d’exécution)'], ['LabVIEW Run-Time', 'LabVIEW (moteur d’exécution)'], ['__TAURI', 'Tauri'], ['.NET Reactor', '.NET Reactor'], ['ConfuserEx', 'ConfuserEx'], ['Dotfuscator', 'Dotfuscator'], ['SmartAssembly', 'SmartAssembly'], ['Themida', 'Themida'], ['VMProtect', 'VMProtect'], ['$Info: This file is packed with the UPX', 'UPX'], ['UPX!', 'UPX'], ['Obsidium', 'Obsidium'], ['launch4j', 'launch4j'], ['exe4j', 'exe4j'], ['JWrapper', 'JWrapper'], ['SquirrelTemp', 'Squirrel'], ['WiX Toolset', 'WiX'], ['Wise Installation', 'Wise'], ['Advanced Installer', 'Advanced Installer'], ['Qt5Core', 'Qt 5'], ['Qt6Core', 'Qt 6'], ['UnityPlayer', 'Unity'], ['UnrealEngine', 'Unreal Engine'], ['Godot Engine', 'Godot'], ['GameMaker', 'GameMaker'], ['libcocos2d', 'Cocos2d'], ['libflutter', 'Flutter'], ['libil2cpp', 'Unity IL2CPP'], ['libreactnative', 'React Native'], ['libmonodroid', 'Xamarin']];
+// Noms des formes reconnues structurellement (src/formats/packed.ts), alignés sur ceux des indices textuels
+const PACKED_NAME: Record<string, string> = { '.NET single-file': '.NET single-file (lot apphost)', 'Node.js SEA': 'Node.js (exécutable unique)', Bun: 'Bun', pkg: 'pkg (Node.js)', nexe: 'nexe (Node.js)', AutoHotkey: 'AutoHotkey', AutoIt: 'AutoIt', 'Inno Setup': 'Inno Setup (installeur)', 'WiX Burn': 'WiX Burn (installeur groupé)', Delphi: 'Delphi (formulaires DFM)', PS2EXE: 'PS2EXE (PowerShell compilé)' };
 export function findPackers(x: Target): { nom: string; indice: string }[] {
   const out = new Map<string, string>(), d = x.data, add = (n: string, i: string) => { if (!out.has(n)) out.set(n, i); };
+  // Application emportée dont la structure a été lue (plus sûr qu'une chaîne trouvée) : en premier
+  if (/^(pe|elf|macho|dotnet)$/.test(x.ident.type)) {
+    let pk: Packed | null = null;
+    try { pk = packedOf(d, x.ident.type); } catch { /* structure abîmée : restent les indices textuels */ }
+    if (pk && PACKED_NAME[pk.kind]) add(PACKED_NAME[pk.kind], `structure lue : ${pk.files.length} fichier(s) emporté(s), extraits par unpack${pk.anomalies.length ? ` (${pk.anomalies.length} anomalie(s))` : ''}`);
+  }
   if (x.isNative) {
     const p = x.program, secs: any[] = p.pe?.sections ?? p.elf?.sections ?? p.macho?.sections ?? [];
     for (const s of secs) for (const [re, n] of SECT) if (re.test(s.name)) add(n, `section ${s.name}`);
@@ -53,7 +63,14 @@ export function findPackers(x: Target): { nom: string; indice: string }[] {
     if (p.pe && p.entry !== undefined) { const b = Buffer.from(p.read(p.entry, 16) ?? []); if (b[0] === 0x60 && (b[1] === 0xbe || b[1] === 0xe8)) add('empaqueteur probable', 'point d’entrée « pushad »'); }
     if (p.pe?.overlay && p.pe.overlay.size > 1024) add('données ajoutées', `${p.pe.overlay.size} octets après la dernière section`);
   }
-  for (const [s, n] of STR) { const i = d.indexOf(Buffer.from(s, 'latin1')); if (i >= 0) add(n, `texte « ${s.replace(/[^\x20-\x7e]/g, '.')} » à 0x${i.toString(16)}`); }
+  // Un marqueur alphabétique doit être un mot entier (« MPRESS » dans « COMPRESSED » n'est pas MPRESS)
+  const letter = (c: number | undefined) => c !== undefined && ((c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a));
+  for (const [s, n] of STR) {
+    const m = Buffer.from(s, 'latin1'), word = /^[A-Za-z]/.test(s) && /[A-Za-z]$/.test(s);
+    let i = d.indexOf(m);
+    for (let k = 0; i >= 0 && word && k < 32 && (letter(d[i - 1]) || letter(d[i + m.length])); k++) i = d.indexOf(m, i + 1);
+    if (i >= 0 && !(word && (letter(d[i - 1]) || letter(d[i + m.length])))) add(n, `texte « ${s.replace(/[^\x20-\x7e]/g, '.')} » à 0x${i.toString(16)}`);
+  }
   return [...out].map(([nom, indice]) => ({ nom, indice }));
 }
 

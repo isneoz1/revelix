@@ -10,6 +10,11 @@ import { bink, dds, glb, ktx, vkPipelineCache, type AssetInfo } from './assets.t
 import { megaDrive, n64Rom, ndsLayout } from './roms.ts';
 import { labview, rsrcAll } from './labview.ts';
 import { denoAt, denoStandalone } from './deno.ts';
+import { packedOf } from '../archive/archive.ts';
+import { oneNote } from './packed.ts';
+import { autoitScript } from './autoit.ts';
+import { innoSetup } from './inno.ts';
+import { identify } from './identify.ts';
 import { auditd, k8sAudit } from './auditlog.ts';
 
 const ASSETS: Record<string, (b: Buffer) => AssetInfo> = { dds, ktx, glb, bink, vkcache: vkPipelineCache };
@@ -74,6 +79,10 @@ export function structured(b: Buffer, type: string, name = '', o: DecodeOpts = {
     }
     if ((type === 'pe' || type === 'elf' || type === 'macho') && denoAt(b) >= 0) return denoStandalone(b, Math.max(rows, 200)).info;
     if (type === 'pe' && rsrcAll(b).length) return labview(b);
+    if (/^(pe|elf|macho|dotnet)$/.test(type)) { const pk = packedOf(b, type); if (pk) return pk.info; }
+    if (type === 'innosetup') return innoSetup(b)?.info ?? null;
+    if (type === 'a3x') return autoitScript(b)?.info ?? null;
+    if (type === 'onenote') return oneNote(b, (d) => identify(d, '')).info;
     const g = gameInfo(b, type);
     if (g) return g;
     if (type === 'data' && /\.(ldb|sst)$/i.test(name) && isLevelTable(b)) return levelTable(b, Math.max(rows, 100));

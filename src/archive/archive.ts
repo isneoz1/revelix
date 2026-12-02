@@ -30,6 +30,11 @@ import { ndsLayout, mdImage, n64Image } from '../formats/roms.ts';
 import { bink, dds, glb, ktx, vkPipelineCache, type AssetInfo } from '../formats/assets.ts';
 import { rsrc, rsrcAll } from '../formats/labview.ts';
 import { denoAt, denoStandalone } from '../formats/deno.ts';
+import { dotnetBundle, nodeSea, bunGraph, pkgVfs, nexeBundle, ahkScript, burnBundle, delphi, dotnetResources, ps2exe, oneNote, type Packed, type PackedFile } from '../formats/packed.ts';
+import { parsePe, peVersion } from '../formats/pe.ts';
+import { autoitScript } from '../formats/autoit.ts';
+import { innoSetup } from '../formats/inno.ts';
+import { DotNet } from '../managed/dotnet.ts';
 
 export interface Entry { path: string; size: number; dir?: boolean; link?: string; encrypted?: boolean; method?: string; mode?: number; mtime?: number; read: () => Buffer }
 export interface Archive { type: string; entries: Entry[]; notes: string[]; meta?: any }
@@ -46,6 +51,11 @@ export function openArchive(b: Buffer, type: string, name = '', o: OpenOpts = {}
     // Exécutable deno compile : fichiers virtuels, modules distants et métadonnées
     // Exécutable construit par LabVIEW : conteneurs RSRC rangés dans ses ressources
     if (!a && type === 'pe' && rsrcAll(b).length) a = labviewArchive(b);
+    // Application emportée (.NET single-file, Node SEA, Bun, pkg, nexe, AutoHotkey, AutoIt, Inno Setup, Burn, Delphi, PS2EXE, ressources .NET), OneNote, .a3x, setup-0 d'Inno
+    if (!a && /^(pe|elf|macho|dotnet)$/.test(type)) { const pk = packedOf(b, type); if (pk) a = { type: pk.kind, entries: pk.files.map((f) => ({ path: f.path, size: f.size, method: f.method, read: f.read })), notes: pk.anomalies }; }
+    if (!a && type === 'innosetup') { const pk = innoSetup(b); if (pk) a = { type: pk.kind, entries: pk.files.map((f) => ({ path: f.path, size: f.size, method: f.method, read: f.read })), notes: pk.anomalies }; }
+    if (!a && type === 'a3x') { const pk = autoitScript(b); if (pk) a = { type: pk.kind, entries: pk.files.map((f) => ({ path: f.path, size: f.size, method: f.method, read: f.read })), notes: pk.anomalies }; }
+    if (!a && type === 'onenote') { const pk = oneNote(b, (d) => identify(d, '')); a = { type: pk.kind, entries: pk.files.map((f) => ({ path: f.path, size: f.size, method: f.method, read: f.read })), notes: pk.anomalies }; }
     if (!a && (type === 'pe' || type === 'elf' || type === 'macho') && denoAt(b) >= 0) { const r = denoStandalone(b); a = { type: 'deno compile', entries: r.files.map((q) => ({ path: q.path, size: q.size, method: q.role, read: () => b.subarray(q.off, q.off + q.size) })), notes: r.anomalies }; }
     if (a) for (const e of a.entries) { const f = e.read; e.read = () => { try { return f(); } catch (x) { throw clean(x); } }; }
     return a;
@@ -541,4 +551,48 @@ export function extractTo(a: Archive, out: string, opts: { filter?: RegExp; maxF
 // ---------- Recherche de contenus enfouis ----------
 export function scanEmbedded(b: Buffer, max = 500, nested = false): { offset: number; type: string; desc: string; size?: number }[] {
   return scan(b, max, nested).map((f) => { const id = identify(b.subarray(f.offset, f.offset + Math.min(f.size ?? 70_000, 70_000))); return { ...f, desc: id.type === f.type || !['data', 'text'].includes(id.type) ? id.desc : f.type }; });
+}
+
+/** Application emportée dans un exécutable : la première forme reconnue (lot .NET single-file, Node SEA, Bun, pkg,
+ *  nexe, script AutoHotkey, script AutoIt (EA05, EA06, JB01), installeur Inno Setup, installeur Burn, programme Delphi, PS2EXE, ressources .NET), ou null. */
+export function packedOf(b: Buffer, type: string): Packed | null {
+  const generic = dotnetBundle(b) ?? nodeSea(b) ?? bunGraph(b) ?? pkgVfs(b) ?? nexeBundle(b, (d) => zip(d).entries.map((e) => ({ path: e.path, size: e.size, read: e.read })));
+  if (generic || (type !== 'pe' && type !== 'dotnet')) return generic;
+  let pe;
+  try { pe = parsePe(b, { entropies: false, runtime: false, relocs: false }); } catch { return null; }
+  const native = ahkScript(b, pe) ?? autoitScript(b, pe) ?? innoSetup(b, pe) ?? burnBundle(b, pe, (d) => cab(d).entries.map((e) => ({ path: e.path, size: e.size, read: e.read }))) ?? delphi(b, pe);
+  if (native || !pe.dirs[14]?.rva) return native;
+  // Assemblage .NET : ressources du manifeste, fichiers .resources dépliés, script PS2EXE
+  let n: DotNet;
+  try { n = new DotNet(b, pe); } catch { return null; }
+  const mres = n.resources().filter((r) => r.embedded && r.offset >= 0 && r.offset + r.size <= b.length).map((r) => ({ name: r.name, read: () => b.subarray(r.offset, r.offset + r.size) }));
+  const types = n.types.map((t) => t.full);
+  if (types.some((t) => /^(ModuleNameSpace|ik\.PowerShell)\./.test(t))) {
+    // PS2EXE : chaînes du code dans l'ordre (chemins de dépôt des fichiers embarqués), options lisibles dans le PE
+    const us: string[] = [];
+    for (const u of n.userStrings()) { us.push(u.text); if (us.length >= 50_000) break; }
+    const man = pe.resources.find((r) => r.type === 'MANIFEST'), mtext = man && man.off >= 0 && man.off + man.size <= b.length ? b.toString('utf8', man.off, man.off + man.size) : '';
+    let version: Record<string, string> = {};
+    try { version = peVersion(b, pe); } catch { /* pas de ressource de version */ }
+    const ps = ps2exe(types, mres, us, { gui: pe.subsystem === 'Windows GUI', ...(mtext ? { admin: /requestedExecutionLevel[^>]*level=["']requireAdministrator/.test(mtext) } : {}), version });
+    if (ps) return ps;
+  }
+  if (!mres.length) return null;
+  const files: PackedFile[] = [], list: any[] = [], anomalies: string[] = [];
+  const clean = (s: string) => s.replace(/[\\/:*?"<>|]/g, '_');
+  for (const r of mres) {
+    const d = r.read();
+    const rr = /\.resources$/i.test(r.name) ? dotnetResources(d) : null;
+    // Fichier .resources déplié : chaînes et données en fichiers, valeurs simples réunies dans _valeurs.json ; le fichier
+    // brut n'est rendu que s'il n'a pas pu être déplié entièrement (pas de contenu en double)
+    if (!rr || rr.anomalies.length) files.push({ path: `ressources/${clean(r.name)}`, size: d.length, read: () => d });
+    if (rr) {
+      anomalies.push(...rr.anomalies.map((x) => `${r.name} : ${x}`));
+      for (const e of rr.entries) if (e.read) files.push({ path: `ressources/${clean(r.name)}.d/${clean(e.name)}${e.type === 'chaîne' ? '.txt' : '.bin'}`, size: e.size, method: e.type, read: e.read });
+      const simple = rr.entries.filter((e) => !e.read);
+      if (simple.length) { const j = Buffer.from(JSON.stringify(Object.fromEntries(simple.map((e) => [e.name, { type: e.type, valeur: e.value ?? null }])), null, 1)); files.push({ path: `ressources/${clean(r.name)}.d/_valeurs.json`, size: j.length, method: 'valeurs simples (booléens, nombres, dates)', read: () => j }); }
+    }
+    list.push({ nom: r.name, taille: d.length, ...(rr ? { entrees: rr.entries.length, detail: rr.entries.slice(0, 50).map((e) => ({ nom: e.name, type: e.type, taille: e.size, ...(e.value !== undefined ? { valeur: e.value } : {}) })), ...(rr.entries.length > 50 ? { entrees_non_montrees: rr.entries.length - 50 } : {}) } : {}) });
+  }
+  return { kind: 'ressources .NET', info: { format: 'ressources d’un assemblage .NET', ressources: list, anomalies }, files, anomalies };
 }
