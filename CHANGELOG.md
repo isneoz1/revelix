@@ -20,7 +20,7 @@ All notable changes. Versions follow [semantic versioning](https://semver.org).
 ### Fixed
 - `identify`: plain text no longer passes for a ZOO archive (“Zoom…”), an MP3 (“ID3 …”), bzip2, SWF, LHA or ORC — the structure after those short signatures is now checked; the ZOO signature is its real magic number; a meaningless placeholder signature and a non-existent mruby magic (“RBC”, replaced by the real little-endian “ETIR”) were removed.
 - `triage`: “MPRESS” found inside “COMPRESSED”, “Electron” inside “Electronic”, “tauri” inside “Centauri” no longer report packers; alphabetic markers must be whole words; Electron is recognised by its fuses sentinel; every Node.js binary was reported as a single executable application (the fuse string exists in all of them) — only a flipped fuse counts now.
-- OneNote embedded files: the padding before the end marker is computed from the start of the structure (every end marker now found).
+- PE parsing: a damaged relocation directory (found by fuzzing a corrupted installer) produced millions of entries and took seconds; reading now stops at 4,000,000 entries and says so, and packed-application detection does not read relocations at all.
 
 ### Limits (said, not hidden)
 - Inno Setup: installed files are counted but not extracted (innoextract does it); Nuitka onefile executables are not read yet.

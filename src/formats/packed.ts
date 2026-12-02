@@ -112,6 +112,8 @@ function trySea(b: Buffer, at: number, hs: number): Packed | null {
   } catch { return null; }
 }
 export function nodeSea(b: Buffer): Packed | null {
+  // Tout exécutable Node capable de SEA porte le fusible : sans lui, quatre octets égaux au nombre magique ne suffisent pas
+  if (b.indexOf(SEA_FUSE) < 0) return null;
   for (let i = b.indexOf(SEA_MAGIC); i >= 0; i = b.indexOf(SEA_MAGIC, i + 4)) for (const hs of [10, 9, 8]) { const r = i + hs + 16 <= b.length ? trySea(b, i, hs) : null; if (r) return r; }
   return null;
 }
@@ -338,6 +340,13 @@ export function pkgVfs(b: Buffer): Packed | null {
   const files: PackedFile[] = [{ path: 'pkg/prelude.js', size: preludeBytes, method: 'amorce de pkg et index du système de fichiers', read: () => b.subarray(p0, p0 + preludeBytes) }];
   let sources = 0, blobs = 0, assets = 0, dirs = 0;
   const listed: any[] = [];
+  // Entrée à taille paresseuse : un contenu compressé n'est décompressé que si l'on demande sa taille ou ses octets
+  // (open et triage n'ont besoin que du nombre de fichiers) ; une décompression impossible est dite à la lecture
+  const lazy = (x: [number, number], path: string, method: string | undefined): PackedFile => {
+    let size: number | undefined;
+    const read = () => { const d = pkgUnpack(stripe(x), comp); size = d.length; return d; };
+    return { path, method, read, get size() { if (size === undefined) { if (!comp) size = x[1]; else try { size = read().length; } catch { size = x[1]; } } return size; } };
+  };
   for (const r of recs) {
     const c = r.stores[1], bc = r.stores[0];
     if (r.stores[2]) dirs++;
@@ -346,23 +355,15 @@ export function pkgVfs(b: Buffer): Packed | null {
     const item: any = { chemin: r.path };
     if (c) {
       if (isCode) sources++; else assets++;
-      // Taille : celle du fichier une fois décompressé (lu à la demande pour les contenus compressés)
-      let cache: Buffer | undefined;
-      const read = () => (cache ??= pkgUnpack(stripe(c), comp));
-      let size = c[1];
-      if (comp) { try { size = read().length; } catch (e: any) { anomalies.push(`${r.path} : décompression impossible (${e.message})`); continue; } }
-      files.push({ path: `pkg/${rel(r.path)}`, size, method: comp ? PKG_COMP[comp] : undefined, read });
-      item.taille = size;
+      const f = lazy(c, `pkg/${rel(r.path)}`, comp ? PKG_COMP[comp] : undefined);
+      files.push(f);
+      if (listed.length < MAX_LIST) { try { item.taille = f.read().length; } catch (e: any) { anomalies.push(`${r.path} : décompression impossible (${e.message})`); } }
     }
     if (bc) {
       if (!c) blobs++;
-      let cache: Buffer | undefined;
-      const read = () => (cache ??= pkgUnpack(stripe(bc), comp));
-      let size = bc[1];
-      if (comp) { try { size = read().length; } catch (e: any) { anomalies.push(`${r.path} (bytecode) : décompression impossible (${e.message})`); continue; } }
-      files.push({ path: `pkg/${rel(r.path)}.jsc`, size, method: 'bytecode V8 (cache de code ; source absente)', read });
-      item.bytecode = size;
-      if (listed.length < MAX_LIST) { try { const h = v8Cache(read()); if (h) item.source_d_origine = `${h.source} caractères${h.module ? ' (module ES)' : ''}`; } catch { /* dit plus haut */ } }
+      const f = lazy(bc, `pkg/${rel(r.path)}.jsc`, 'bytecode V8 (cache de code ; source absente)');
+      files.push(f);
+      if (listed.length < MAX_LIST) { try { const d = f.read(); item.bytecode = d.length; const h = v8Cache(d); if (h) item.source_d_origine = `${h.source} caractères${h.module ? ' (module ES)' : ''}`; } catch (e: any) { anomalies.push(`${r.path} (bytecode) : décompression impossible (${e.message})`); } }
     }
     listed.push(item);
   }

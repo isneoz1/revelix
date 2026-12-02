@@ -52,10 +52,10 @@ export function openArchive(b: Buffer, type: string, name = '', o: OpenOpts = {}
     // Exécutable construit par LabVIEW : conteneurs RSRC rangés dans ses ressources
     if (!a && type === 'pe' && rsrcAll(b).length) a = labviewArchive(b);
     // Application emportée (.NET single-file, Node SEA, Bun, pkg, nexe, AutoHotkey, AutoIt, Inno Setup, Burn, Delphi, PS2EXE, ressources .NET), OneNote, .a3x, setup-0 d'Inno
-    if (!a && /^(pe|elf|macho|dotnet)$/.test(type)) { const pk = packedOf(b, type); if (pk) a = { type: pk.kind, entries: pk.files.map((f) => ({ path: f.path, size: f.size, method: f.method, read: f.read })), notes: pk.anomalies }; }
-    if (!a && type === 'innosetup') { const pk = innoSetup(b); if (pk) a = { type: pk.kind, entries: pk.files.map((f) => ({ path: f.path, size: f.size, method: f.method, read: f.read })), notes: pk.anomalies }; }
-    if (!a && type === 'a3x') { const pk = autoitScript(b); if (pk) a = { type: pk.kind, entries: pk.files.map((f) => ({ path: f.path, size: f.size, method: f.method, read: f.read })), notes: pk.anomalies }; }
-    if (!a && type === 'onenote') { const pk = oneNote(b, (d) => identify(d, '')); a = { type: pk.kind, entries: pk.files.map((f) => ({ path: f.path, size: f.size, method: f.method, read: f.read })), notes: pk.anomalies }; }
+    if (!a && /^(pe|elf|macho|dotnet)$/.test(type)) { const pk = packedOf(b, type); if (pk) a = { type: pk.kind, entries: lazyEntries(pk), notes: pk.anomalies }; }
+    if (!a && type === 'innosetup') { const pk = innoSetup(b); if (pk) a = { type: pk.kind, entries: lazyEntries(pk), notes: pk.anomalies }; }
+    if (!a && type === 'a3x') { const pk = autoitScript(b); if (pk) a = { type: pk.kind, entries: lazyEntries(pk), notes: pk.anomalies }; }
+    if (!a && type === 'onenote') { const pk = oneNote(b, (d) => identify(d, '')); a = { type: pk.kind, entries: lazyEntries(pk), notes: pk.anomalies }; }
     if (!a && (type === 'pe' || type === 'elf' || type === 'macho') && denoAt(b) >= 0) { const r = denoStandalone(b); a = { type: 'deno compile', entries: r.files.map((q) => ({ path: q.path, size: q.size, method: q.role, read: () => b.subarray(q.off, q.off + q.size) })), notes: r.anomalies }; }
     if (a) for (const e of a.entries) { const f = e.read; e.read = () => { try { return f(); } catch (x) { throw clean(x); } }; }
     return a;
@@ -555,6 +555,8 @@ export function scanEmbedded(b: Buffer, max = 500, nested = false): { offset: nu
 
 /** Application emportée dans un exécutable : la première forme reconnue (lot .NET single-file, Node SEA, Bun, pkg,
  *  nexe, script AutoHotkey, script AutoIt (EA05, EA06, JB01), installeur Inno Setup, installeur Burn, programme Delphi, PS2EXE, ressources .NET), ou null. */
+/** Entrées d'une application emportée : la taille reste calculée à la demande (contenus compressés). */
+const lazyEntries = (pk: Packed): Entry[] => pk.files.map((f) => ({ path: f.path, get size() { return f.size; }, method: f.method, read: f.read }));
 export function packedOf(b: Buffer, type: string): Packed | null {
   const generic = dotnetBundle(b) ?? nodeSea(b) ?? bunGraph(b) ?? pkgVfs(b) ?? nexeBundle(b, (d) => zip(d).entries.map((e) => ({ path: e.path, size: e.size, read: e.read })));
   if (generic || (type !== 'pe' && type !== 'dotnet')) return generic;
