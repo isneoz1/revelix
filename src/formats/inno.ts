@@ -106,7 +106,7 @@ function ifpsInfo(d: Buffer): any {
   const urls = [...new Set([...u16, ...ascii].flatMap((x) => x.match(/https?:\/\/[^\s"'<>)]+/g) ?? []))];
   return {
     format: 'Pascal Script compilé (IFPS)', version: d.readUInt32LE(4), types: d.readUInt32LE(8), procedures: d.readUInt32LE(12), variables: d.readUInt32LE(16), octets: d.length,
-    fonctions_d_evenement: IFPS_EVENTS.filter(up), appels_notables: IFPS_CALLS.filter(up), ...(imports.length ? { imports_dll: imports.slice(0, 200) } : {}), ...(urls.length ? { adresses: urls.slice(0, 100) } : {}),
+    fonctions_d_evenement: IFPS_EVENTS.filter(up), appels_notables: IFPS_CALLS.filter(up), ...(imports.length ? { imports_dll: imports } : {}), ...(urls.length ? { adresses: urls } : {}),
     note: 'lecture par les noms et chaînes du bytecode (pas de désassemblage complet)',
   };
 }

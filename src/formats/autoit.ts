@@ -317,7 +317,7 @@ export function autoitScript(b: Buffer, pe?: Pe): Packed | null {
     format: jbAt >= 0 ? 'script AutoHotkey 1.0 compilé (conteneur JB01)' : 'script AutoIt compilé', version, forme: jbAt >= 0 ? 'données ajoutées à l’exécutable' : form, ...(base >= 0 ? { position: hex(base) } : { position: hex(jbAt) }),
     ...(scriptName ? { chemin_d_origine_du_script: scriptName } : {}),
     ...(decompiled ? { lignes: decompiled.lines, lignes_annoncees: decompiled.declared, note: 'variables et fonctions du script en capitales : le compilateur AutoIt ne garde pas leur casse ; commentaires et espaces d’origine perdus' } : script ? { lignes: script.split(/\r?\n/).length } : {}),
-    entrees: list, ...(Object.keys(calls).length ? { appels_notables: calls } : {}), ...(dll.length ? { appels_dll: dll.slice(0, 100) } : {}), ...(urls.length ? { adresses: urls.slice(0, 100) } : {}),
+    entrees: list, ...(Object.keys(calls).length ? { appels_notables: calls } : {}), ...(dll.length ? { appels_dll: dll } : {}), ...(urls.length ? { adresses: urls } : {}),
     ...(blobs.length ? { binaires_hexadecimaux: blobs.map((h) => h.length / 2) } : {}),
     ...(script ? { debut_du_script: script.slice(0, 600) } : {}),
   };

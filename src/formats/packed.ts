@@ -373,7 +373,7 @@ export function pkgVfs(b: Buffer): Packed | null {
     generation: argNames.includes('REQUIRE_SHARED') ? 'yao-pkg (versions récentes)' : tail.includes('DICT') ? 'pkg 5.2 et suivantes, ou yao-pkg' : tail.includes('SYMLINKS') ? 'pkg 5.0 à 5.1' : 'pkg 4.x',
     ...(node ? { node } : {}), point_d_entree: typeof entry === 'string' ? entry.replace(/\\/g, '/') : entry, compression: PKG_COMP[comp] ?? comp,
     charge: { position: hex(pos), octets: payloadSize, confirmee: confirmed }, prelude: { position: hex(p0), octets: preludeBytes },
-    entrees: recs.length, sources, bytecode_seul: blobs, autres_fichiers: assets, dossiers: dirs, ...(Object.keys(links).length ? { liens_symboliques: Object.fromEntries(Object.entries(links).slice(0, 50).map(([k, v]) => [decode(k), decode(String(v))])) } : {}),
+    entrees: recs.length, sources, bytecode_seul: blobs, autres_fichiers: assets, dossiers: dirs, ...(Object.keys(links).length ? { liens_symboliques: Object.fromEntries(Object.entries(links).map(([k, v]) => [decode(k), decode(String(v))])) } : {}),
     liste: listOf(listed),
   };
   return { kind: 'pkg', info: { ...info, anomalies }, files, anomalies };
@@ -444,7 +444,7 @@ export function ahkScript(b: Buffer, pe: Pe): Packed | null {
     format: 'script AutoHotkey compilé (Ahk2Exe)', ressource: cand.name, ...(compiler ? { compilateur: `Ahk2Exe lancé sous AutoHotkey v${compiler}` } : {}),
     // Sans directive ni base reconnue : la syntaxe de commande « Nom, arg, … » n'existe qu'en v1 (indice, dit comme tel)
     generation: req ? `AutoHotkey v${req} (directive #Requires)` : base ? `AutoHotkey v${base.split('.')[0]} (version de l’exécutable de base ${base})` : (text.match(/^\s*[A-Z][A-Za-z]+,\s*\S/gm)?.length ?? 0) >= 3 ? 'probablement AutoHotkey v1 (syntaxe de commande « Nom, arguments »)' : 'inconnue', ...(base ? { base } : {}),
-    lignes: text.split(/\r?\n/).length, directives: [...new Set(text.match(/^\s*#\w+/gm)?.map((x) => x.trim()) ?? [])].slice(0, 40), commandes_notables: calls, ...(urls.length ? { adresses: urls.slice(0, 50) } : {}),
+    lignes: text.split(/\r?\n/).length, directives: [...new Set(text.match(/^\s*#\w+/gm)?.map((x) => x.trim()) ?? [])], commandes_notables: calls, ...(urls.length ? { adresses: urls } : {}),
     fichiers_joints: others.map((r) => ({ nom: r.name, taille: r.size })), debut_du_script: text.slice(0, 400),
   };
   return { kind: 'AutoHotkey', info: { ...info, anomalies: [] }, files, anomalies: [] };
@@ -590,7 +590,7 @@ export function delphi(b: Buffer, pe: Pe): Packed | null {
   const anomalies: string[] = [], files: PackedFile[] = [], list: any[] = [];
   for (const r of forms) {
     const d = res(b, r)!;
-    try { const t = dfmText(d); files.push({ path: `formulaires/${safe(r.name)}.dfm`, size: Buffer.byteLength(t.text), method: 'DFM binaire → texte', read: () => Buffer.from(t.text, 'latin1') }); list.push({ ressource: r.name, classe: t.text.split('\n')[0].replace(/^\w+ /, ''), composants: t.components, evenements: t.events.length, gestionnaires: t.events.slice(0, 60) }); }
+    try { const t = dfmText(d); files.push({ path: `formulaires/${safe(r.name)}.dfm`, size: Buffer.byteLength(t.text), method: 'DFM binaire → texte', read: () => Buffer.from(t.text, 'latin1') }); list.push({ ressource: r.name, classe: t.text.split('\n')[0].replace(/^\w+ /, ''), composants: t.components, evenements: t.events.length, gestionnaires: t.events }); }
     catch (e: any) { anomalies.push(`formulaire ${r.name} : ${e.message}`); files.push({ path: `formulaires/${safe(r.name)}.dfm.bin`, size: d.length, read: () => d }); }
   }
   const pk = pinfo ? packageInfo(res(b, pinfo) ?? Buffer.alloc(0)) : null;
@@ -664,7 +664,7 @@ export function dotnetResources(d: Buffer): { entries: { name: string; type: str
       let r = dataStart + h.off, tc = 0, shift = 0;
       for (;;) { const x = d[r++]; tc |= (x & 0x7f) << shift; if (!(x & 0x80)) break; shift += 7; }
       const type = v === 1 ? types[tc] ?? `type ${tc}` : RES_TYPES[tc] ?? (tc >= 0x40 ? types[tc - 0x40] ?? `type utilisateur ${tc}` : `code ${tc}`);
-      if (v === 2 && tc === 1) { const [s] = netString(d, r); entries.push({ name, type, size: Buffer.byteLength(s), value: s.slice(0, 300), read: () => Buffer.from(s, 'utf8') }); }
+      if (v === 2 && tc === 1) { const [s] = netString(d, r); entries.push({ name, type, size: Buffer.byteLength(s), value: s.length > 300 ? `${s.slice(0, 300)}… (extrait : ${s.length} caractères au total, texte complet extrait en fichier)` : s, read: () => Buffer.from(s, 'utf8') }); }
       else if (v === 2 && (tc === 0x20 || tc === 0x21)) {
         const m = d.readInt32LE(r), at = r + 4, avail = Math.max(0, Math.min(m, d.length - at));
         if (m < 0 || at + m > d.length) anomalies.push(`entrée « ${name} » : ${m} octets annoncés, ${avail} présents`);

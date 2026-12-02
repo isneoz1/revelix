@@ -1896,7 +1896,8 @@
     "sbom",
     {
      "vulns": true
-    }
+    },
+    "politique de sécurité"
    ],
    [
     "sbom",
@@ -1904,7 +1905,8 @@
      "format": "cyclonedx",
      "vulns": true,
      "out": "esbuild.cdx.json"
-    }
+    },
+    "politique de sécurité"
    ],
    [
     "verify_signature",
@@ -1938,7 +1940,8 @@
     "sbom",
     {
      "vulns": true
-    }
+    },
+    "politique de sécurité"
    ],
    [
     "api_hashes",
