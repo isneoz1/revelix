@@ -102,7 +102,7 @@ const NEXT: Record<string, string[]> = {
   mitm: ['har', 'endpoints'],
   powershell: ['deobfuscate', 'iocs'], batch: ['deobfuscate', 'iocs'], vbs: ['deobfuscate', 'iocs'], qlog: ['har'], saz: ['har', 'endpoints'],
   spirv: ['gpu', 'gpu view=code'], dxbc: ['gpu'], metallib: ['gpu'], gpuobj: ['gpu'], fatbin: ['gpu'], ptx: ['gpu'], sigrok: ['signal'], vcd: ['signal'], nib: ['apple_resources'], bom: ['apple_resources'], hap: ['harmony'], abc: ['harmony', 'harmony view=classes'], png: ['image_diff other=…'],
-  onenote: ['decode', 'unpack', 'iocs'], a3x: ['decode', 'unpack', 'iocs'], innosetup: ['decode', 'unpack'], glb: ['decode', 'unpack'], ktx: ['decode', 'unpack'], dds: ['decode', 'unpack'], bink: ['decode', 'unpack'], vkcache: ['decode'], labview: ['decode', 'unpack'], auditd: ['decode', 'iocs'], k8saudit: ['decode', 'iocs'],
+  one: ['decode', 'unpack', 'iocs'], a3x: ['decode', 'unpack', 'iocs'], innosetup: ['decode', 'unpack'], glb: ['decode', 'unpack'], ktx: ['decode', 'unpack'], dds: ['decode', 'unpack'], bink: ['decode', 'unpack'], vkcache: ['decode'], labview: ['decode', 'unpack'], auditd: ['decode', 'iocs'], k8saudit: ['decode', 'iocs'],
   md: ['decode', 'unpack', 'functions', 'decompile'], n64: ['decode', 'unpack', 'functions', 'decompile'], nds: ['decode', 'unpack', 'functions'], xar: ['package', 'unpack'], esp: ['firmware', 'functions', 'strings'],
 };
 /** Cas qui priment sur le type : exécutable paqueté, installeur, vidage mémoire. */

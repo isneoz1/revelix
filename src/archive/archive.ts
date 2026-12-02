@@ -55,7 +55,7 @@ export function openArchive(b: Buffer, type: string, name = '', o: OpenOpts = {}
     if (!a && /^(pe|elf|macho|dotnet)$/.test(type)) { const pk = packedOf(b, type); if (pk) a = { type: pk.kind, entries: lazyEntries(pk), notes: pk.anomalies }; }
     if (!a && type === 'innosetup') { const pk = innoSetup(b); if (pk) a = { type: pk.kind, entries: lazyEntries(pk), notes: pk.anomalies }; }
     if (!a && type === 'a3x') { const pk = autoitScript(b); if (pk) a = { type: pk.kind, entries: lazyEntries(pk), notes: pk.anomalies }; }
-    if (!a && type === 'onenote') { const pk = oneNote(b, (d) => identify(d, '')); a = { type: pk.kind, entries: lazyEntries(pk), notes: pk.anomalies }; }
+    if (!a && type === 'one') { const pk = oneNote(b, (d) => identify(d, '')); a = { type: pk.kind, entries: lazyEntries(pk), notes: pk.anomalies }; }
     if (!a && (type === 'pe' || type === 'elf' || type === 'macho') && denoAt(b) >= 0) { const r = denoStandalone(b); a = { type: 'deno compile', entries: r.files.map((q) => ({ path: q.path, size: q.size, method: q.role, read: () => b.subarray(q.off, q.off + q.size) })), notes: r.anomalies }; }
     if (a) for (const e of a.entries) { const f = e.read; e.read = () => { try { return f(); } catch (x) { throw clean(x); } }; }
     return a;

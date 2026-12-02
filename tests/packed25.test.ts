@@ -292,7 +292,7 @@ test('OneNote : fichiers enfouis (FileDataStoreObject), bourrage jusqu’au GUID
   const png = cat(Buffer.from('89504e470d0a1a0a', 'hex'), 'IHDRxx'), other = Buffer.from('12345678');
   const fdso = (x: Buffer) => { const pad = (8 - ((36 + x.length) % 8)) % 8; return cat(Buffer.from('e716e3bd65261145a4c48d4d0b7a9eac', 'hex'), u64(x.length), u32(0), u64(0), x, Buffer.alloc(pad), Buffer.from('22a7fb71790f0b4abb13899256426b24', 'hex')); };
   const b = cat(Buffer.from('e4525c7b8cd8a74daeb15378d02996d3', 'hex'), Buffer.alloc(48), fdso(png), fdso(other));
-  assert.equal(identify(b, 'x.one').type, 'onenote');
+  assert.equal(identify(b, 'x.one').type, 'one');
   const p = oneNote(b, (d) => identify(d, ''));
   assert.equal(p.files.length, 2); assert.equal(p.files[0].path, 'fichiers/0.png'); assert.deepEqual(p.anomalies, []); sizesMatch(p.files);
 });

@@ -679,7 +679,6 @@ export function dotnetResources(d: Buffer): { entries: { name: string; type: str
 
 // ───── Document OneNote : fichiers enfouis (FileDataStoreObject, [MS-ONESTORE]) ─────
 const ONE_FILE = Buffer.from('e716e3bd65261145a4c48d4d0b7a9eac', 'hex'), ONE_FOOT = Buffer.from('22a7fb71790f0b4abb13899256426b24', 'hex');
-export const isOneNote = (b: Uint8Array) => b.length > 16 && Buffer.from(b.buffer, b.byteOffset, 16).toString('hex') === 'e4525c7b8cd8a74daeb15378d02996d3';
 export function oneNote(b: Buffer, identifyType: (d: Buffer) => { type: string; desc: string }): Packed {
   const files: PackedFile[] = [], anomalies: string[] = [], list: any[] = [];
   let k = 0;

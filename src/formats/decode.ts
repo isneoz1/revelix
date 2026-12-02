@@ -82,7 +82,7 @@ export function structured(b: Buffer, type: string, name = '', o: DecodeOpts = {
     if (/^(pe|elf|macho|dotnet)$/.test(type)) { const pk = packedOf(b, type); if (pk) return pk.info; }
     if (type === 'innosetup') return innoSetup(b)?.info ?? null;
     if (type === 'a3x') return autoitScript(b)?.info ?? null;
-    if (type === 'onenote') return oneNote(b, (d) => identify(d, '')).info;
+    if (type === 'one') return oneNote(b, (d) => identify(d, '')).info;
     const g = gameInfo(b, type);
     if (g) return g;
     if (type === 'data' && /\.(ldb|sst)$/i.test(name) && isLevelTable(b)) return levelTable(b, Math.max(rows, 100));
