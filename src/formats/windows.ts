@@ -22,10 +22,13 @@ export function parseLnk(b: Buffer): any {
 export interface RegKey { name: string; path: string; mtime: string; off: number; subs: number; values: number }
 export class Hive {
   readonly b: Buffer; root: number; name: string;
+  /** Ce que le parcours a dû laisser (ruche abîmée ou hostile) : clés déjà vues (boucle), branches au-delà de la
+   *  profondeur 512, listes de sous-clés imbriquées sur plus de 8 niveaux. */
+  readonly skipped = { loops: 0, deep: 0, nested: 0 };
   constructor(b: Buffer) { this.b = b; if (b.toString('latin1', 0, 4) !== 'regf') throw new Error('Ruche de registre attendue'); this.root = b.readUInt32LE(36); this.name = z16(b, 48, 32); }
   #c(o: number) { return 4096 + o; }
   key(o: number, path = ''): RegKey & { subOff: number; valOff: number } { const p = this.#c(o) + 4, b = this.b, fl = b.readUInt16LE(p + 2), n = b.readUInt16LE(p + 72), nm = fl & 0x20 ? b.toString('latin1', p + 76, p + 76 + n) : b.toString('utf16le', p + 76, p + 76 + n); return { name: nm, path: path ? `${path}\\${nm}` : nm, mtime: ft(b, p + 4), off: o, subs: b.readUInt32LE(p + 20), values: b.readUInt32LE(p + 36), subOff: b.readUInt32LE(p + 28), valOff: b.readUInt32LE(p + 40) }; }
-  #list(o: number, d = 0): number[] { if (o === 0xffffffff || d > 8) return []; const p = this.#c(o) + 4, b = this.b, t = b.toString('latin1', p, p + 2), n = b.readUInt16LE(p + 2), out: number[] = []; for (let i = 0; i < n; i++) { if (t === 'lf' || t === 'lh') out.push(b.readUInt32LE(p + 4 + i * 8)); else if (t === 'li') out.push(b.readUInt32LE(p + 4 + i * 4)); else if (t === 'ri') out.push(...this.#list(b.readUInt32LE(p + 4 + i * 4), d + 1)); } return out; }
+  #list(o: number, d = 0): number[] { if (o === 0xffffffff) return []; if (d > 8) { this.skipped.nested++; return []; } const p = this.#c(o) + 4, b = this.b, t = b.toString('latin1', p, p + 2), n = b.readUInt16LE(p + 2), out: number[] = []; for (let i = 0; i < n; i++) { if (t === 'lf' || t === 'lh') out.push(b.readUInt32LE(p + 4 + i * 8)); else if (t === 'li') out.push(b.readUInt32LE(p + 4 + i * 4)); else if (t === 'ri') out.push(...this.#list(b.readUInt32LE(p + 4 + i * 4), d + 1)); } return out; }
   children(k: RegKey & { subOff: number }) { return this.#list(k.subOff).map((o) => this.key(o, k.path)); }
   valuesOf(k: RegKey & { valOff: number }): { name: string; type: string; data: any }[] {
     const out: { name: string; type: string; data: any }[] = [], b = this.b;
@@ -35,16 +38,50 @@ export class Hive {
     return out;
   }
   open(path: string) { let k = this.key(this.root); k = { ...k, path: '' }; for (const s of path.split(/[\\/]/).filter(Boolean)) { const c = this.children(k).find((x) => x.name.toLowerCase() === s.toLowerCase()); if (!c) throw new Error(`Clé introuvable : ${s}`); k = c; } return k; }
-  *walk(k = this.open(''), d = 0): Generator<RegKey & { subOff: number; valOff: number }> { yield k; if (d < 512) for (const c of this.children(k)) yield* this.walk(c, d + 1); }
+  /** Toutes les clés, une seule fois chacune : une clé déjà vue (boucle) n'est pas reparcourue, et c'est compté. */
+  *walk(k = this.open(''), d = 0, seen = new Set<number>()): Generator<RegKey & { subOff: number; valOff: number }> {
+    if (seen.has(k.off)) { this.skipped.loops++; return; }
+    seen.add(k.off);
+    yield k;
+    if (d >= 512) { if (k.subs) this.skipped.deep++; return; }
+    for (const c of this.children(k)) yield* this.walk(c, d + 1, seen);
+  }
+  /** Ce que le parcours a laissé, en phrases. */
+  gaps(): string[] {
+    const s = this.skipped, r: string[] = [];
+    if (s.loops) r.push(`${s.loops} clé(s) déjà parcourue(s) rencontrée(s) de nouveau (boucle dans la ruche) : non reparcourue(s)`);
+    if (s.deep) r.push(`${s.deep} branche(s) au-delà de 512 niveaux de clés non parcourue(s)`);
+    if (s.nested) r.push(`${s.nested} liste(s) de sous-clés imbriquée(s) sur plus de 8 niveaux non lue(s)`);
+    return r;
+  }
 }
 
 // ---------- EVTX ----------
 export interface Evt { id: string; time: string; event: number | string; provider: string; level: string; channel: string; computer: string; xml: string }
-export function* parseEvtx(b: Buffer): Generator<Evt> {
+/** Bilan de lecture d'un EVTX : blocs lus, vides ou endommagés, octets hors bloc complet, enregistrements lus, illisibles
+ *  (BinXML) ou annoncés par l'en-tête de bloc mais non atteints ; « pos » : décalage atteint dans le fichier (progression). */
+export interface EvtxStats { chunks: number; emptyChunks: number; badChunks: number; tail: number; records: number; unreadable: number; missing: number; pos?: number }
+export const evtxStats = (): EvtxStats => ({ chunks: 0, emptyChunks: 0, badChunks: 0, tail: 0, records: 0, unreadable: 0, missing: 0 });
+/** Ce que la lecture d'un EVTX n'a pas pu donner : [libellé, nombre] (rien d'ignoré en silence). */
+export function evtxGaps(st: EvtxStats): [string, number][] {
+  const r: [string, number][] = [];
+  if (st.unreadable) r.push(['enregistrements EVTX illisibles (BinXML)', st.unreadable]);
+  if (st.missing) r.push(['enregistrements EVTX annoncés par l’en-tête de bloc mais non atteints (bloc endommagé)', st.missing]);
+  if (st.badChunks) r.push(['blocs EVTX de 64 Kio sans signature (endommagés)', st.badChunks]);
+  if (st.tail) r.push(['octets en fin de fichier hors bloc complet', st.tail]);
+  return r;
+}
+export function* parseEvtx(b: Buffer, st?: EvtxStats): Generator<Evt> {
   if (b.toString('latin1', 0, 7) !== 'ElfFile') throw new Error('Journal EVTX attendu');
+  if (st) st.tail = b.length > 4096 ? (b.length - 4096) % 65536 : 0;
   for (let c = 4096; c + 65536 <= b.length; c += 65536) {
-    if (b.toString('latin1', c, c + 7) !== 'ElfChnk') continue;
+    if (b.toString('latin1', c, c + 7) !== 'ElfChnk') {
+      if (st) { let zero = true; for (let k = c; k < c + 65536; k += 4) if (b.readUInt32LE(k)) { zero = false; break; } if (zero) st.emptyChunks++; else st.badChunks++; }
+      continue;
+    }
     const chunk = b.subarray(c, c + 65536);
+    let got = 0;
+    if (st) st.chunks++;
     for (let p = 512; p + 24 < 65536;) {
       if (chunk.readUInt32LE(p) !== 0x2a2a) break;
       const n = chunk.readUInt32LE(p + 4), id = chunk.readBigUInt64LE(p + 8).toString(), t = ft(chunk, p + 16);
@@ -52,9 +89,13 @@ export function* parseEvtx(b: Buffer): Generator<Evt> {
       let xml = '';
       try { xml = new BinXml(chunk).parse(p + 24, p + n - 4); } catch (e: any) { xml = `<!-- ${e.message} -->`; }
       const g = (re: RegExp) => xml.match(re)?.[1] ?? '';
+      got++;
+      if (st) { st.records++; st.pos = c + p + n; if (xml.startsWith('<!--')) st.unreadable++; }
       yield { id, time: t, event: Number(g(/<EventID[^>]*>(\d+)/)) || g(/<EventID[^>]*>([^<]*)/), provider: g(/Provider Name="([^"]*)"/), level: ({ 0: 'info', 1: 'critique', 2: 'erreur', 3: 'avertissement', 4: 'info', 5: 'détail' } as any)[g(/<Level>(\d)/)] ?? '', channel: g(/<Channel>([^<]*)/), computer: g(/<Computer>([^<]*)/), xml };
       p += n;
     }
+    // En-tête de bloc : premier et dernier identifiants d'enregistrement ; un écart dit les enregistrements non atteints
+    if (st) { const first = chunk.readBigUInt64LE(24), last = chunk.readBigUInt64LE(32), want = last >= first ? Number(last - first + 1n) : 0; if (want > got && want <= 4096) st.missing += want - got; }
   }
 }
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

@@ -14,6 +14,7 @@ import { deobfuscate } from '../src/native/deobf.ts';
 import { expandKey, SBOX } from '../src/native/keys.ts';
 import { parseSig, sigFormats, findMasked } from '../src/native/sigs.ts';
 import { VERSION } from '../src/core/version.ts';
+import { walkDir } from '../src/util/files.ts';
 
 const hex = (s: string) => Buffer.from(s.replace(/\s/g, ''), 'hex');
 const ops = (input: Buffer | string, o: string) => runOps(Buffer.isBuffer(input) ? input : Buffer.from(input), parseOps(o)).out;
@@ -123,6 +124,26 @@ test('hashes : empreintes, identifiants, comparaison et regroupement d’un doss
   const g = await data('hashes', { path: dir });
   assert.equal(g.fichiers, 3);
   assert.deepEqual(g.groupes_semblables, [['a.bin', 'b.bin']]);
+});
+
+test('dossiers : un seul parcours, plafond et profondeur comptés, et dits par chaque mode dossier', async () => {
+  const root = join(home, 'f', 'arbre');
+  let d = root; for (let i = 0; i < 18; i++) { d = join(d, `n${i}`); mkdirSync(d, { recursive: true }); }
+  writeFileSync(join(d, 'tres-profond.txt'), 'x'); // 18 niveaux : au-delà des 16 parcourus
+  for (const n of ['a.txt', 'b.txt', 'c.yar']) writeFileSync(join(root, n), 'contact http://ioc.example.top/x');
+  const all = walkDir(root, 100);
+  assert.deepEqual([all.files.length, all.capped, all.deep], [3, false, 1]);
+  const two = walkDir(root, 2);
+  assert.deepEqual([two.files.length, two.capped], [2, true]);
+  assert.deepEqual(walkDir(root, 100, (f) => f.endsWith('.yar')).files.map((f) => f.split(/[\\/]/).pop()), ['c.yar']);
+  for (const [tool, args] of [['hashes', {}], ['yara', { rules: 'rule a { condition: true }' }], ['secrets', {}], ['iocs', {}]] as [string, object][]) {
+    const capped = await call(tool, { path: root, max: 2, ...args }), deep = await call(tool, { path: root, max: 100, ...args });
+    assert.ok(capped.limits.includes('liste arrêtée à 2 fichiers (paramètre max) : il y en a davantage'), `${tool} : ${capped.limits}`);
+    assert.ok(deep.limits.includes('1 dossier(s) au-delà de 16 niveaux non parcouru(s)'), `${tool} : ${deep.limits}`);
+  }
+  const b = await call('batch', { path: root, tool: 'identify', filter: '\\.txt$', max: 1, chars: 10 });
+  assert.equal(b.data.length, 1);
+  assert.match(b.limits.join(' | '), /1 fichier\(s\) traité\(s\) sur 1 retenu\(s\) par le filtre.*liste arrêtée à 1 fichiers \(paramètre max\).*1 résultat\(s\) coupé\(s\) à 10 caractères/);
 });
 
 test('signature : signature unique la plus courte, recherche, autre version', async () => {
@@ -256,6 +277,8 @@ test('find_keys : tables AES (FIPS et mots inversés), RSA/EC/Ed25519, PEM, cert
   at(0x30000, ec.privateKey.export({ type: 'sec1', format: 'der' })); at(0x40000, ed.privateKey.export({ type: 'pkcs8', format: 'der' }));
   at(0x50000, Buffer.from(ec.privateKey.export({ type: 'pkcs8', format: 'pem' }) as string)); at(0x60000, cert);
   at(0x70000, Buffer.from(' 5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ 5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTK '));
+  // Octets quelconques juste avant une clé qui imitent un en-tête DER plus long (30 82 …, 30 xx) : la clé reste trouvée.
+  dump[0x30000 - 2] = 0x30; dump[0x30000 - 1] = 0x82; dump[0x40000 - 1] = 0x30;
   const f = put('keys/memory.dmp', dump), d = await data('find_keys', { target: f, reveal: true });
   const types = d.cles.map((q: any) => q.type);
   for (const t of ['AES-128', 'AES-256', 'clé privée RSA', 'clé privée EC', 'clé privée ED25519', 'clé privée PEM', 'certificat X.509', 'clé privée Bitcoin (WIF)']) assert.ok(types.includes(t), `${t} : ${types}`);

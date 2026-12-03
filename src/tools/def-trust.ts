@@ -1,7 +1,7 @@
 // Confiance et inventaire : signatures de code vérifiées, inventaire logiciel (SBOM) et vulnérabilités connues,
 // empreintes d'API des codes d'injection.
-import { existsSync, readdirSync, statSync } from 'node:fs';
-import { readCapped } from '../util/files.ts';
+import { existsSync, statSync } from 'node:fs';
+import { readCapped, walkDir, walkLimits } from '../util/files.ts';
 import { basename, join, relative } from 'node:path';
 import { t, InputError } from '../core/schema.ts';
 import type { Ctx, Tool } from '../core/registry.ts';
@@ -105,12 +105,6 @@ function apkSchemes(x: Target): any[] {
       };
     });
   });
-}
-function files(dir: string, max: number, out: string[] = [], depth = 0): string[] {
-  if (depth > 16) return out;
-  let names: string[]; try { names = readdirSync(dir); } catch { return out; }
-  for (const n of names) { if (out.length >= max) break; const f = join(dir, n); let st; try { st = statSync(f); } catch { continue; } if (st.isDirectory()) files(f, max, out, depth + 1); else if (st.isFile()) out.push(f); }
-  return out;
 }
 
 // ───── sbom ─────
@@ -229,7 +223,8 @@ export const trustTools: Tool[] = [
       if (!a.path) { const x = c.target(), { limites, ...r } = verifyTarget(x, catDir) as any; return { data: { fichier: x.name, ...r }, limits: limites ? [limites] : [], next: ['hashes', 'inspect view=certificates'] }; }
       const root = c.session.path(a.path);
       if (!existsSync(root) || !statSync(root).isDirectory()) throw new InputError(`Dossier introuvable : ${root}`);
-      const list = files(root, a.max).filter((f) => /\.(exe|dll|sys|ocx|cpl|scr|efi|msi|mui|drv|winmd|node|dylib|so|ko|jar|apk|appx|msix|cat)$|\/[^./]+$/i.test(f.replace(/\\/g, '/'))), rows: any[] = [];
+      // Le plafond porte sur les fichiers signables retenus (et non sur tout ce que contient le dossier)
+      const w = walkDir(root, a.max, (f) => /\.(exe|dll|sys|ocx|cpl|scr|efi|msi|mui|drv|winmd|node|dylib|so|ko|jar|apk|appx|msix|cat)$|\/[^./]+$/i.test(f.replace(/\\/g, '/'))), list = w.files, rows: any[] = [];
       for (let i = 0; i < list.length; i++) {
         if (c.signal.aborted) break;
         c.progress(i, list.length, relative(root, list[i]));
@@ -244,7 +239,7 @@ export const trustTools: Tool[] = [
       const by: Record<string, number> = {};
       for (const r of rows) { const k = /MODIFIÉ|INVALIDE/.test(r.verdict) ? 'ALERTE' : /ABSENT DES CATALOGUES/.test(r.verdict) ? 'à vérifier (fichier de Microsoft absent des catalogues)' : /valide|intact/.test(r.verdict) ? 'valides' : /format sans signature/.test(r.verdict) ? 'non concernés (format sans signature de code)' : /non signé|sans signature/.test(r.verdict) ? 'non signés' : 'autres'; by[k] = (by[k] ?? 0) + 1; }
       rows.sort((m, n) => Number(/MODIFIÉ|INVALIDE/.test(n.verdict)) - Number(/MODIFIÉ|INVALIDE/.test(m.verdict)));
-      return { data: { dossier: root, bilan: by, fichiers: rows }, limits: list.length >= a.max ? [`${a.max} fichiers au plus (max)`] : [] };
+      return { data: { dossier: root, bilan: by, fichiers: rows }, limits: [...walkLimits(w, a.max, 'fichiers signables'), ...(rows.length < list.length ? [`vérification interrompue avant la fin : ${list.length - rows.length} fichier(s) non vérifié(s)`] : [])] };
     },
   },
   {

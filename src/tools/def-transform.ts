@@ -1,5 +1,5 @@
 // Transformations de données (décodage, déchiffrement, décompression en chaîne) et indicateurs de compromission.
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { gunzipSync, inflateRawSync, inflateSync } from 'node:zlib';
 import { basename, join, relative } from 'node:path';
 import { t, InputError } from '../core/schema.ts';
@@ -16,6 +16,7 @@ import { deobfuscate, type Lang } from '../native/deobf.ts';
 import { Ole } from '../formats/docs.ts';
 import { openArchive } from '../archive/archive.ts';
 import { writeNew } from '../util/write.ts';
+import { walkDir, walkLimits } from '../util/files.ts';
 
 /** Texte d'un script : UTF-16 (avec ou sans BOM), UTF-8, sinon latin1. */
 function scriptText(b: Buffer): string {
@@ -66,18 +67,6 @@ function view(b: Buffer, as: string, limit: number): any {
   return hexdump(part) + more;
 }
 
-function files(dir: string, max: number, out: string[] = [], depth = 0): string[] {
-  if (depth > 16) return out;
-  let names: string[];
-  try { names = readdirSync(dir); } catch { return out; }
-  for (const n of names) {
-    if (out.length >= max) break;
-    const f = join(dir, n);
-    let st; try { st = statSync(f); } catch { continue; }
-    if (st.isDirectory()) files(f, max, out, depth + 1); else if (st.isFile()) out.push(f);
-  }
-  return out;
-}
 /** Textes où chercher : chaînes (tout codage) ; avec `hidden`, chaînes masquées par XOR, construites sur la pile, codées en Base64. */
 const WIN = 4096, STEP = 3840;
 /** Découpe un long texte en fenêtres qui se chevauchent : rien n'est perdu, rien n'est compté deux fois. */
@@ -93,13 +82,16 @@ function* windows(text: string, base: number, fmt: (n: number) => string, scale:
 const SCALE: Record<string, number> = { utf16le: 2, utf16be: 2, utf32le: 4, utf32be: 4 };
 const CHUNK = 64 << 20, OVERLAP = 64 << 10;
 /** Chaînes d'un fichier de toute taille, lu par blocs de 64 Mio qui se chevauchent (une chaîne à cheval n'est pas perdue). */
-function* fileStrings(path: string, rel: string): Generator<Source> {
+/** Chaînes d'un fichier lu par morceaux ; un fichier illisible, ou dont la lecture s'arrête, est signalé par `fail`. */
+function* fileStrings(path: string, rel: string, fail: (why: string) => void): Generator<Source> {
   let fd: number;
-  try { fd = openSync(path, 'r'); } catch { return; }
+  try { fd = openSync(path, 'r'); } catch (e: any) { fail(`${rel} (${e.code ?? 'illisible'})`); return; }
   try {
     const size = fstatSync(fd).size, buf = Buffer.allocUnsafe(Math.min(size, CHUNK + OVERLAP)), fmt = (n: number) => `${rel}:0x${n.toString(16)}`;
     for (let off = 0; off < size; off += CHUNK) {
-      const n = readSync(fd, buf, 0, Math.min(CHUNK + OVERLAP, size - off), off), last = off + CHUNK >= size;
+      let n: number;
+      try { n = readSync(fd, buf, 0, Math.min(CHUNK + OVERLAP, size - off), off); } catch (e: any) { fail(`${rel} (lecture arrêtée à 0x${off.toString(16)} : ${e.code ?? 'erreur'})`); return; }
+      const last = off + CHUNK >= size;
       for (const s of scanStrings(buf.subarray(0, n), { min: 6, utf16: true, max: 10_000_000 })) { if (!last && s.off >= CHUNK) continue; yield* windows(s.text, off + s.off, fmt, SCALE[s.enc] ?? 1, fmt(off + s.off)); }
     }
   } finally { closeSync(fd); }
@@ -241,8 +233,11 @@ export const transformTools: Tool[] = [
       if (a.path) {
         const root = c.session.path(a.path);
         if (!existsSync(root) || !statSync(root).isDirectory()) throw new InputError(`Dossier introuvable : ${root}`);
-        const list = files(root, a.max);
-        found = extractIocs((function* () { for (let i = 0; i < list.length; i++) { if (c.signal.aborted) return; c.progress(i, list.length, relative(root, list[i])); yield* fileStrings(list[i], relative(root, list[i]) || basename(list[i])); } })(), { priv: a.private, benign: a.benign });
+        const w = walkDir(root, a.max), list = w.files;
+        let read = 0;
+        const failed: string[] = [];
+        found = extractIocs((function* () { for (let i = 0; i < list.length; i++) { if (c.signal.aborted) return; c.progress(i, list.length, relative(root, list[i])); yield* fileStrings(list[i], relative(root, list[i]) || basename(list[i]), (why) => failed.push(why)); read++; } })(), { priv: a.private, benign: a.benign });
+        capNotes.push(...walkLimits(w, a.max), ...(failed.length ? [`${failed.length} fichier(s) illisible(s) ou lu(s) en partie : ${failed.join(', ')}`] : []), ...(read < list.length ? [`analyse interrompue avant la fin : ${list.length - read} fichier(s) sur ${list.length} non lus`] : []));
         // Nom du dossier seul : un export partagé ne montre pas les chemins de la machine
         name = basename(root) || root; sha = '-';
       } else {

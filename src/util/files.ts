@@ -1,5 +1,6 @@
-// Petits lecteurs partagés : texte, gzip tolérant, plist XML ou binaire, fichier lu sous un plafond.
-import { openSync, fstatSync, readFileSync, closeSync } from 'node:fs';
+// Petits lecteurs partagés : texte, gzip tolérant, plist XML ou binaire, fichier lu sous un plafond, parcours de dossier.
+import { openSync, fstatSync, readFileSync, closeSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { identify } from '../formats/identify.ts';
 import { inflateTolerant } from '../archive/codecs.ts';
 import { parsePlist, parseBplist } from '../formats/serial.ts';
@@ -18,6 +19,36 @@ export function readText(b: Buffer): string {
   return b.toString('utf8').replace(/^﻿/, '');
 }
 export const parsePlistAny = (b: Buffer): any => (b.toString('latin1', 0, 6) === 'bplist' ? parseBplist(b) : parsePlist(b));
+
+/** Parcours d'un dossier : fichiers ordinaires (retenus par `keep`, s'il est donné), sur 16 niveaux au plus, `max` au plus.
+ *  Ce qui n'a pas été parcouru est compté pour être dit : plafond atteint (un fichier de plus existe), dossiers trop
+ *  profonds, entrées illisibles (droits, lien cassé), entrées spéciales (tube, socket, périphérique : jamais lues). */
+export interface Walk { files: string[]; capped: boolean; deep: number; unreadable: number; special: number }
+export function walkDir(dir: string, max: number, keep?: (f: string) => boolean): Walk {
+  const w: Walk = { files: [], capped: false, deep: 0, unreadable: 0, special: 0 };
+  const go = (d: string, depth: number) => {
+    if (depth > 16) { w.deep++; return; }
+    let names: string[];
+    try { names = readdirSync(d); } catch { w.unreadable++; return; }
+    for (const n of names) {
+      if (w.capped) return;
+      const f = join(d, n);
+      let st; try { st = statSync(f); } catch { w.unreadable++; continue; }
+      if (st.isDirectory()) go(f, depth + 1);
+      else if (!st.isFile()) w.special++;
+      else if (!keep || keep(f)) { if (w.files.length >= max) { w.capped = true; return; } w.files.push(f); }
+    }
+  };
+  go(dir, 0);
+  return w;
+}
+/** Ce que le parcours n'a pas couvert, en phrases. */
+export const walkLimits = (w: Walk, max: number, what = 'fichiers'): string[] => [
+  ...(w.capped ? [`liste arrêtée à ${max} ${what} (paramètre max) : il y en a davantage`] : []),
+  ...(w.deep ? [`${w.deep} dossier(s) au-delà de 16 niveaux non parcouru(s)`] : []),
+  ...(w.unreadable ? [`${w.unreadable} entrée(s) de dossier illisible(s) (droits, lien cassé)`] : []),
+  ...(w.special ? [`${w.special} entrée(s) spéciale(s) ignorée(s) (tube, socket, périphérique)`] : []),
+];
 
 /** Texte tel quel, ou aperçu hexadécimal d'un contenu binaire. */
 export function preview(b: Buffer, name = '', total = b.length, desc = ''): string {

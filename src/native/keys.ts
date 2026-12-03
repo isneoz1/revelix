@@ -79,10 +79,20 @@ function derTotal(b: Uint8Array, i: number): number {
   for (let k = 0; k < n; k++) v = v * 256 + b[i + 2 + k];
   return 2 + n + v;
 }
-/** Début d'une SEQUENCE qui précède `i` de 2 à 4 octets d'en-tête (et la contient entièrement). */
-function seqBefore(b: Uint8Array, i: number): number {
-  for (const h of [4, 3, 2]) { const s = i - h; if (s >= 0 && b[s] === 0x30) { const n = derTotal(b, s); if (n && s + n <= b.length && n > i - s) return s; } }
-  return -1;
+/** Débuts possibles d'une SEQUENCE dont l'en-tête (2 à 4 octets) finit juste avant `i` et qui contient `i`. L'en-tête
+ *  doit avoir la forme de sa longueur (courte, 81 ou 82) ; tous les débuts plausibles sont rendus, car les octets qui
+ *  précèdent une clé dans un vidage sont quelconques et peuvent imiter un en-tête plus long. */
+function seqStarts(b: Uint8Array, i: number): number[] {
+  const r: number[] = [];
+  for (const h of [2, 3, 4]) {
+    const s = i - h;
+    if (s < 0 || b[s] !== 0x30) continue;
+    const l = b[s + 1];
+    if (h === 2 ? l >= 0x80 : l !== (h === 3 ? 0x81 : 0x82)) continue;
+    const n = derTotal(b, s);
+    if (n && s + n <= b.length && n > i - s) r.push(s);
+  }
+  return r;
 }
 const fp = (d: Uint8Array) => createHash('sha256').update(d).digest('hex');
 let capped = false;
@@ -92,10 +102,11 @@ const hx = (s: string) => Buffer.from(s.replace(/\s+/g, ''), 'hex');
 export function findDer(b: Uint8Array, max = 50_000): KeyHit[] & { capped?: boolean } {
   capped = false;
   const B = Buffer.from(b.buffer, b.byteOffset, b.byteLength), out: KeyHit[] = [], done = new Set<number>(), pubs = new Map<string, KeyHit>();
-  const tryKey = (s: number, type: 'pkcs1' | 'pkcs8' | 'sec1') => {
-    if (s < 0 || done.has(s)) return;
+  /** Essaie une clé à partir de `s` ; vrai si elle y est (ou y a déjà été trouvée). */
+  const keyAt = (s: number, type: 'pkcs1' | 'pkcs8' | 'sec1'): boolean => {
+    if (done.has(s)) return true;
     const n = derTotal(b, s);
-    if (!n || n > 16384 || s + n > b.length) return;
+    if (!n || n > 16384 || s + n > b.length) return false;
     const der = Buffer.from(B.subarray(s, s + n));
     try {
       const k = createPrivateKey({ key: der, format: 'der', type } as any), d: any = k.asymmetricKeyDetails ?? {};
@@ -103,25 +114,28 @@ export function findDer(b: Uint8Array, max = 50_000): KeyHit[] & { capped?: bool
       // Même clé sous deux enveloppes (PKCS#8 contient un PKCS#1 ou un SEC1) : une seule trouvaille.
       const pub = fp(createPublicKey(k).export({ type: 'spki', format: 'der' })), fmt = type === 'pkcs1' ? 'PKCS#1' : type === 'pkcs8' ? 'PKCS#8' : 'SEC1';
       const twin = pubs.get(pub);
-      if (twin) { const inner = s >= twin.off && s < twin.off + twin.size; if (!inner) (twin.detail.aussi ??= []).push(`0x${s.toString(16)} (${fmt})`); return; }
+      if (twin) { const inner = s >= twin.off && s < twin.off + twin.size; if (!inner) (twin.detail.aussi ??= []).push(`0x${s.toString(16)} (${fmt})`); return true; }
       const hit: KeyHit = { type: `clé privée ${String(k.asymmetricKeyType).toUpperCase()}`, off: s, size: n, detail: { format: fmt, ...(d.modulusLength ? { bits: d.modulusLength } : {}), ...(d.namedCurve ? { courbe: d.namedCurve } : {}), sha256_cle_publique: pub }, der, pem: k.export({ format: 'pem', type: k.asymmetricKeyType === 'rsa' ? 'pkcs1' : 'pkcs8' }) as string };
       pubs.set(pub, hit);
       out.push(hit);
-    } catch { /* pas une clé */ }
+      return true;
+    } catch { return false; /* pas une clé */ }
   };
+  const tryKey = (i: number, type: 'pkcs1' | 'pkcs8' | 'sec1') => { for (const s of seqStarts(b, i)) if (keyAt(s, type)) return; };
   // PKCS#8 : SEQUENCE { INTEGER 0, AlgorithmIdentifier … } (d'abord : l'enveloppe la plus complète)
-  for (const oid of ['300d06092a864886f70d0101010500', '301306072a8648ce3d0201', '300506032b6570', '300506032b656e', '301006072a8648ce3d0201']) for (const i of indexAll(B, hx(oid), max)) { if (i >= 3 && b[i - 3] === 0x02 && b[i - 2] === 0x01 && b[i - 1] === 0x00) tryKey(seqBefore(b, i - 3), 'pkcs8'); }
+  for (const oid of ['300d06092a864886f70d0101010500', '301306072a8648ce3d0201', '300506032b6570', '300506032b656e', '301006072a8648ce3d0201']) for (const i of indexAll(B, hx(oid), max)) { if (i >= 3 && b[i - 3] === 0x02 && b[i - 2] === 0x01 && b[i - 1] === 0x00) tryKey(i - 3, 'pkcs8'); }
   // RSA PKCS#1 : SEQUENCE { INTEGER 0, INTEGER n (… 02 82 / 02 81) }
-  for (const pat of ['020100028201', '020100028181', '0201000282']) for (const i of indexAll(B, hx(pat), max)) tryKey(seqBefore(b, i), 'pkcs1');
+  for (const pat of ['020100028201', '020100028181', '0201000282']) for (const i of indexAll(B, hx(pat), max)) tryKey(i, 'pkcs1');
   // EC SEC1 : SEQUENCE { INTEGER 1, OCTET STRING (32, 48 ou 66 octets) }
-  for (const pat of ['0201010420', '0201010430', '0201010442']) for (const i of indexAll(B, hx(pat), max)) tryKey(seqBefore(b, i), 'sec1');
-  // Certificats v3 : SEQUENCE { SEQUENCE { [0] { INTEGER 2 } …
+  for (const pat of ['0201010420', '0201010430', '0201010442']) for (const i of indexAll(B, hx(pat), max)) tryKey(i, 'sec1');
+  // Certificats v3 : SEQUENCE { SEQUENCE { [0] { INTEGER 2 } … (chaque début plausible du TBS puis du certificat est essayé)
   for (const i of indexAll(B, hx('a003020102'), max)) {
-    const tbs = seqBefore(b, i), s = tbs >= 0 ? seqBefore(b, tbs) : -1;
-    if (s < 0 || done.has(s)) continue;
-    const n = derTotal(b, s);
-    if (!n || n > 65536) continue;
-    try { const der = Buffer.from(B.subarray(s, s + n)), c = certInfo(der); done.add(s); out.push({ type: 'certificat X.509', off: s, size: n, detail: { sujet: c.subject, emetteur: c.issuer, valide: `${c.notBefore.slice(0, 10)} → ${c.notAfter.slice(0, 10)}`, cle: `${c.keyType} ${c.keyBits ?? ''}`.trim(), autosigne: c.selfSigned, sha256: c.sha256 }, der }); } catch { /* pas un certificat */ }
+    found: for (const tbs of seqStarts(b, i)) for (const s of seqStarts(b, tbs)) {
+      if (done.has(s)) break found;
+      const n = derTotal(b, s);
+      if (!n || n > 65536) continue;
+      try { const der = Buffer.from(B.subarray(s, s + n)), c = certInfo(der); done.add(s); out.push({ type: 'certificat X.509', off: s, size: n, detail: { sujet: c.subject, emetteur: c.issuer, valide: `${c.notBefore.slice(0, 10)} → ${c.notAfter.slice(0, 10)}`, cle: `${c.keyType} ${c.keyBits ?? ''}`.trim(), autosigne: c.selfSigned, sha256: c.sha256 }, der }); break found; } catch { /* pas un certificat */ }
+    }
   }
   return Object.assign(out.sort((m, n) => m.off - n.off), { capped });
 }

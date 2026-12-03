@@ -11,7 +11,7 @@
 
 Dịch ngược, khám phá và giải thích mọi tệp nhị phân — mã gốc, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware và hơn 300 định dạng tệp — chỉ với một bộ máy, cung cấp dưới dạng máy chủ MCP, dòng lệnh và giao diện web. Mọi thứ chạy cục bộ.
 
-Được tạo và duy trì bởi [isneoz1](https://github.com/isneoz1) · miễn phí và mã nguồn mở (MIT) · phiên bản 2.5.0 · 135 công cụ
+Được tạo và duy trì bởi [isneoz1](https://github.com/isneoz1) · miễn phí và mã nguồn mở (MIT) · phiên bản 2.5.0 · 136 công cụ
 
 > Trang này là bản dịch được thực hiện với sự hỗ trợ của AI: README tiếng Anh là bản gốc tham chiếu và mọi góp ý chỉnh sửa đều được hoan nghênh. Giao diện và kết quả của các công cụ Revelix bằng tiếng Pháp.
 

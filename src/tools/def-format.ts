@@ -14,7 +14,7 @@ import { entropy, human, sha256 } from '../util/bin.ts';
 import { parsePlist, unarchive, plain, parseProto, protoText, parseMsgpack, parseCbor, parseBson, parseBencode } from '../formats/serial.ts';
 import { Pdf, Ole, vbaHints } from '../formats/docs.ts';
 import { readPcap, flows, stream, http, tlsSessions, quicSessions, ja3, ja4, SUITES, TLS_NAMES } from '../formats/pcap.ts';
-import { parseLnk, Hive, parseEvtx, parseMinidump, parseUsn, parseIps } from '../formats/windows.ts';
+import { parseLnk, Hive, parseEvtx, evtxStats, evtxGaps, parseMinidump, parseUsn, parseIps } from '../formats/windows.ts';
 import { parseGguf, parseSafetensors, parseOnnx, harSummary, openApiSummary, playwrightTrace, cryptoObject, ikconfig, modinfo, sqliteOpen, safeSql } from '../formats/misc.ts';
 import { Uefi, signatureLists } from '../formats/uefi.ts';
 import { structured } from '../formats/decode.ts';
@@ -265,7 +265,7 @@ export const formatTools: Tool[] = [
     },
   },
   {
-    name: 'windows_artifact', group: 'format', title: 'Artefacts système', desc: 'Raccourci LNK, ruche de registre, journal EVTX, minidump, journal USN ; vidage mémoire ELF (core) : signal, registres, modules, pile ; rapports d’incident Apple (.ips, .crash).', input: { target: TARGET, as: t.oneOf(['auto', 'lnk', 'registry', 'evtx', 'minidump', 'core', 'usn', 'ips'] as const, 'format', { def: 'auto' }), key: t.str('clé de registre'), filter: t.str('regex'), ...PAGE },
+    name: 'windows_artifact', group: 'format', title: 'Artefacts système', desc: 'Raccourci LNK, ruche de registre, journal EVTX, minidump, journal USN ; vidage mémoire ELF (core) : signal, registres, modules, pile ; rapports d’incident Apple (.ips, .crash).', input: { target: TARGET, as: t.oneOf(['auto', 'lnk', 'registry', 'evtx', 'minidump', 'core', 'usn', 'ips'] as const, 'format', { def: 'auto' }), key: t.str('clé de registre, ou identifiant d’un événement EVTX (XML entier)'), value: t.str('nom d’une valeur de la clé : donnée entière'), filter: t.str('regex'), ...PAGE },
     run: (a, c) => {
       const x = c.target(), b = x.data, f = rx(a.filter);
       let as = a.as;
@@ -276,11 +276,36 @@ export const formatTools: Tool[] = [
         if (as === 'core') return { data: elfCore(b) };
         if (as === 'ips') return { data: parseIps(b.toString('utf8')) };
         if (as === 'usn') return page(parseUsn(b).filter((q) => !f || f.test(q.nom)), a);
-        if (as === 'evtx') { const l = x.slot('evtx', () => [...parseEvtx(b)]); if (a.key) { const e = l.find((q) => q.id === a.key); return { text: e?.xml ?? 'Événement introuvable.' }; } return page(l.filter((q) => !f || f.test(q.xml)).map((q) => ({ id: q.id, date: q.time, evenement: q.event, source: q.provider, niveau: q.level, journal: q.channel, donnees: q.xml.replace(/^.*?<EventData[^>]*>|<\/EventData>.*$/gs, '').replace(/<Data(?: Name="([^"]*)")?[^>]*>([^<]*)<\/Data>/g, '$1=$2; ').replace(/<[^>]+>/g, ' ').slice(0, 300) })), a); }
+        if (as === 'evtx') {
+          const r = x.slot('evtx', () => { const st = evtxStats(); return { l: [...parseEvtx(b, st)], st }; }), gaps = evtxGaps(r.st).map(([s, n]) => `${n} ${s}`);
+          if (a.key) { const e = r.l.find((q) => q.id === a.key); return { text: e?.xml ?? 'Événement introuvable.', limits: gaps }; }
+          const p = page(r.l.filter((q) => !f || f.test(q.xml)).map((q) => ({ id: q.id, date: q.time, evenement: q.event, source: q.provider, niveau: q.level, journal: q.channel, donnees: q.xml.replace(/^.*?<EventData[^>]*>|<\/EventData>.*$/gs, '').replace(/<Data(?: Name="([^"]*)")?[^>]*>([^<]*)<\/Data>/g, '$1=$2; ').replace(/<[^>]+>/g, ' ') })), a);
+          let cut = 0;
+          for (const q of p.data) if (q.donnees.length > 300) { q.donnees = q.donnees.slice(0, 300); cut++; }
+          return { ...p, limits: [...gaps, ...(cut ? [`données de ${cut} événement(s) résumées à 300 caractères : key=<id> donne l’événement entier`] : []), ...p.limits] };
+        }
         const h = new Hive(b);
-        if (a.key || !f) { const k = h.open(a.key ?? ''); return { data: { cle: k.path, modifiee: k.mtime, valeurs: h.valuesOf(k).map((v) => ({ nom: v.name, type: v.type, donnees: Buffer.isBuffer(v.data) ? v.data.toString('hex', 0, 120) : String(v.data).slice(0, 500) })), sous_cles: h.children(k).slice(a.offset, a.offset + a.limit).map((q) => ({ nom: q.name, modifiee: q.mtime, sous_cles: q.subs, valeurs: q.values })) } }; }
-        const out: any[] = []; for (const k of h.walk()) { if (f.test(k.path)) out.push({ cle: k.path, modifiee: k.mtime }); for (const v of h.valuesOf(k)) { const s = Buffer.isBuffer(v.data) ? '' : String(v.data); if (f.test(v.name) || f.test(s)) out.push({ cle: k.path, valeur: v.name, donnees: s.slice(0, 200) }); } if (out.length > 5000) break; }
-        return page(out, a);
+        const full = (v: { data: any }) => (Buffer.isBuffer(v.data) ? v.data.toString('hex') : typeof v.data === 'bigint' ? String(v.data) : v.data);
+        if (a.key || a.value !== undefined || !f) {
+          const k = h.open(a.key ?? '');
+          if (a.value !== undefined) { const v = h.valuesOf(k).find((q) => q.name.toLowerCase() === String(a.value).toLowerCase()); if (!v) throw new InputError(`Valeur introuvable dans « ${k.path || 'racine'} » : ${a.value}`); return { data: { cle: k.path, valeur: v.name, type: v.type, ...(Buffer.isBuffer(v.data) ? { octets: v.data.length } : {}), donnees: full(v) } }; }
+          let cut = 0;
+          const valeurs = h.valuesOf(k).map((v) => {
+            const bin = Buffer.isBuffer(v.data), s = bin ? v.data.toString('hex', 0, 120) : String(v.data);
+            if (bin ? v.data.length > 120 : s.length > 500) cut++;
+            return { nom: v.name, type: v.type, donnees: bin ? s : s.slice(0, 500) };
+          });
+          const subs = h.children(k), lim = h.gaps();
+          if (cut) lim.push(`${cut} valeur(s) montrée(s) en partie (120 premiers octets ou 500 premiers caractères) : value=<nom> donne la donnée entière`);
+          if (subs.length > a.offset + a.limit) lim.push(`${subs.length} sous-clés au total (offset/limit)`);
+          return { data: { cle: k.path, modifiee: k.mtime, valeurs, sous_cles: subs.slice(a.offset, a.offset + a.limit).map((q) => ({ nom: q.name, modifiee: q.mtime, sous_cles: q.subs, valeurs: q.values })) }, limits: lim };
+        }
+        // Recherche dans toute la ruche : chaque résultat est compté, seule la page demandée est gardée (aucun plafond).
+        const lo = a.offset ?? 0, hi = lo + (a.limit ?? 100), win: any[] = [];
+        let total = 0, cut = 0;
+        const add = (o: any) => { if (total >= lo && total < hi) { if (typeof o.donnees === 'string' && o.donnees.length > 200) { o.donnees = o.donnees.slice(0, 200); cut++; } win.push(o); } total++; };
+        for (const k of h.walk()) { if (f.test(k.path)) add({ cle: k.path, modifiee: k.mtime }); for (const v of h.valuesOf(k)) { const s = Buffer.isBuffer(v.data) ? '' : String(v.data); if (f.test(v.name) || f.test(s)) add({ cle: k.path, valeur: v.name, donnees: s }); } }
+        return { data: win, limits: [...h.gaps(), ...(cut ? [`${cut} donnée(s) résumée(s) à 200 caractères : key=<clé> value=<nom> donne la donnée entière`] : []), ...(total > hi ? [`${total} éléments au total (offset/limit)`] : [])] };
       });
     },
   },

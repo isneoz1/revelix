@@ -11,7 +11,7 @@
 
 反编译、探索并解释任何二进制文件——原生代码、Rust、.NET、Java/Android、iOS、Python、WebAssembly、Go、固件以及 300 多种文件格式——只需一个引擎，以 MCP 服务器、命令行和 Web 界面三种方式提供。一切都在本地运行。
 
-由 [isneoz1](https://github.com/isneoz1) 创建并维护 · 免费开源（MIT） · 版本 2.5.0 · 135 个工具
+由 [isneoz1](https://github.com/isneoz1) 创建并维护 · 免费开源（MIT） · 版本 2.5.0 · 136 个工具
 
 > 本页面是在 AI 协助下完成的翻译：以英文 README 为准，欢迎指正。Revelix 的界面和工具输出为法语。
 

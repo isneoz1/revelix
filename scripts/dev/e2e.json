@@ -3173,5 +3173,245 @@
     {}
    ]
   ]
+ ],
+ [
+  "v25-sigma-evtx",
+  "fmt/s.evtx",
+  [
+   [
+    "sigma",
+    {
+     "file": "sigmahq/rules",
+     "examples": 1
+    }
+   ]
+  ]
+ ],
+ [
+  "v25-sigma-regevtx",
+  "sigmahq/regression_data/rules/windows/process_creation/proc_creation_win_amsi_registry_tampering/7dbbcac2-57a0-45ac-b306-ff30a8bd2981.evtx",
+  [
+   [
+    "sigma",
+    {
+     "file": "sigmahq/rules/windows/process_creation",
+     "examples": 1
+    }
+   ]
+  ]
+ ],
+ [
+  "v25-sigma-pipeline",
+  "sigmahq/regression_data/rules/windows/process_creation/proc_creation_win_amsi_registry_tampering/7dbbcac2-57a0-45ac-b306-ff30a8bd2981.json",
+  [
+   [
+    "sigma",
+    {
+     "file": "sigmahq/rules/windows/process_creation/proc_creation_win_amsi_registry_tampering.yml",
+     "pipeline": [
+      "pipe/process_creation_fieldmapping.yml"
+     ],
+     "examples": 1
+    }
+   ]
+  ]
+ ],
+ [
+  "v25-sigma-sysmon",
+  "reallogs/T1003.001__atomic_red_team__windows-sysmon.log",
+  [
+   [
+    "sigma",
+    {
+     "file": "sigmahq/rules",
+     "level": "high",
+     "examples": 1
+    }
+   ]
+  ]
+ ],
+ [
+  "v25-sigma-linux",
+  "reallogs/T1016__atomic_red_team__linux_net_discovery__sysmon_linux.log",
+  [
+   [
+    "sigma",
+    {
+     "file": "sigmahq/rules/linux",
+     "examples": 1
+    }
+   ]
+  ]
+ ],
+ [
+  "v25-sigma-auditd",
+  "../real24/audit/audit-rhel7.log",
+  [
+   [
+    "sigma",
+    {
+     "file": "sigmahq/rules/linux",
+     "examples": 1
+    }
+   ]
+  ]
+ ],
+ [
+  "v25-sigma-cloudtrail",
+  "reallogs/T1078__aws_createaccesskey__aws_cloudtrail_events.json",
+  [
+   [
+    "sigma",
+    {
+     "file": "sigmahq/rules/cloud",
+     "examples": 1
+    }
+   ]
+  ]
+ ],
+ [
+  "v25-sigma-ocsf",
+  "reallogs/T1562.008__stop_delete_cloudtrail__asl_ocsf_cloudtrail.json",
+  [
+   [
+    "sigma",
+    {
+     "file": "sigmahq/rules/cloud",
+     "examples": 1
+    }
+   ]
+  ]
+ ],
+ [
+  "v25-sigma-okta",
+  "reallogs/T1078.004__okta_threatinsight_threat_detected__okta_threatinsight_threat_detected.log",
+  [
+   [
+    "sigma",
+    {
+     "file": "sigmahq/rules",
+     "examples": 1
+    }
+   ]
+  ]
+ ],
+ [
+  "v25-sigma-k8s",
+  "reallogs/T1046__kubernetes_scanning__kubernetes_scanning.json",
+  [
+   [
+    "sigma",
+    {
+     "file": "sigmahq/rules",
+     "examples": 1
+    }
+   ]
+  ]
+ ],
+ [
+  "v25-sigma-web",
+  "reallogs/T1083__splunk__SVD-2024-0711_web_access_splunk_web_access.log",
+  [
+   [
+    "sigma",
+    {
+     "file": "sigmahq/rules",
+     "examples": 1
+    }
+   ]
+  ]
+ ],
+ [
+  "v25-sigma-cisco",
+  "ciscotest/ef0ff092-a24a-4fbc-beea-06c08d53e085.raw",
+  [
+   [
+    "sigma",
+    {
+     "file": "sigmahq/rules/network",
+     "examples": 1
+    }
+   ]
+  ]
+ ],
+ [
+  "v25-sigma-zeek",
+  "sigmacorpus/zeek.tsv",
+  [
+   [
+    "sigma",
+    {
+     "file": "sigmahq/rules",
+     "examples": 1
+    }
+   ]
+  ]
+ ],
+ [
+  "v25-sigma-squid",
+  "sigmacorpus/squid.log",
+  [
+   [
+    "sigma",
+    {
+     "file": "sigmahq/rules",
+     "examples": 1
+    }
+   ]
+  ]
+ ],
+ [
+  "v25-sigma-fortigate",
+  "sigmacorpus/fortigate.log",
+  [
+   [
+    "sigma",
+    {
+     "file": "sigmahq/rules",
+     "examples": 1
+    }
+   ]
+  ]
+ ],
+ [
+  "v25-sigma-refus",
+  "sigmacorpus/apache.log",
+  [
+   [
+    "sigma",
+    {},
+    "Indiquez rules"
+   ],
+   [
+    "sigma",
+    {
+     "file": "dossier-inexistant"
+    },
+    "Introuvable"
+   ],
+   [
+    "sigma",
+    {
+     "rules": "title: x",
+     "pipeline": [
+      "pipeline-inexistant.yml"
+     ]
+    },
+    "Pipeline introuvable"
+   ]
+  ]
+ ],
+ [
+  "v25-sigma-binaire",
+  "C:/Windows/System32/notepad.exe",
+  [
+   [
+    "sigma",
+    {
+     "rules": "title: x\nlogsource:\n    product: windows\ndetection:\n    kw:\n        - x\n    condition: kw\n"
+    },
+    "Journal illisible pour Sigma"
+   ]
+  ]
  ]
 ]

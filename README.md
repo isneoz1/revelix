@@ -18,7 +18,7 @@
   <a href="https://github.com/isneoz1/revelix/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/isneoz1/revelix?color=e0703a"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-e0703a"></a>
   <img alt="Node.js ≥ 22.18" src="https://img.shields.io/badge/node-%E2%89%A5%2022.18-3c873a">
-  <img alt="135 tools" src="https://img.shields.io/badge/tools-135-7b61ff">
+  <img alt="136 tools" src="https://img.shields.io/badge/tools-136-7b61ff">
   <img alt="MCP ready" src="https://img.shields.io/badge/MCP-ready-0a84ff">
   <img alt="No Java, no Python" src="https://img.shields.io/badge/no%20Java%20%C2%B7%20no%20Python-%E2%9C%93-2ea043">
 </p>
@@ -28,7 +28,7 @@
   <a href="https://isneoz1.github.io/revelix/">Website</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/MCP.md">Use with AI</a> ·
-  <a href="docs/REFERENCE.md">All 135 tools</a> ·
+  <a href="docs/REFERENCE.md">All 136 tools</a> ·
   <a href="README.fr.md">🇫🇷 Version française</a>
 </p>
 
@@ -46,7 +46,7 @@
 
 ## Why Revelix?
 
-- **One engine, three faces.** Every capability is a single tool definition served identically to an AI (MCP), to your terminal (`revelix …`) and to a local web UI. 135 tools, one behaviour.
+- **One engine, three faces.** Every capability is a single tool definition served identically to an AI (MCP), to your terminal (`revelix …`) and to a local web UI. 136 tools, one behaviour.
 - **Real decompilers, zero heavy dependencies.** The Ghidra decompiler runs compiled to WebAssembly with 180 SLEIGH processor variants; a C#, Java, Python, Hermes, BEAM, WebAssembly, ActionScript and **Rust** decompiler sit beside it. No Java, no Python, no IDA licence: `npm install` and go.
 - **Made for AI agents.** A compact default profile (50 tools + `find_tools` / `call_tool` to reach the rest), every result stamped with an evidence id (`ev_…`) the model can re-read, content from targets flagged as untrusted, progress and cancellation over MCP.
 - **Rust decompilation that checks itself.** Panics rebuilt with `file:line`, `&str` literals, `match`, labelled loops, inferred structs — and each function is verified against the binary (calls, literals, positions, flow) and labelled *complete*, *partial* or *fallback*.
@@ -97,7 +97,7 @@ Details, profiles, the HTTP transport and the security model: **[docs/MCP.md](do
   </tr>
   <tr>
     <td><img src="docs/media/06-go.png" alt="Go"><br><b>Go.</b> Version, modules, functions by package.</td>
-    <td><img src="docs/media/07-tools.png" alt="Tools"><br><b>135 tools</b> in the UI, the CLI and over MCP.</td>
+    <td><img src="docs/media/07-tools.png" alt="Tools"><br><b>136 tools</b> in the UI, the CLI and over MCP.</td>
   </tr>
   <tr>
     <td><img src="docs/media/09-cli-call-args.png" alt="call_args"><br><b>What does each call receive?</b> <code>call_args</code></td>
@@ -135,6 +135,10 @@ Details, profiles, the HTTP transport and the security model: **[docs/MCP.md](do
     <td><img src="docs/media/26-cli-autoit.png" alt="AutoIt script decompiled"><br><b>A compiled AutoIt script, decompiled.</b> <code>decode</code> and <code>unpack</code>: EA05, EA06 and .a3x turned back into readable source, FileInstall files extracted (WhyNotWin11).</td>
     <td><img src="docs/media/27-cli-bun.png" alt="Bun executable unpacked"><br><b>What does this executable carry?</b> Bun, pkg, nexe, Node.js SEA, .NET single-file, Inno Setup, Burn… unpacked and checked (opencode: 1,357 modules).</td>
   </tr>
+  <tr>
+    <td><img src="docs/media/28-cli-sigma.png" alt="Sigma rules over a Sysmon log"><br><b>Hunt through logs with Sigma rules.</b> <code>sigma</code>: SigmaHQ rules and pySigma pipelines, offline, on EVTX, Sysmon, auditd, CloudTrail, Okta, Zeek, web and proxy logs — a correlation rule it cannot evaluate is named, not dropped.</td>
+    <td><img src="docs/media/29-cli-sigma-alert.png" alt="Sigma alert with its event"><br><b>Every alert with the event behind it.</b> The fields the rule reads come first; an en dash in <code>–enc</code> still matches <code>-enc</code> (<code>windash</code>).</td>
+  </tr>
 </table>
 
 ## What it does
@@ -157,7 +161,7 @@ Details, profiles, the HTTP transport and the security model: **[docs/MCP.md](do
 | **Network & web** | pcap/pcapng (flows, DNS, HTTP, reassembled streams) with **TLS fingerprints**: **JA4**, **JA3** and **JA3S**, handshakes reassembled across segments, STARTTLS, and **QUIC** Initial packets decrypted (RFC 9001/9369) for JA4 “q”; HAR, mitmproxy, Fiddler, QUIC qlog, OpenAPI; JavaScript beautify/deobfuscate/debundle (webpack, Metro, Browserify) and routes (Expo Router, React Router, Vue, Angular, Next.js, Express). GPU code: SPIR-V, DXBC/DXIL, Metal, CUDA fatbins (PTX kernels, compressed entries decoded), AMD code objects (gfx target, kernels and registers), HIP bundles. |
 | **Hunting & triage** | YARA-X, crypto constants, secrets, stack strings, XOR/ADD-hidden text, CPU guessing for raw code, protections (ASLR, NX, RELRO, CFG, CET…), capabilities mapped to **MITRE ATT&CK** techniques (only when the API really implies them: reading another process is not injection), `api_hashes` for Windows APIs resolved by hash (ROR13, Metasploit `block_api`, CRC32, DJB2, FNV… over 20,600 APIs). **`explain`** tells anyone, in plain words, what a file is, what it can do, who it talks to and how much attention it deserves. |
 | **Trust & supply chain** | `verify_signature` checks code signatures for real: **Authenticode** (file hash recomputed, CMS signature, certificate chain, RFC 3161 timestamp, nested signatures), **Apple code signing** (every page against the CodeDirectory, then the CMS), Linux kernel modules, **APK v2/v3/v3.1** (chunked SHA-256 and verity digests) and **JAR/APK v1** (like jarsigner, section by section) — and **Windows catalogue signatures** (the system's 5,000 `.cat` files) — and says whether the file was modified after signing, for one file or a whole folder. `sbom` inventories what is embedded (Rust crates incl. cargo-auditable, Go modules even when the build-info header is gone, .NET references, Maven/AndroidX/Kotlin, npm, PyPI, NuGet, native libraries recognised by their version strings, dynamic dependencies, build tools) — and **whole systems**: container images (docker save, OCI), `.deb`/`.rpm`/`.apk` packages, root file systems, with the installed packages of Debian, Ubuntu, Alpine, RHEL-family and OpenWrt. Exports **CycloneDX 1.5** or **SPDX 2.3**; `vulns=true` asks **OSV.dev** per distribution and source package, merges the advisories of one flaw, and puts first what the **CISA KEV** catalogue says is exploited and what **FIRST EPSS** says is likely to be. Nothing is counted twice: a file installed by a package is that package. |
-| **Detection engineering** | `yara_gen` writes YARA rules (distinctive strings + wildcarded code, compiled and checked by YARA-X, false positives removed against a goodware folder); `signature` builds the shortest unique byte pattern (IDA, x64dbg, C, YARA) and finds it in another version; `iocs` extracts URLs, domains, IPs, registry keys, mutexes, pipes, wallets (checksums verified), hashes and CVEs — exported to CSV, JSON, **STIX 2.1**, **MISP** and **Suricata** rules; `hashes` gives MD5/SHA/CRC, **ssdeep** and **TLSH**, imphash, authentihash, Rich hash, build IDs, and clusters similar files. |
+| **Detection engineering** | `yara_gen` writes YARA rules (distinctive strings + wildcarded code, compiled and checked by YARA-X, false positives removed against a goodware folder); `signature` builds the shortest unique byte pattern (IDA, x64dbg, C, YARA) and finds it in another version; `iocs` extracts URLs, domains, IPs, registry keys, mutexes, pipes, wallets (checksums verified), hashes and CVEs — exported to CSV, JSON, **STIX 2.1**, **MISP** and **Suricata** rules; `hashes` gives MD5/SHA/CRC, **ssdeep** and **TLSH**, imphash, authentihash, Rich hash, build IDs, and clusters similar files; **`sigma`** hunts offline through logs with **Sigma** rules — the whole SigmaHQ repository at once, optional **pySigma pipelines** (field mapping, added conditions) — on Windows EVTX and its XML/JSON exports (evtx_dump, Velociraptor, Winlogbeat, NXLog, Splunk), Sysmon for Linux, syslog, auditd, Kubernetes audit, AWS CloudTrail (and OCSF), Google Cloud, Azure, Okta, Microsoft 365, GitHub, Zeek, web servers (Apache, Nginx, IIS), proxies (Squid, W3C) and FortiGate; every rule that does not apply, every correlation or modifier it cannot evaluate, every log source or field the log lacks is counted and said. |
 | **Decoding & recovery** | `transform` chains CyberChef-style operations (Base64/32/58/85, XOR, RC4, AES, DES/3DES, ChaCha20, Salsa20, TEA/XTEA, 20 decompressors, `auto` layer detection) and opens the result as a new target; `deobfuscate` unwraps PowerShell, VBScript/VBA macros and batch without running them; `find_keys` recovers AES key schedules, RSA/EC/Ed25519 private keys, certificates and wallet keys from memory dumps; `infer_struct` rebuilds C structures from pointer accesses and applies them to the pseudo-C. |
 | **Dynamic analysis, prepared** | `hooks` writes ready-to-run **Frida** (native code and Java methods of an APK), **GDB** and **LLDB** scripts that print the arguments and return value of the functions you choose, with argument types taken from known prototypes; `coverage` imports the execution traces you record (drcov from DynamoRIO, Frida or Lighthouse) and shows what ran; `emulate` runs a single function in an isolated emulator, without launching the program. |
 | **Interop** | Import PDB, DWARF, dSYM and linker `.map` files (MSVC, IDA, GNU ld, lld, ld64); export names and comments to **IDA, Ghidra, Binary Ninja, rizin/radare2, x64dbg** or CSV. Federate other MCP servers. |
@@ -201,6 +205,7 @@ revelix iocs sample.exe --format misp --out event.json   # indicators as a MISP 
 revelix firmware stm32.bin                        # Cortex-M vector table, interrupts named with --svd
 revelix package installer.pkg                     # macOS installer: scripts, payload, signature verified
 revelix decode audit.log                          # auditd or Kubernetes audit log, summarised
+revelix sigma Security.evtx --file sigma/rules --level high   # every SigmaHQ rule over a Windows log, offline
 revelix decode game.z64                           # N64 ROM: CIC, CRC recomputed (also Mega Drive, DS)
 revelix unpack model.glb                          # glTF binary: JSON, buffers, embedded images
 revelix diff --path v1/ --other_path v2/          # two folders: what changed, moved, appeared

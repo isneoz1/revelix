@@ -1,7 +1,46 @@
-// Vidages mémoire ELF, captures mitmproxy, Fiddler, qlog, manifestes de dépendances.
+// Vidages mémoire ELF, ruches de registre et journaux EVTX abîmés, captures mitmproxy, Fiddler, qlog, manifestes de dépendances.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cat, data, put, u16, u32, u64, zip } from './helpers.ts';
+import { call, cat, data, put, u16, u32, u64, zip } from './helpers.ts';
+
+/** Ruche hostile : la liste de sous-clés de « ROOT » et de « A » contient A et ROOT eux-mêmes (boucle) ; A porte une
+ *  valeur binaire de 200 octets. L'ancien parcours (profondeur 512, deux enfants) ne finissait jamais. */
+function loopHive(): Buffer {
+  const b = Buffer.alloc(8192);
+  b.write('regf', 0, 'latin1'); b.writeUInt32LE(0x20, 36);
+  const nk = (off: number, name: string, subOff: number, vals: number, valOff: number) => { const p = 4096 + off + 4; b.write('nk', p, 'latin1'); b.writeUInt16LE(0x20, p + 2); b.writeUInt32LE(2, p + 20); b.writeUInt32LE(subOff, p + 28); b.writeUInt32LE(vals, p + 36); b.writeUInt32LE(valOff, p + 40); b.writeUInt16LE(name.length, p + 72); b.write(name, p + 76, 'latin1'); };
+  nk(0x20, 'ROOT', 0x100, 0, 0xffffffff);
+  nk(0x200, 'A', 0x100, 1, 0x300);
+  const l = 4096 + 0x104; b.write('lf', l, 'latin1'); b.writeUInt16LE(2, l + 2); b.writeUInt32LE(0x200, l + 4); b.writeUInt32LE(0x20, l + 12);
+  b.writeUInt32LE(0x320, 4096 + 0x304);
+  const v = 4096 + 0x324; b.write('vk', v, 'latin1'); b.writeUInt16LE(4, v + 2); b.writeUInt32LE(200, v + 4); b.writeUInt32LE(0x400, v + 8); b.writeUInt32LE(3, v + 12); b.writeUInt16LE(1, v + 16); b.write('Blob', v + 20, 'latin1');
+  for (let i = 0; i < 200; i++) b[4096 + 0x404 + i] = i;
+  return b;
+}
+
+test('windows_artifact : ruche qui se contient (boucle) parcourue une fois, valeurs coupées annoncées, value= donne le tout', async () => {
+  const f = put('loop.hiv', loopHive());
+  const s = await call('windows_artifact', { target: f, filter: 'zzz' });
+  assert.deepEqual(s.data, []);
+  assert.deepEqual(s.limits, ['3 clé(s) déjà parcourue(s) rencontrée(s) de nouveau (boucle dans la ruche) : non reparcourue(s)']);
+  const all = await call('windows_artifact', { target: f, filter: '.', limit: 1 });
+  assert.equal(all.data.length, 1);
+  assert.ok(all.limits.includes('2 éléments au total (offset/limit)'), all.limits.join(' | ')); // la clé A et sa valeur
+  const k = await call('windows_artifact', { target: f, key: 'A' });
+  assert.equal(k.data.valeurs[0].donnees.length, 240);
+  assert.match(k.limits.join(' | '), /1 valeur\(s\) montrée\(s\) en partie .* value=<nom> donne la donnée entière/);
+  const v = await data('windows_artifact', { target: f, key: 'A', value: 'blob' });
+  assert.deepEqual([v.valeur, v.type, v.octets, v.donnees.length, v.donnees.slice(0, 8)], ['Blob', 'REG_BINARY', 200, 400, '00010203']);
+  await assert.rejects(call('windows_artifact', { target: f, key: 'A', value: 'absente' }), /Valeur introuvable/);
+});
+
+test('windows_artifact : EVTX abîmé — blocs sans signature, enregistrements non atteints et octets de fin annoncés', async () => {
+  const hdr = Buffer.alloc(4096); hdr.write('ElfFile\0', 0, 'latin1');
+  const c1 = Buffer.alloc(65536); c1.write('ElfChnk\0', 0, 'latin1'); c1.writeBigUInt64LE(1n, 24); c1.writeBigUInt64LE(3n, 32);
+  const r = await call('windows_artifact', { target: put('abime.evtx', Buffer.concat([hdr, c1, Buffer.alloc(65536), Buffer.alloc(65536, 0x41), Buffer.alloc(100, 7)])) });
+  assert.deepEqual(r.data, []);
+  assert.deepEqual(r.limits, ['3 enregistrements EVTX annoncés par l’en-tête de bloc mais non atteints (bloc endommagé)', '1 blocs EVTX de 64 Kio sans signature (endommagés)', '100 octets en fin de fichier hors bloc complet']);
+});
 
 /** Vidage mémoire x86-64 fabriqué : un fil, deux modules, une pile avec chaîne de cadres. */
 function coreFile(): Buffer {

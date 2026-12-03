@@ -11,7 +11,7 @@
 
 네이티브 코드, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, 펌웨어 그리고 300개 이상의 파일 형식까지 — 어떤 바이너리든 하나의 엔진으로 디컴파일하고 탐색하고 설명합니다. MCP 서버, 명령줄, 웹 인터페이스로 제공되며 모든 작업은 로컬에서 실행됩니다.
 
-[isneoz1](https://github.com/isneoz1)이 만들고 관리합니다 · 무료 오픈 소스 (MIT) · 버전 2.5.0 · 135 개 도구
+[isneoz1](https://github.com/isneoz1)이 만들고 관리합니다 · 무료 오픈 소스 (MIT) · 버전 2.5.0 · 136 개 도구
 
 > 이 페이지는 AI의 도움을 받아 번역했습니다. 영어 README가 기준이며 수정 제안을 환영합니다. Revelix의 인터페이스와 도구 출력은 프랑스어입니다.
 

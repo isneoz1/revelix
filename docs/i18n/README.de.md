@@ -11,7 +11,7 @@
 
 Dekompilieren, untersuchen und erklären Sie jede Binärdatei — nativer Code, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, Firmware und über 300 Dateiformate — mit einer einzigen Engine, bereitgestellt als MCP-Server, Kommandozeile und Weboberfläche. Alles läuft lokal.
 
-Erstellt und gepflegt von [isneoz1](https://github.com/isneoz1) · frei und quelloffen (MIT) · Version 2.5.0 · 135 Werkzeuge
+Erstellt und gepflegt von [isneoz1](https://github.com/isneoz1) · frei und quelloffen (MIT) · Version 2.5.0 · 136 Werkzeuge
 
 > Diese Seite ist eine mit KI-Unterstützung erstellte Übersetzung: Maßgeblich ist die englische README, Korrekturen sind willkommen. Oberfläche und Werkzeugausgaben von Revelix sind auf Französisch.
 

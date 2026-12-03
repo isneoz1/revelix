@@ -1,8 +1,10 @@
 // Triage, YARA, rapport, schémas protobuf, traitements par lots et tâches de fond.
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { denoAt } from '../formats/deno.ts';
-import { readCapped } from '../util/files.ts';
+import { readCapped, walkDir, walkLimits } from '../util/files.ts';
+import { compileRules, compilePipelines, sigmaRunner, shownFields, LEVELS, type Pipeline, type SigmaRule } from '../formats/sigma.ts';
+import { sigmaEvents, type SigmaLog } from '../formats/sigmalogs.ts';
 import { createRequire } from 'node:module';
 import { gunzipSync } from 'node:zlib';
 import { join, relative } from 'node:path';
@@ -49,7 +51,8 @@ export function yaraScan(rules: { name: string; text: string }[], data: Uint8Arr
   s.free?.();
   return { hits, warnings: w };
 }
-function walk(dir: string, out: string[], max: number, depth = 0) { if (depth > 16) return; for (const n of readdirSync(dir)) { if (out.length >= max) return; const f = join(dir, n); let st; try { st = statSync(f); } catch { continue; } if (st.isDirectory()) walk(f, out, max, depth + 1); else out.push(f); } }
+/** Chemin affiché avec des barres obliques, quel que soit le système. */
+const slash = (p: string) => p.split('\\').join('/');
 const texts = (x: Target): { text: string; where: string }[] => (x.isNative ? x.strings.list.map((s) => ({ text: s.text, where: x.program.fmt(s.addr) })) : scanStrings(x.data, { min: 5 }).map((s) => ({ text: s.text, where: '0x' + s.off.toString(16) })));
 
 async function buildReport(x: Target, c: Ctx, reg: Registry): Promise<any> {
@@ -205,20 +208,97 @@ export const triageTools = (reg: Registry): Tool[] => [
     name: 'yara', group: 'triage', title: 'YARA', core: true, desc: 'Analyse avec des règles YARA (moteur YARA-X embarqué) : règles en texte, fichier ou dossier ; sur la cible ou sur tous les fichiers d’un dossier.',
     input: { target: TARGET, rules: t.str('règles YARA'), file: t.str('fichier ou dossier de règles (.yar, .yara)'), path: t.str('dossier à analyser (au lieu de la cible)'), max: t.int('fichiers au maximum', { def: 2000 }), timeout: t.int('secondes par fichier', { def: 60 }) },
     run: async (a, c) => {
-      const rules: { name: string; text: string }[] = [];
+      const rules: { name: string; text: string }[] = [], ruleLimits: string[] = [];
       if (a.rules) rules.push({ name: 'defaut', text: a.rules });
-      if (a.file) { const f = c.session.path(a.file); if (!existsSync(f)) throw new InputError(`Introuvable : ${f}`); if (statSync(f).isDirectory()) { const l: string[] = []; walk(f, l, 5000); for (const q of l) if (/\.yara?$/i.test(q)) rules.push({ name: relative(f, q), text: readFileSync(q, 'utf8') }); } else rules.push({ name: f.split(/[\\/]/).pop()!, text: readFileSync(f, 'utf8') }); }
+      if (a.file) { const f = c.session.path(a.file); if (!existsSync(f)) throw new InputError(`Introuvable : ${f}`); if (statSync(f).isDirectory()) { const w = walkDir(f, Infinity, (q) => /\.yara?$/i.test(q)); ruleLimits.push(...walkLimits(w, Infinity).map((s) => `règles : ${s}`)); for (const q of w.files) rules.push({ name: relative(f, q), text: readFileSync(q, 'utf8') }); } else rules.push({ name: f.split(/[\\/]/).pop()!, text: readFileSync(f, 'utf8') }); }
       if (!rules.length) throw new InputError('Indiquez rules ou file.');
-      if (!a.path) { const x = c.target(), r = yaraScan(rules, x.data, a.timeout * 1000); return { data: r.hits.length ? r.hits.map((h) => ({ ...h, motifs: h.motifs.map((m: any) => ({ ...m, adresse: x.isNative && x.program.fromFileOff(Number(m.decalage)) >= 0 ? x.program.fmt(x.program.fromFileOff(Number(m.decalage))) : '' })) })) : 'aucune règle ne correspond', limits: r.warnings.map((x) => `avertissement de compilation : ${x}`) }; }
-      const root = c.session.path(a.path), l: string[] = [], out: any[] = [], unread: string[] = [], big: string[] = [];
-      walk(root, l, a.max);
-      for (let i = 0; i < l.length; i++) { if (c.signal.aborted) break; c.progress(i, l.length, l[i]); try { const d = readCapped(l[i], 256 << 20); if (!d) { big.push(relative(root, l[i])); continue; } const r = yaraScan(rules, d, a.timeout * 1000); if (r.hits.length) out.push({ fichier: relative(root, l[i]), regles: r.hits.map((h) => h.regle), correspondances: r.hits.reduce((t, h) => t + h.correspondances, 0) }); } catch (e: any) { if (e instanceof InputError) throw e; unread.push(relative(root, l[i])); } await new Promise((r) => setImmediate(r)); }
-      return { data: out.length ? out : 'aucune correspondance', limits: [`${l.length - unread.length - big.length} fichier(s) examiné(s) sur ${l.length}`, ...(big.length ? [`${big.length} fichier(s) de plus de 256 Mio non analysés : ${big.slice(0, 10).join(', ')}${big.length > 10 ? ', …' : ''}`] : []), ...(unread.length ? [`${unread.length} fichier(s) illisibles : ${unread.slice(0, 10).join(', ')}${unread.length > 10 ? ', …' : ''}`] : []), ...(c.signal.aborted ? ['analyse interrompue avant la fin'] : [])] };
+      if (!a.path) { const x = c.target(), r = yaraScan(rules, x.data, a.timeout * 1000); return { data: r.hits.length ? r.hits.map((h) => ({ ...h, motifs: h.motifs.map((m: any) => ({ ...m, adresse: x.isNative && x.program.fromFileOff(Number(m.decalage)) >= 0 ? x.program.fmt(x.program.fromFileOff(Number(m.decalage))) : '' })) })) : 'aucune règle ne correspond', limits: [...ruleLimits, ...r.warnings.map((x) => `avertissement de compilation : ${x}`)] }; }
+      const root = c.session.path(a.path), out: any[] = [], unread: string[] = [], big: string[] = [], w = walkDir(root, a.max), l = w.files;
+      let done = 0;
+      for (let i = 0; i < l.length; i++) { if (c.signal.aborted) break; c.progress(i, l.length, l[i]); try { const d = readCapped(l[i], 256 << 20); if (!d) { big.push(relative(root, l[i])); continue; } const r = yaraScan(rules, d, a.timeout * 1000); done++; if (r.hits.length) out.push({ fichier: relative(root, l[i]), regles: r.hits.map((h) => h.regle), correspondances: r.hits.reduce((t, h) => t + h.correspondances, 0) }); } catch (e: any) { if (e instanceof InputError) throw e; unread.push(relative(root, l[i])); } await new Promise((r) => setImmediate(r)); }
+      const left = l.length - done - big.length - unread.length;
+      return { data: out.length ? out : 'aucune correspondance', limits: [...ruleLimits, `${done} fichier(s) examiné(s) sur ${l.length}`, ...walkLimits(w, a.max), ...(big.length ? [`${big.length} fichier(s) de plus de 256 Mio non analysés : ${big.join(', ')}`] : []), ...(unread.length ? [`${unread.length} fichier(s) illisibles : ${unread.join(', ')}`] : []), ...(left ? [`analyse interrompue avant la fin : ${left} fichier(s) non examiné(s)`] : [])] };
+    },
+  },
+  {
+    name: 'sigma', group: 'triage', title: 'Règles Sigma', desc: 'Chasse hors ligne avec des règles Sigma (YAML : texte, fichier ou dossier, par exemple le dépôt SigmaHQ), et pipelines pySigma facultatifs (renommage de champs…), sur un journal : Windows (EVTX ; XML de Splunk ou wevtutil ; JSON evtx_dump, Velociraptor, Winlogbeat, NXLog), Sysmon pour Linux, auditd, audit Kubernetes, nuage en JSON (AWS CloudTrail, Google Cloud, Azure, Okta, Microsoft 365, GitHub, Bitbucket), Zeek, serveur web (Apache, Nginx, IIS), proxy (Squid, W3C), clé=valeur (FortiGate) ou texte ; gzip accepté. Correspondances par règle et niveau, techniques ATT&CK, événements en exemple ; règles non applicables, non prises en charge (agrégations, corrélations), sources et champs absents du journal, lignes non lues : tout est compté et dit.',
+    input: { target: TARGET, rules: t.str('règles Sigma en YAML'), file: t.str('fichier ou dossier de règles (.yml, .yaml)'), pipeline: t.strs('pipelines pySigma (fichiers YAML) : renommage de champs, conditions ajoutées, changement de source'), level: t.oneOf(['informational', 'low', 'medium', 'high', 'critical'] as const, 'niveau minimal', { def: 'informational' }), examples: t.int('événements montrés par règle', { def: 5 }), max: t.int('fichiers de règles au maximum', { def: 50_000 }) },
+    run: async (a, c) => {
+      const x = c.target(), rules: SigmaRule[] = [], skipped: { file: string; reason: string }[] = [], limits: string[] = [];
+      let pipes: Pipeline[] = [];
+      if (a.pipeline?.length) {
+        const list = a.pipeline.map((p: string) => { const f = c.session.path(p); if (!existsSync(f) || statSync(f).isDirectory()) throw new InputError(`Pipeline introuvable : ${f}`); return { text: readFileSync(f, 'utf8'), file: f.split(/[\\/]/).pop()! }; });
+        try { pipes = compilePipelines(list); } catch (e: any) { throw new InputError(`Pipeline illisible : ${e.message}`); }
+      }
+      if (a.rules) { const r = compileRules(a.rules, 'texte', pipes); rules.push(...r.rules); skipped.push(...r.skipped); }
+      let files = 0, notYaml = 0;
+      if (a.file) {
+        const f = c.session.path(a.file);
+        if (!existsSync(f)) throw new InputError(`Introuvable : ${f}`);
+        const dir = statSync(f).isDirectory(), w = dir ? walkDir(f, a.max) : null, l = w ? w.files : [f];
+        if (w) limits.push(...walkLimits(w, a.max, 'fichiers de règles'));
+        for (let i = 0; i < l.length; i++) {
+          const q = l[i];
+          if ((i & 63) === 63) { if (c.signal.aborted) throw new InputError(`Lecture des règles interrompue (${i} fichier(s) sur ${l.length}).`); c.progress(i, l.length, 'règles Sigma'); await new Promise((r) => setImmediate(r)); }
+          if (!/\.ya?ml$/i.test(q)) { notYaml++; continue; }
+          files++;
+          const d = readCapped(q, 16 << 20);
+          if (!d) { skipped.push({ file: relative(f, q) || q, reason: 'fichier de plus de 16 Mio' }); continue; }
+          const r = compileRules(d.toString('utf8'), dir ? relative(f, q) : q.split(/[\\/]/).pop()!, pipes);
+          rules.push(...r.rules); skipped.push(...r.skipped);
+        }
+      }
+      if (!a.rules && !a.file) throw new InputError('Indiquez rules (texte YAML) ou file (fichier ou dossier de règles).');
+      const min = LEVELS.indexOf(a.level), kept = rules.filter((r) => LEVELS.indexOf(r.level) >= min);
+      let lg: SigmaLog;
+      try { lg = sigmaEvents(x.data); } catch (e: any) { throw new InputError(`Journal illisible pour Sigma : ${e.message}`); }
+      // Événement par événement : progression (octets lus), main rendue régulièrement, arrêt possible
+      const run = sigmaRunner(kept, lg.log, a.examples);
+      let n = 0, stopped = false;
+      for (const e of lg.events) {
+        run.feed(e);
+        if ((++n & 1023) === 0) {
+          if (c.signal.aborted) { stopped = true; break; }
+          c.progress(lg.at.pos, lg.size, `${n} événements`);
+          await new Promise((r) => setImmediate(r));
+        }
+      }
+      const res = run.done();
+      if (stopped) limits.push(`analyse interrompue : ${n} événement(s) lus, environ ${Math.floor((lg.at.pos / Math.max(1, lg.size)) * 100)} % du journal ; le reste n’a pas été examiné`);
+      const order = (h: { rule: SigmaRule; count: number }) => LEVELS.indexOf(h.rule.level) * 1e9 + h.count;
+      const alerts = res.hits.sort((p, q) => order(q) - order(p)).map((h) => ({
+        niveau: h.rule.level, titre: h.rule.title, ...(h.rule.id ? { id: h.rule.id } : {}), evenements: h.count,
+        techniques: [...new Set(h.rule.tags.map((t2) => t2.match(/^attack\.(t\d{4}(?:\.\d{3})?)$/i)?.[1].toUpperCase()).filter(Boolean))],
+        ...(h.rule.status ? { statut: h.rule.status } : {}), regle: slash(h.rule.file),
+        exemples: h.events.map((e) => { const champs = shownFields(e, h.rule.fields), n = Object.keys(champs).length; return { ref: e.ref, ...(e.time ? { date: e.time } : {}), ...(n ? { champs } : {}), ...(!n && e.text ? { texte: e.text.join('\n') } : {}) }; }),
+      }));
+      const reasons: Record<string, number> = {};
+      for (const n of res.notApplicable) reasons[n.reason] = (reasons[n.reason] ?? 0) + 1;
+      const empty = res.emptySources.reduce((s, e) => s + e.rules, 0), unread = Object.entries(lg.skipped), nocf = Object.values(res.noCommonField).reduce((s, n) => s + n, 0);
+      if (unread.length) limits.push(`parties du journal non lues : ${unread.map(([k, v]) => `${v} ${k}`).join(' ; ')}`);
+      if (empty) limits.push(`${empty} règle(s) appliquée(s) sans aucun événement de leur source dans ce journal (détail : regles.sources_absentes_du_journal) : leur silence ne prouve rien`);
+      if (nocf) limits.push(`${nocf} règle(s) n’ont trouvé aucun des champs qu’elles lisent dans ce journal d’origine non reconnue : non évaluées (détail : regles.sans_champ_commun_avec_le_journal)`);
+      return {
+        data: {
+          journal: { format: lg.format, evenements: res.scanned, ...(Object.keys(lg.shapes).length ? { formes: lg.shapes } : {}), ...(unread.length ? { non_lus: lg.skipped } : {}), ...(lg.notes.length ? { notes: lg.notes } : {}) },
+          regles: { lues: rules.length, gardees_par_niveau: kept.length, appliquees: kept.length - res.notApplicable.length - res.unsupported.length, ...(files ? { fichiers: files } : {}), ...(notYaml ? { fichiers_ignores_non_yaml: notYaml } : {}),
+            ...(pipes.length ? { pipelines: pipes.map((p) => ({ nom: p.name, fichier: p.file, priorite: p.priority, transformations: p.items.length, ...(p.notes.length ? { notes: p.notes } : {}) })), transformees_par_pipeline: rules.filter((r) => r.piped?.length).length } : {}),
+            non_applicables_a_ce_journal: res.notApplicable.length, ...(res.notApplicable.length ? { raisons: reasons } : {}),
+            non_prises_en_charge: res.unsupported.length, ...(res.unsupported.length ? { detail: res.unsupported.map((r) => ({ regle: r.title, raison: r.unsupported, fichier: slash(r.file) })) } : {}),
+            ...(empty ? { appliquees_sans_evenement_de_leur_source: empty, sources_absentes_du_journal: Object.fromEntries(res.emptySources.map((s) => [s.source, s.rules])) } : {}),
+            ...(nocf ? { sans_champ_commun_avec_le_journal: res.noCommonField } : {}),
+            ...(Object.keys(res.missingFields).length ? { champs_absents_du_journal: res.missingFields } : {}),
+            ...(skipped.length ? { documents_non_lus: skipped.map((s) => ({ fichier: slash(s.file), raison: s.reason })) } : {}) },
+          alertes: alerts.length ? alerts : 'aucune règle applicable ne correspond',
+        },
+        limits,
+        next: alerts.length ? ['iocs', 'windows_artifact'] : undefined,
+      };
     },
   },
   { name: 'crypto', group: 'triage', title: 'Cryptographie', core: true, desc: 'Constantes de chiffrement, d’empreinte, de contrôle, de codage et de compression, avec les fonctions qui les utilisent.', input: { target: TARGET }, run: (_a, c) => { const x = c.target(), l = findCrypto(x); return { data: l.length ? l.map((h) => ({ constante: h.name, famille: h.family, adresse: h.addr >= 0 && x.isNative ? x.program.fmt(h.addr) : '', decalage: '0x' + h.off.toString(16), forme: h.how, fonctions: h.funcs })) : 'aucune constante connue' }; } },
   { name: 'triage', group: 'triage', title: 'Triage', core: true, desc: 'Première lecture d’un binaire : compilateur, empaqueteur, capacités (réseau, fichiers, processus, registre…) avec les fonctions concernées et les techniques MITRE ATT&CK qu’elles trahissent.', input: { target: TARGET, family: t.str('famille de capacités') }, run: (a, c) => { const x = c.target(), caps = capabilities(x).filter((k) => !a.family || k.famille === a.family); return { data: { identite: `${x.ident.type} — ${x.ident.desc}`, entropie: entropy(x.data.subarray(0, 32 << 20)), compilateurs: findCompilers(x), empaqueteurs: findPackers(x), capacites: caps, ...(caps.length ? { techniques_attack: attackSummary(caps) } : {}) }, limits: caps.some((k) => k.attack.length) ? ['techniques ATT&CK : indices statiques (API importées, textes), à confirmer par l’analyse du code'] : [], next: ['crypto', 'api_hashes', 'strings kind=url', 'report'] }; } },
-  { name: 'secrets', group: 'security', title: 'Secrets oubliés', desc: 'Cherche des secrets laissés dans un fichier (clés privées, jetons, mots de passe) pour les faire retirer ; valeurs masquées. Accepte un dossier.', input: { target: TARGET, path: t.str('dossier'), max: t.int('fichiers au maximum', { def: 3000 }) }, run: async (a, c) => { if (!a.path) { const l = findSecrets(texts(c.target())); return { data: l.length ? l : 'aucun secret reconnu' }; } const root = c.session.path(a.path), l: string[] = [], out: any[] = []; walk(root, l, a.max); for (let i = 0; i < l.length; i++) { c.progress(i, l.length, l[i]); try { if (statSync(l[i]).size > 64 << 20) continue; const b = readFileSync(l[i]); for (const s of findSecrets(scanStrings(b, { min: 8 }).map((q) => ({ text: q.text, where: `${relative(root, l[i])}:0x${q.off.toString(16)}` })))) out.push(s); } catch { /* illisible */ } if (i % 50 === 0) await new Promise((r) => setImmediate(r)); } return { data: out.length ? out : 'aucun secret reconnu', limits: [`${l.length} fichiers examinés`] }; } },
+  { name: 'secrets', group: 'security', title: 'Secrets oubliés', desc: 'Cherche des secrets laissés dans un fichier (clés privées, jetons, mots de passe) pour les faire retirer ; valeurs masquées. Accepte un dossier.', input: { target: TARGET, path: t.str('dossier'), max: t.int('fichiers au maximum', { def: 3000 }) }, run: async (a, c) => { if (!a.path) { const l = findSecrets(texts(c.target())); return { data: l.length ? l : 'aucun secret reconnu' }; } const root = c.session.path(a.path), out: any[] = [], big: string[] = [], unread: string[] = [], w = walkDir(root, a.max), l = w.files; let done = 0; for (let i = 0; i < l.length; i++) { if (c.signal.aborted) break; c.progress(i, l.length, l[i]); try { const b = readCapped(l[i], 256 << 20); if (!b) { big.push(relative(root, l[i])); continue; } for (const s of findSecrets(scanStrings(b, { min: 8 }).map((q) => ({ text: q.text, where: `${relative(root, l[i])}:0x${q.off.toString(16)}` })))) out.push(s); done++; } catch { unread.push(relative(root, l[i])); } if (i % 50 === 0) await new Promise((r) => setImmediate(r)); } const left = l.length - done - big.length - unread.length; return { data: out.length ? out : 'aucun secret reconnu', limits: [`${done} fichier(s) examiné(s) sur ${l.length}`, ...walkLimits(w, a.max), ...(left ? [`analyse interrompue avant la fin : ${left} fichier(s) non examiné(s)`] : []), ...(big.length ? [`${big.length} fichier(s) de plus de 256 Mio non examinés : ${big.join(', ')}`] : []), ...(unread.length ? [`${unread.length} fichier(s) illisibles : ${unread.join(', ')}`] : [])] }; } },
   {
     name: 'report', group: 'workflow', title: 'Rapport complet', core: true, slow: true, desc: 'Analyse automatique complète : identité, structure, protections, compilateur, symboles, fonctions, capacités, cryptographie, chaînes, annotations. Texte, Markdown ou page HTML autonome (out).',
     input: { target: TARGET, format: t.oneOf(['text', 'markdown', 'html', 'json'] as const, 'format', { def: 'text' }), out: t.str('fichier de sortie (ne doit pas exister)'), sections: t.strs('sections à garder') },
@@ -247,20 +327,21 @@ export const triageTools = (reg: Registry): Tool[] => [
     name: 'batch', group: 'workflow', title: 'Traitement par lots', slow: true, desc: 'Applique un outil à tous les fichiers d’un dossier (filtre possible) et rassemble les résultats.',
     input: { path: t.req('dossier'), tool: t.req('outil'), args: t.any('arguments de l’outil'), filter: t.str('regex sur le chemin'), max: t.int('fichiers au maximum', { def: 200, max: 10000 }), chars: t.int('caractères gardés par fichier', { def: 600 }) },
     run: async (a, c) => {
-      const tool = reg.get(a.tool), root = c.session.path(a.path), l: string[] = [], f = rx(a.filter), out: any[] = [];
+      const tool = reg.get(a.tool), root = c.session.path(a.path), f = rx(a.filter), out: any[] = [];
       if (!tool.input.target) throw new InputError(`« ${a.tool} » ne s’applique pas à un fichier.`);
       if (tool.perm) c.session.need(tool.perm, `« ${tool.title} »`);
-      walk(root, l, a.max * 20);
-      const files = l.filter((q) => !f || f.test(q)).slice(0, a.max), args = typeof a.args === 'string' ? JSON.parse(a.args) : a.args ?? {};
+      // Le plafond porte sur les fichiers retenus par le filtre : « max » fichiers traités, et dit s'il en reste
+      const w = walkDir(root, a.max, f ? (q) => f.test(q) : undefined), files = w.files, args = typeof a.args === 'string' ? JSON.parse(a.args) : a.args ?? {};
+      let cut = 0;
       for (let i = 0; i < files.length; i++) {
         if (c.signal.aborted) break;
         c.progress(i, files.length, relative(root, files[i]));
-        try { const r = await reg.call(a.tool, { ...args, target: files[i] }, c.session, { signal: c.signal, raw: true }); out.push({ fichier: relative(root, files[i]), resultat: reg.format(r, a.chars / 3).text.slice(0, a.chars) }); } catch (e: any) { out.push({ fichier: relative(root, files[i]), erreur: e.message.slice(0, 200) }); }
+        try { const r = await reg.call(a.tool, { ...args, target: files[i] }, c.session, { signal: c.signal, raw: true }), txt = reg.format(r, a.chars / 3).text; if (txt.length > a.chars) cut++; out.push({ fichier: relative(root, files[i]), resultat: txt.slice(0, a.chars) }); } catch (e: any) { out.push({ fichier: relative(root, files[i]), erreur: e.message }); }
         const cur = [...c.session.targets.values()].find((t2) => t2.path === files[i]);
         if (cur) c.session.close(cur.id);
         await new Promise((r) => setImmediate(r));
       }
-      return { data: out, limits: [`${files.length} fichiers sur ${l.length}`] };
+      return { data: out, limits: [`${out.length} fichier(s) traité(s) sur ${files.length}${f ? ' retenu(s) par le filtre' : ''}`, ...walkLimits(w, a.max), ...(cut ? [`${cut} résultat(s) coupé(s) à ${a.chars} caractères (paramètre chars)`] : []), ...(out.length < files.length ? [`traitement interrompu avant la fin : ${files.length - out.length} fichier(s) non traité(s)`] : [])] };
     },
   },
   {

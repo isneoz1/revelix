@@ -1,6 +1,6 @@
 # Référence des outils
 
-Les 135 outils de Revelix, groupe par groupe. Chacun s'appelle de la même façon depuis une IA (MCP), la ligne de commande (`revelix <outil> <fichier> --paramètre valeur`) et l'interface web. Document produit par `npm run docs` à partir du registre : il suit toujours le code.
+Les 136 outils de Revelix, groupe par groupe. Chacun s'appelle de la même façon depuis une IA (MCP), la ligne de commande (`revelix <outil> <fichier> --paramètre valeur`) et l'interface web. Document produit par `npm run docs` à partir du registre : il suit toujours le code.
 
 **Légende** — ⭐ présent dans le profil MCP par défaut (les autres restent joignables par `find_tools` puis `call_tool`, ou avec `--profile full`) · ⏳ long (progression, annulable) · ✍️ écrit un fichier ou la base locale · 🔒 demande un droit (`revelix policy allow …`).
 
@@ -12,7 +12,7 @@ Les 135 outils de Revelix, groupe par groupe. Chacun s'appelle de la même faço
 - [Données et recherche](#données-et-recherche) —[`read`](#read), [`search_bytes`](#search_bytes), [`strings`](#strings), [`search_code`](#search_code), [`demangle`](#demangle), [`address`](#address), [`deps`](#deps), [`stack_strings`](#stack_strings), [`xor_search`](#xor_search), [`transform`](#transform)
 - [Types et annotations](#types-et-annotations) —[`annotate`](#annotate), [`types`](#types), [`symbols`](#symbols), [`pdb`](#pdb), [`dwarf`](#dwarf), [`classes`](#classes), [`export_names`](#export_names), [`infer_struct`](#infer_struct)
 - [Protections des binaires](#protections-des-binaires) —[`hardening`](#hardening), [`exposure`](#exposure), [`verify_signature`](#verify_signature), [`sbom`](#sbom), [`secrets`](#secrets)
-- [Triage et identification](#triage-et-identification) —[`identify`](#identify), [`cpu_guess`](#cpu_guess), [`hashes`](#hashes), [`yara_gen`](#yara_gen), [`deobfuscate`](#deobfuscate), [`iocs`](#iocs), [`find_keys`](#find_keys), [`api_hashes`](#api_hashes), [`syscalls`](#syscalls), [`yara`](#yara), [`crypto`](#crypto), [`triage`](#triage)
+- [Triage et identification](#triage-et-identification) —[`identify`](#identify), [`cpu_guess`](#cpu_guess), [`hashes`](#hashes), [`yara_gen`](#yara_gen), [`deobfuscate`](#deobfuscate), [`iocs`](#iocs), [`find_keys`](#find_keys), [`api_hashes`](#api_hashes), [`syscalls`](#syscalls), [`yara`](#yara), [`sigma`](#sigma), [`crypto`](#crypto), [`triage`](#triage)
 - [Émulation](#émulation) —[`coverage`](#coverage), [`hooks`](#hooks), [`emulate`](#emulate), [`solve`](#solve)
 - [Modification](#modification) —[`assemble`](#assemble), [`patch`](#patch)
 - [Comparaison](#comparaison) —[`image_diff`](#image_diff), [`har_diff`](#har_diff), [`diff`](#diff), [`diff_function`](#diff_function), [`similar`](#similar), [`port_names`](#port_names)
@@ -990,6 +990,25 @@ Analyse avec des règles YARA (moteur YARA-X embarqué) : règles en texte, fich
 revelix yara cible
 ```
 
+<a id="sigma"></a>
+### `sigma` — Règles Sigma
+
+Chasse hors ligne avec des règles Sigma (YAML : texte, fichier ou dossier, par exemple le dépôt SigmaHQ), et pipelines pySigma facultatifs (renommage de champs…), sur un journal : Windows (EVTX ; XML de Splunk ou wevtutil ; JSON evtx_dump, Velociraptor, Winlogbeat, NXLog), Sysmon pour Linux, auditd, audit Kubernetes, nuage en JSON (AWS CloudTrail, Google Cloud, Azure, Okta, Microsoft 365, GitHub, Bitbucket), Zeek, serveur web (Apache, Nginx, IIS), proxy (Squid, W3C), clé=valeur (FortiGate) ou texte ; gzip accepté. Correspondances par règle et niveau, techniques ATT&CK, événements en exemple ; règles non applicables, non prises en charge (agrégations, corrélations), sources et champs absents du journal, lignes non lues : tout est compté et dit.
+
+| Paramètre | Type | Défaut | Description |
+|---|---|---|---|
+| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `rules` | string |  | règles Sigma en YAML |
+| `file` | string |  | fichier ou dossier de règles (.yml, .yaml) |
+| `pipeline` | liste de string |  | pipelines pySigma (fichiers YAML) : renommage de champs, conditions ajoutées, changement de source |
+| `level` | `informational` · `low` · `medium` · `high` · `critical` | `"informational"` | niveau minimal |
+| `examples` | integer | `5` | événements montrés par règle |
+| `max` | integer | `50000` | fichiers de règles au maximum |
+
+```sh
+revelix sigma cible
+```
+
 <a id="crypto"></a>
 ### `crypto` — Cryptographie ⭐
 
@@ -1354,7 +1373,8 @@ Raccourci LNK, ruche de registre, journal EVTX, minidump, journal USN ; vidage m
 |---|---|---|---|
 | `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
 | `as` | `auto` · `lnk` · `registry` · `evtx` · `minidump` · `core` · `usn` · `ips` | `"auto"` | format |
-| `key` | string |  | clé de registre |
+| `key` | string |  | clé de registre, ou identifiant d’un événement EVTX (XML entier) |
+| `value` | string |  | nom d’une valeur de la clé : donnée entière |
 | `filter` | string |  | regex |
 | `offset` | integer | `0` | décalage (min 0) |
 | `limit` | integer | `100` | nombre (min 1, max 200000) |

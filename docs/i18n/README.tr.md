@@ -11,7 +11,7 @@
 
 Her türlü ikili dosyayı derlemeden geri çevirin, inceleyin ve açıklayın — yerel kod, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, ürün yazılımı ve 300'den fazla dosya biçimi — tek bir motorla; MCP sunucusu, komut satırı ve web arayüzü olarak sunulur. Her şey yerelde çalışır.
 
-[isneoz1](https://github.com/isneoz1) tarafından oluşturuldu ve sürdürülüyor · özgür ve açık kaynak (MIT) · sürüm 2.5.0 · 135 araç
+[isneoz1](https://github.com/isneoz1) tarafından oluşturuldu ve sürdürülüyor · özgür ve açık kaynak (MIT) · sürüm 2.5.0 · 136 araç
 
 > Bu sayfa yapay zekâ yardımıyla yapılmış bir çeviridir: esas alınan metin İngilizce README'dir, düzeltmeler memnuniyetle karşılanır. Revelix'in arayüzü ve araç çıktıları Fransızcadır.
 

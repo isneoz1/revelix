@@ -11,7 +11,7 @@
 
 反組譯、探索並解釋任何二進位檔——原生程式碼、Rust、.NET、Java/Android、iOS、Python、WebAssembly、Go、韌體以及 300 多種檔案格式——只需一個引擎，以 MCP 伺服器、命令列與網頁介面三種方式提供。一切都在本機執行。
 
-由 [isneoz1](https://github.com/isneoz1) 建立並維護 · 免費開源（MIT） · 版本 2.5.0 · 135 個工具
+由 [isneoz1](https://github.com/isneoz1) 建立並維護 · 免費開源（MIT） · 版本 2.5.0 · 136 個工具
 
 > 本頁面是在 AI 協助下完成的翻譯：以英文 README 為準，歡迎指正。Revelix 的介面與工具輸出為法文。
 

@@ -11,7 +11,7 @@
 
 Descompile, explore e explique qualquer binário — código nativo, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware e mais de 300 formatos de arquivo — com um único motor, oferecido como servidor MCP, linha de comando e interface web. Tudo roda localmente.
 
-Criado e mantido por [isneoz1](https://github.com/isneoz1) · livre e de código aberto (MIT) · versão 2.5.0 · 135 ferramentas
+Criado e mantido por [isneoz1](https://github.com/isneoz1) · livre e de código aberto (MIT) · versão 2.5.0 · 136 ferramentas
 
 > Esta página é uma tradução feita com ajuda de IA: o README em inglês é a referência e correções são bem-vindas. A interface e as saídas das ferramentas do Revelix estão em francês.
 

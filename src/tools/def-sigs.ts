@@ -1,5 +1,5 @@
 // Empreintes (cryptographiques et floues), signatures d'octets uniques et règles YARA générées puis vérifiées.
-import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { crc32 } from 'node:zlib';
 import { basename, join, relative } from 'node:path';
@@ -10,6 +10,7 @@ import type { Func } from '../native/analyze.ts';
 import type { Program } from '../native/program.ts';
 import { TARGET } from './def-session.ts';
 import { yaraScan } from './def-triage.ts';
+import { walkDir, walkLimits } from '../util/files.ts';
 import { ssdeep, ssdeepCompare, tlsh, tlshDiff, richHash, isSsdeep, isTlsh, SsdeepStream, TlshStream } from '../native/fuzzy.ts';
 import { maskedCode, prefix, fixedCount, findMasked, trimWild, sigFormats, yaraHex, parseSig, type MaskMode, type Masked } from '../native/sigs.ts';
 import { authentihash, peChecksum } from '../formats/pe.ts';
@@ -22,18 +23,6 @@ import { writeNew } from '../util/write.ts';
 const MODES = ['strict', 'normal', 'loose'] as const;
 const MODE = t.oneOf(MODES, 'jokers : strict (adresses et appels lointains), normal (+ tous les sauts), loose (+ toutes les constantes)', { def: 'normal' });
 const hash = (alg: string, b: Uint8Array) => createHash(alg).update(b).digest('hex');
-function files(dir: string, max: number, out: string[] = [], depth = 0): string[] {
-  if (depth > 16) return out;
-  let names: string[];
-  try { names = readdirSync(dir); } catch { return out; }
-  for (const n of names) {
-    if (out.length >= max) break;
-    const f = join(dir, n);
-    let st; try { st = statSync(f); } catch { continue; }
-    if (st.isDirectory()) files(f, max, out, depth + 1); else if (st.isFile()) out.push(f);
-  }
-  return out;
-}
 const MAX_FILE = 512 << 20;
 function readSome(f: string): Buffer | null { try { const st = statSync(f); return st.size > MAX_FILE ? null : readFileSync(f); } catch { return null; } }
 
@@ -304,7 +293,7 @@ function streamDigests(f: string): { taille: number; sha256: string; ssdeep: str
 function folder(a: any, c: Ctx) {
   const root = c.session.path(a.path);
   if (!existsSync(root) || !statSync(root).isDirectory()) throw new InputError(`Dossier introuvable : ${root}`);
-  const list = files(root, a.max), rows: any[] = [], skipped: string[] = [];
+  const w = walkDir(root, a.max), list = w.files, rows: any[] = [], skipped: string[] = [];
   for (let i = 0; i < list.length; i++) {
     if (c.signal.aborted) break;
     c.progress(i, list.length, relative(root, list[i]));
@@ -328,11 +317,17 @@ function folder(a: any, c: Ctx) {
   pairs.sort((m, n) => (m.d ?? 999) - (n.d ?? 999) || n.s - m.s);
   return {
     data: {
-      dossier: root, fichiers: rows.length, groupes_semblables: g.length ? g.slice(0, 100) : 'aucun fichier semblable à un autre',
+      dossier: root, fichiers: rows.length, groupes_semblables: g.length ? g : 'aucun fichier semblable à un autre',
       paires_proches: pairs.slice(0, 60).map((q) => ({ a: rows[q.a].fichier, b: rows[q.b].fichier, tlsh_distance: q.d ?? '—', ssdeep_score: q.s })),
-      empreintes: rows.slice(0, 2000).map((r) => ({ ...r, tlsh: r.tlsh ?? '—' })),
+      empreintes: rows.map((r) => ({ ...r, tlsh: r.tlsh ?? '—' })),
     },
-    limits: [...(list.length >= a.max ? [`${a.max} fichiers au plus (max)`] : []), ...(skipped.length ? [`${skipped.length} fichier(s) illisible(s) (droits d’accès) : ${skipped.slice(0, 5).join(', ')}`] : [])],
+    limits: [
+      ...walkLimits(w, a.max),
+      ...(skipped.length ? [`${skipped.length} fichier(s) illisible(s) (droits d’accès) : ${skipped.join(', ')}`] : []),
+      ...(rows.length + skipped.length < list.length ? [`calcul interrompu avant la fin : ${list.length - rows.length - skipped.length} fichier(s) non traité(s)`] : []),
+      // Les paires peuvent être en nombre quadratique : les plus proches sont montrées, et toutes comptent dans les groupes
+      ...(pairs.length > 60 ? [`${pairs.length} paires proches : les 60 plus proches sont montrées, toutes sont comptées dans groupes_semblables`] : []),
+    ],
   };
 }
 
@@ -387,15 +382,16 @@ function yaraGen(a: any, c: Ctx) {
   let pool = [...strs, ...codes];
   const inTarget = matched(pool, x.data);
   pool = pool.filter((q) => inTarget.hit.has(q.id) && !inTarget.bad.has(q.id));
-  const good: string[] = a.exclude ? files(c.session.path(a.exclude), a.max) : [];
+  const gw = a.exclude ? walkDir(c.session.path(a.exclude), a.max) : null, good = gw ? gw.files : [];
   // La cible elle-même peut se trouver dans le dossier des fichiers sains : on l'ignore.
   const isSelf = (b: Buffer) => b.length === x.data.length && hash('sha256', b) === x.sha256;
   // YARA-X analyse en mémoire : un fichier sain de plus de 512 Mio n'est pas examiné, et c'est dit dans le résultat.
   const tooBig = new Set<string>();
   if (a.exclude && !good.length) throw new InputError(`Aucun fichier dans « ${a.exclude} ».`);
   const dropped = new Map<string, string>();
+  let filterStopped = false;
   for (let i = 0; i < good.length && pool.length; i++) {
-    if (c.signal.aborted) break;
+    if (c.signal.aborted) { filterStopped = true; break; }
     c.progress(i, good.length, `fichiers sains : ${basename(good[i])}`);
     const b = readSome(good[i]);
     if (!b) { tooBig.add(good[i]); continue; }
@@ -449,12 +445,12 @@ function yaraGen(a: any, c: Ctx) {
     writeNew(o, rule);
     written = o;
   }
-  const verif = { cible: 'reconnue (compilée et vérifiée par YARA-X)', ...(good.length ? { fichiers_sains: `${good.length} analysés, ${fp.length} faux positif(s)${fp.length ? ' : ' + fp.slice(0, 5).join(', ') : ''}`, candidats_ecartes: dropped.size, ...(tooBig.size ? { non_examines: `${tooBig.size} fichier(s) de plus de 512 Mio ou illisible(s) : ${[...tooBig].slice(0, 3).map((g) => relative(c.session.path(a.exclude), g)).join(', ')}` } : {}) } : { fichiers_sains: 'non vérifié (exclude=dossier pour écarter les faux positifs)' }) };
+  const verif = { cible: 'reconnue (compilée et vérifiée par YARA-X)', ...(good.length ? { fichiers_sains: `${good.length - tooBig.size} analysés${tooBig.size ? ` sur ${good.length}` : ''}, ${fp.length} faux positif(s)${fp.length ? ' : ' + fp.join(', ') : ''}`, candidats_ecartes: dropped.size, ...(tooBig.size ? { non_examines: `${tooBig.size} fichier(s) de plus de 512 Mio ou illisible(s) : ${[...tooBig].map((g) => relative(c.session.path(a.exclude), g)).join(', ')}` } : {}) } : { fichiers_sains: 'non vérifié (exclude=dossier pour écarter les faux positifs)' }) };
   const detail = { chaines: S.map((q) => ({ id: '$' + q.id, valeur: q.text, raison: q.why, ou: q.at })), motifs_de_code: C.map((q) => ({ id: '$' + q.id, fonction: q.why.replace(/^code de /, ''), octets_fixes: q.fixed, ou: q.at })), verification: verif, ...(written ? { fichier: written } : {}) };
   return {
     text: `${rule}\n${render(detail)}`,
     data: { regle: name, texte: rule, ...detail },
-    limits: [...(inTarget.bad.size ? [`${inTarget.bad.size} motif(s) refusé(s) par YARA-X`] : []), ...(fp.length ? ['des faux positifs restent : ajoutez des fichiers à exclude ou augmentez strings'] : [])],
+    limits: [...(inTarget.bad.size ? [`${inTarget.bad.size} motif(s) refusé(s) par YARA-X`] : []), ...(fp.length ? ['des faux positifs restent : ajoutez des fichiers à exclude ou augmentez strings'] : []), ...(gw ? walkLimits(gw, a.max, 'fichiers sains') : []), ...(filterStopped ? ['tri des candidats interrompu : la règle a tout de même été vérifiée sur chaque fichier sain'] : [])],
     next: ['yara'],
   };
 }

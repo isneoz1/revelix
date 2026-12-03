@@ -11,7 +11,7 @@
 
 Rudisha nyuma (dekompaili), chunguza na eleza faili lolote la binari — msimbo asilia, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, programu dhibiti na zaidi ya miundo 300 ya faili — kwa injini moja, inayotolewa kama seva ya MCP, mstari wa amri na kiolesura cha wavuti. Kila kitu kinaendeshwa kwenye kompyuta yako.
 
-Imeundwa na kutunzwa na [isneoz1](https://github.com/isneoz1) · bure na chanzo huria (MIT) · toleo 2.5.0 · 135 zana
+Imeundwa na kutunzwa na [isneoz1](https://github.com/isneoz1) · bure na chanzo huria (MIT) · toleo 2.5.0 · 136 zana
 
 > Ukurasa huu ni tafsiri iliyofanywa kwa msaada wa AI: README ya Kiingereza ndiyo marejeo, na masahihisho yanakaribishwa. Kiolesura na matokeo ya zana za Revelix yako kwa Kifaransa.
 
