@@ -1,4 +1,4 @@
-// Arbre syntaxique Python et impression du code source.
+// Python syntax tree and source code printing.
 import { pyRepr, pyStr, PyTuple, PySet, PyBytes, PyFloat, PyComplex, isCode, type PyCode } from './pyc.ts';
 
 export type E = { k: string; [x: string]: any };
@@ -40,11 +40,11 @@ function raw(e: E): [string, number] {
     case 'iter': return raw(e.e);
     case 'import': return [`__import__(${JSON.stringify(e.mod)})`, P.post];
     case 'impfrom': return raw({ k: 'attr', o: e.m, n: e.n });
-    case 'func': return [hook ? hook(e) : `<fonction ${e.code.name}>`, P.lambda];
-    case 'class': return [`<classe ${e.name}>`, P.atom];
+    case 'func': return [hook ? hook(e) : `<function ${e.code.name}>`, P.lambda];
+    case 'class': return [`<class ${e.name}>`, P.atom];
     case 'exc': return ['__exc__', P.atom];
     case 'excmatch': return [`isinstance(__exc__, ${ex(e.t)})`, P.post];
-    case 'complist': return [`__liste${e.id}__`, P.atom];
+    case 'complist': return [`__list${e.id}__`, P.atom];
     case 'tmp': return [e.id, P.atom];
     case 'raw': return [e.s, P.post];
     case 'upitem': return [`${ex(e.u.src, P.post)}[${e.i}]`, P.post];
@@ -68,7 +68,7 @@ function fstr(parts: E[], t = false): string {
     if (x.k === 'fval') { let e = ex(x.e, P.tern); if (e.startsWith('{')) e = ` ${e}`; if (x.e.k === 'lambda' || x.e.k === 'walrus') e = `(${e})`; body += `{${e}${x.conv ? '!' + x.conv : ''}${x.spec ? ':' + (x.spec.k === 'const' ? lit(String(x.spec.v)) : x.spec.k === 'fstr' ? fstr(x.spec.parts).slice(2, -1) : `{${ex(x.spec)}}`) : ''}}`; continue; }
     body += `{${ex(x, P.tern)}}`;
   }
-  // Choix des guillemets : les expressions internes peuvent en contenir
+  // Choice of quotes: the inner expressions can contain some
   const q = !body.includes("'") ? "'" : !body.includes('"') ? '"' : !body.includes("'''") ? "'''" : '"""';
   if (q.length === 1) return `${t ? 't' : 'f'}${q}${body}${q}`;
   return `${t ? 't' : 'f'}${q}${body}${q}`;
@@ -100,9 +100,9 @@ export function stmts(l: S[], ind: string, o: Fmt): string[] {
       }
       case 'while': out.push(`${ind}while ${ex(s.c)}:`, ...block(s.body)); if (s.else?.length) out.push(`${ind}else:`, ...block(s.else)); break;
       case 'for': out.push(`${ind}${s.async ? 'async ' : ''}for ${target(s.t)} in ${s.it.k === 'tuple' && s.it.items.length > 1 ? ex(s.it).slice(1, -1) : ex(s.it)}:`, ...block(s.body)); if (s.else?.length) out.push(`${ind}else:`, ...block(s.else)); break;
-      case 'try': out.push(`${ind}try:`, ...block(s.body)); for (const h of s.handlers) out.push(`${ind}except${h.group ? '*' : ''}${h.t ? ` ${ex(h.t)}${h.name ? ` as ${h.name}` : ''}` : ''}:`, ...block(h.body)); if (s.else?.length) out.push(`${ind}else:`, ...block(s.else)); if (s.fin) out.push(`${ind}finally:`, ...block(s.fin)); break;
+      case 'try': out.push(`${ind}try:`, ...block(s.body)); for (const h of s.handlers) out.push(`${ind}except${h.group ? '*' : ''}${h.t ? ` ${ex(h.t)}${h.name ? ` as ${h.name}` : ''}` : ''}:`, ...block(h.body)); if (s.else?.length) out.push(`${ind}else:`, ...block(s.else)); if (s.end) out.push(`${ind}finally:`, ...block(s.end)); break;
       case 'with': out.push(`${ind}${s.async ? 'async ' : ''}with ${s.items.map((x: any) => `${ex(x.e, x.as ? 1 : 0)}${x.as ? ` as ${x.as.k === 'tuple' ? `(${target(x.as)})` : target(x.as)}` : ''}`).join(', ')}:`, ...block(s.body)); break;
-      case 'append': out.push(`${ind}${s.kind === 'map' ? `__liste${s.id}__[${ex(s.key)}] = ${ex(s.e)}` : `__liste${s.id}__.${s.kind === 'set' ? 'add' : 'append'}(${ex(s.e)})`}`); break;
+      case 'append': out.push(`${ind}${s.kind === 'map' ? `__list${s.id}__[${ex(s.key)}] = ${ex(s.e)}` : `__list${s.id}__.${s.kind === 'set' ? 'add' : 'append'}(${ex(s.e)})`}`); break;
       case 'comment': out.push(`${ind}# ${s.text}`); break;
       case 'withexit': break;
       default: out.push(`${ind}# ${s.k}`);
@@ -112,7 +112,7 @@ export function stmts(l: S[], ind: string, o: Fmt): string[] {
 }
 function decorated(v: E): { f: E; deco: E[] } | null { const deco: E[] = []; let x = v; for (;;) { if (x.k === 'func' || x.k === 'class') return { f: x, deco }; if (x.k === 'call' && x.args.length === 1 && !x.args[0].star && !x.args[0].kw && x.decoCall !== false) { deco.push(x.f); x = x.args[0].e; continue; } return null; } }
 export function doc(v: string, ind: string): string { if (v.includes('\n')) { const s = v.replace(/\\/g, '\\\\').replace(/"""/g, '\\"\\"\\"'); void ind; return `"""${s}${s.endsWith('"') ? '\\' : ''}"""`.replace(/"\\"""$/, '\\""""'); } const s = v.replace(/\\/g, '\\\\').replace(/"""/g, '\\"\\"\\"').replace(/[\x00-\x08\x0b-\x1f]/g, (c) => '\\x' + c.charCodeAt(0).toString(16).padStart(2, '0')).replace(/\t/g, '\\t').replace(/\r/g, '\\r'); return s.endsWith('"') ? pyStr(v) : `"""${s}"""`; }
-/** Constante composée → expression. */
+/** Compound constant → expression. */
 export function constExpr(v: any): E { if (v instanceof PyTuple) return { k: 'const', v }; return { k: 'const', v }; }
 export const isPure = (e: E): boolean => { switch (e.k) { case 'const': case 'name': case 'tmp': case 'null': case 'self': case 'saved': case 'iter': return true; case 'tuple': case 'list': return e.items.every(isPure); case 'un': return isPure(e.e); } return false; };
 export type { PyCode };

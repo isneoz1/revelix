@@ -28,7 +28,7 @@ jobs:
           - os: ubuntu-latest
             node: 22
     steps:
-      # Actions épinglées par empreinte de commit (Dependabot les tient à jour)
+      # Actions pinned by commit hash (Dependabot keeps them up to date)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -38,9 +38,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      # Vrais fichiers pour les essais qui en ont besoin : bibliothèque standard de Rust (bitcode LLVM, Mach-O signés)
-      # et assemblée .NET Newtonsoft.Json (MIT, signée Authenticode), tirées de leurs archives officielles ;
-      # aucun essai n'est ainsi laissé de côté.
+      # Real files for the tests that need them: the Rust standard library (LLVM bitcode, signed Mach-O)
+      # and the Newtonsoft.Json .NET assembly (MIT, Authenticode-signed), taken from their official archives;
+      # so no test is left out.
       - name: Real-file samples (official Rust and NuGet archives)
         shell: bash
         run: |

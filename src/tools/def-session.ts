@@ -1,7 +1,7 @@
-// Outils de session, preuves, questions ouvertes et connaissances.
+// Session tools, evidence, open questions and knowledge.
 import { t, InputError } from '../core/schema.ts';
 import type { Registry, Tool } from '../core/registry.ts';
-import { human, entropy, hexdump, parsePattern, findPattern } from '../util/bin.ts';
+import { human, entropy, hexdump, parsePattern, findPattern, sizeText } from '../util/bin.ts';
 import { tokens } from '../core/render.ts';
 import { GROUPS } from '../core/registry.ts';
 import type { Target } from '../core/session.ts';
@@ -14,15 +14,16 @@ import { denoAt } from '../formats/deno.ts';
 import { packedOf } from '../archive/archive.ts';
 import type { Packed } from '../formats/packed.ts';
 import { writeNew } from '../util/write.ts';
+import { plural } from '../util/cut.ts';
 
-/** Valeur d'un type C lue en mémoire : champs, éléments, pointeurs résolus, énumérations nommées. */
+/** Value of a C type read from memory: fields, elements, resolved pointers, named enumerations. */
 function typedValue(x: Target, at: number, t0: CType, depth: number, budget: { n: number }): any {
   const p = x.program, db = p.types, t = strip(t0), le = p.arch.le;
   if (++budget.n > 4000) return '…';
   const bytes = (n: number) => p.read(at, n);
   const int = (n: number, signed: boolean): number | string => {
     const b = bytes(n);
-    if (!b || b.length < n) return '(non mappé)';
+    if (!b || b.length < n) return '(not mapped)';
     const dv = new DataView(b.buffer, b.byteOffset, n);
     if (n === 1) return signed ? dv.getInt8(0) : dv.getUint8(0);
     if (n === 2) return signed ? dv.getInt16(0, le) : dv.getUint16(0, le);
@@ -33,7 +34,7 @@ function typedValue(x: Target, at: number, t0: CType, depth: number, budget: { n
   switch (t.k) {
     case 'void': return null;
     case 'base': {
-      if (t.meta === 'float') { const b = bytes(t.size); if (!b || b.length < t.size) return '(non mappé)'; const dv = new DataView(b.buffer, b.byteOffset, t.size); return t.size === 4 ? dv.getFloat32(0, le) : t.size === 8 ? dv.getFloat64(0, le) : '0x' + Buffer.from(b).toString('hex'); }
+      if (t.meta === 'float') { const b = bytes(t.size); if (!b || b.length < t.size) return '(not mapped)'; const dv = new DataView(b.buffer, b.byteOffset, t.size); return t.size === 4 ? dv.getFloat32(0, le) : t.size === 8 ? dv.getFloat64(0, le) : '0x' + Buffer.from(b).toString('hex'); }
       if (t.meta === 'bool') return int(t.size, false) !== 0;
       const v = int(t.size, t.meta === 'int');
       if (t.char && typeof v === 'number' && v >= 0x20 && v < 0x7f) return `${v} '${String.fromCharCode(v)}'`;
@@ -42,57 +43,57 @@ function typedValue(x: Target, at: number, t0: CType, depth: number, budget: { n
     case 'enum': { const v = int(t.size, t.signed); if (typeof v !== 'number') return v; const hit = t.values.find(([, k]) => Number(k) === v); return hit ? `${hit[0]} (${v})` : v; }
     case 'ptr': {
       const v = p.ptr(at);
-      if (v <= 0) return v === 0 ? 'NULL' : '(non mappé)';
-      const to = strip(t.to), out: any = { valeur: p.fmt(v) };
+      if (v <= 0) return v === 0 ? 'NULL' : '(not mapped)';
+      const to = strip(t.to), out: any = { value: p.fmt(v) };
       if (p.mapped(v)) {
         const nm = p.displayName(v) ?? (x.analysis.funcs.has(v) ? x.analysis.nameOf(v) : undefined);
-        if (nm) out.vers = nm;
-        if (to.k === 'base' && (to.char || to.utf) || to.k === 'void') { const s = stringAt(p, v, 1, 400); if (s) out.chaine = s.text; }
-        if (to.k === 'struct' && to.complete && depth < 1 && db.size(to) && db.size(to) <= 512) out.cible = typedValue(x, v, to, depth + 1, budget);
-      } else out.vers = '(hors image)';
+        if (nm) out.to = nm;
+        if (to.k === 'base' && (to.char || to.utf) || to.k === 'void') { const s = stringAt(p, v, 1, 400); if (s) out.string = s.text; }
+        if (to.k === 'struct' && to.complete && depth < 1 && db.size(to) && db.size(to) <= 512) out.target = typedValue(x, v, to, depth + 1, budget);
+      } else out.to = '(outside the image)';
       return out;
     }
     case 'array': {
       const of = strip(t.of), sz = db.size(of), n = Math.max(0, t.n);
       if (of.k === 'base' && (of.char || of.utf) && sz <= 4) {
         const b = bytes(n * sz);
-        if (!b) return '(non mappé)';
+        if (!b) return '(not mapped)';
         const s = sz === 1 ? Buffer.from(b).toString('latin1') : sz === 2 ? Buffer.from(b).toString('utf16le') : [...Array(Math.floor(b.length / 4))].map((_, i) => String.fromCodePoint(Math.min(0x10ffff, new DataView(b.buffer, b.byteOffset).getUint32(i * 4, le)))).join('');
         return s.replace(/\0[\s\S]*$/, '');
       }
       const out: any[] = [];
       for (let i = 0; i < Math.min(n, 256); i++) out.push(typedValue(x, at + i * sz, of, depth, budget));
-      if (n > 256) out.push(`… ${n - 256} éléments de plus`);
+      if (n > 256) out.push(`… ${n - 256} more elements`);
       return out;
     }
     case 'struct': {
-      if (!t.complete) return '(structure incomplète)';
+      if (!t.complete) return '(incomplete structure)';
       const out: any = {};
       for (const f of t.fields) {
-        const name = f.name || `champ_${f.off.toString(16)}`;
+        const name = f.name || `field_${f.off.toString(16)}`;
         if (f.bits) { const sz = db.size(f.type), v = int(sz, false); out[name] = typeof v === 'number' ? Math.floor(v / 2 ** (f.bitOff ?? 0)) % 2 ** f.bits : v; continue; }
         out[name] = typedValue(x, at + f.off, f.type, depth, budget);
       }
       return out;
     }
-    case 'func': return `(code à ${p.fmt(at)})`;
+    case 'func': return `(code at ${p.fmt(at)})`;
     default: return null;
   }
 }
 
-export const TARGET = t.str('cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante');
+export const TARGET = t.str('target: path, identifier (t1), name or hash; the current target by default');
 
-/** Identité courte d'une cible. */
+/** Short identity of a target. */
 export function identity(x: Target): any {
-  const d: any = { id: x.id, nom: x.name, type: `${x.ident.type} — ${x.ident.desc}`, taille: `${x.data.length} octets (${human(x.data.length)})`, sha256: x.sha256 };
+  const d: any = { id: x.id, name: x.name, type: `${x.ident.type} — ${x.ident.desc}`, size: `${sizeText(x.data.length)}`, sha256: x.sha256 };
   if (x.isNative) {
     try {
       const p = x.program;
-      d.architecture = `${p.arch.display}, ${p.arch.bits} bits, ${p.arch.le ? 'petit' : 'gros'}-boutiste (${p.arch.lang})`;
+      d.architecture = `${p.arch.display}, ${plural(p.arch.bits, 'bit')}, ${p.arch.le ? 'little' : 'big'}-endian (${p.arch.lang})`;
       d.base = p.fmt(p.imageBase);
-      if (p.entry !== undefined) d.entree = p.fmt(p.entry);
+      if (p.entry !== undefined) d.entry = p.fmt(p.entry);
       d.segments = p.segs.length; d.imports = p.imports.length; d.exports = p.exports.length;
-    } catch (e: any) { d.remarque = e.message; }
+    } catch (e: any) { d.note = e.message; }
   }
   return d;
 }
@@ -105,7 +106,7 @@ const NEXT: Record<string, string[]> = {
   one: ['decode', 'unpack', 'iocs'], a3x: ['decode', 'unpack', 'iocs'], innosetup: ['decode', 'unpack'], glb: ['decode', 'unpack'], ktx: ['decode', 'unpack'], dds: ['decode', 'unpack'], bink: ['decode', 'unpack'], vkcache: ['decode'], labview: ['decode', 'unpack'], auditd: ['decode', 'iocs'], k8saudit: ['decode', 'iocs'],
   md: ['decode', 'unpack', 'functions', 'decompile'], n64: ['decode', 'unpack', 'functions', 'decompile'], nds: ['decode', 'unpack', 'functions'], xar: ['package', 'unpack'], esp: ['firmware', 'functions', 'strings'],
 };
-/** Cas qui priment sur le type : exécutable paqueté, installeur, vidage mémoire. */
+/** Cases that take precedence over the type: packed executable, installer, memory dump. */
 function special(x: Target): string[] | null {
   if (isCore(x.data)) return ['windows_artifact', 'find_keys', 'iocs', 'strings'];
   if ((x.ident.type === 'pe' || x.ident.type === 'elf' || x.ident.type === 'macho') && denoAt(x.data) >= 0) return ['decode', 'unpack', 'triage'];
@@ -116,26 +117,26 @@ const CAT: Record<string, string[]> = { archive: ['unpack', 'scan_embedded'], fi
 
 export const sessionTools: Tool[] = [
   {
-    name: 'open', group: 'session', title: 'Ouvrir une cible', core: true,
-    desc: 'Ouvre un fichier (tout format) : identité, empreintes, architecture et étapes conseillées. Binaire brut : préciser lang (ex. ARM:LE:32:Cortex) et base.',
-    input: { path: t.req('chemin du fichier'), arch: t.str('tranche d’un Mach-O universel (arm64, x86_64)'), lang: t.str('langage SLEIGH pour un binaire brut (voir languages)'), base: t.int('adresse de base d’un binaire brut'), entry: t.int('point d’entrée d’un binaire brut') },
+    name: 'open', group: 'session', title: 'Open a target', core: true,
+    desc: 'Opens a file (any format): identity, hashes, architecture and recommended steps. Raw binary: give lang (e.g. ARM:LE:32:Cortex) and base.',
+    input: { path: t.req('file path'), arch: t.str('slice of a universal Mach-O (arm64, x86_64)'), lang: t.str('SLEIGH language for a raw binary (see languages)'), base: t.int('base address of a raw binary'), entry: t.int('entry point of a raw binary') },
     run: (a, c) => {
       const x = c.session.open(a.path, Object.fromEntries(Object.entries({ arch: a.arch, lang: a.lang, base: a.base, entry: a.entry }).filter(([, v]) => v !== undefined)));
       const known = c.session.db.notes(x.sha256).length;
-      // Application emportée (Bun, pkg, nexe, Node SEA, .NET single-file, AutoIt, AutoHotkey, Inno Setup, Burn, PS2EXE) : dite dès
-      // l'ouverture. Un programme Delphi (formulaires) ou les ressources d'un assemblage .NET n'en sont pas une.
+      // Bundled application (Bun, pkg, nexe, Node SEA, .NET single-file, AutoIt, AutoHotkey, Inno Setup, Burn, PS2EXE): reported right at
+      // opening. A Delphi program (forms) or the resources of a .NET assembly are not one.
       let pk: Packed | null = null;
-      if (/^(pe|elf|macho|dotnet)$/.test(x.ident.type)) try { pk = packedOf(x.data, x.ident.type); if (pk?.kind === 'ressources .NET' || pk?.kind === 'Delphi') pk = null; } catch { pk = null; }
-      return { data: { ...identity(x), entropie: entropy(x.data.subarray(0, 8 << 20)), ...(pk ? { application_emportee: { forme: pk.kind, fichiers: pk.files.length, ...(pk.anomalies.length ? { anomalies: pk.anomalies.length } : {}) } } : {}), ...(known ? { annotations: `${known} annotation(s) retrouvée(s) d’une session précédente` } : {}) }, next: (pk ? ['decode', 'unpack', 'triage'] : null) ?? special(x) ?? NEXT[x.ident.type] ?? (x.isNative ? NEXT.elf : CAT[x.ident.category] ?? ['identify', 'strings', 'scan_embedded', 'cpu_guess']) };
+      if (/^(pe|elf|macho|dotnet)$/.test(x.ident.type)) try { pk = packedOf(x.data, x.ident.type); if (pk?.kind === '.NET resources' || pk?.kind === 'Delphi') pk = null; } catch { pk = null; }
+      return { data: { ...identity(x), entropy: entropy(x.data), ...(pk ? { bundled_app: { kind: pk.kind, files: pk.files.length, ...(pk.anomalies.length ? { anomalies: pk.anomalies.length } : {}) } } : {}), ...(known ? { annotations: `${plural(known, 'annotation')} recovered from a previous session` } : {}) }, next: (pk ? ['decode', 'unpack', 'triage'] : null) ?? special(x) ?? NEXT[x.ident.type] ?? (x.isNative ? NEXT.elf : CAT[x.ident.category] ?? ['identify', 'strings', 'scan_embedded', 'cpu_guess']) };
     },
   },
-  { name: 'targets', group: 'session', title: 'Cibles', core: true, desc: 'Liste les cibles ouvertes et celles déjà vues.', input: { known: t.bool('inclure les cibles des sessions passées', { def: false }) }, run: (a, c) => ({ data: { ouvertes: [...c.session.targets.values()].map((x) => ({ id: x.id, nom: x.name, type: x.ident.type, taille: x.data.length, courante: x === c.session.current, analysee: x.analyzed })), ...(a.known ? { connues: c.session.db.targets().map((x) => ({ nom: x.name, type: x.kind, sha: x.sha.slice(0, 12), chemin: x.path })) } : {}) } }) },
-  { name: 'close', group: 'session', title: 'Fermer une cible', desc: 'Ferme une cible et libère sa mémoire (annotations et preuves conservées).', input: { target: TARGET }, run: (a, c) => { const x = c.target(); c.session.close(x.id); return { data: { ferme: x.name } }; } },
-  { name: 'status', group: 'session', title: 'État', desc: 'État de Revelix : cibles, base de connaissances, moteurs, politique.', input: {}, run: (_a, c) => ({ data: { version: VERSION, node: process.version, cibles: c.session.targets.size, base: c.session.db.stats(), politique: c.session.policy, memoire: human(process.memoryUsage().rss), fichier: c.session.db.path } }) },
+  { name: 'targets', group: 'session', title: 'Targets', core: true, desc: 'Lists the open targets and those already seen.', input: { known: t.bool('include the targets of past sessions', { def: false }) }, run: (a, c) => ({ data: { open: [...c.session.targets.values()].map((x) => ({ id: x.id, name: x.name, type: x.ident.type, size: x.data.length, current: x === c.session.current, analyzed: x.analyzed })), ...(a.known ? { known: c.session.db.targets().map((x) => ({ name: x.name, type: x.kind, sha: x.sha.slice(0, 12), path: x.path })) } : {}) } }) },
+  { name: 'close', group: 'session', title: 'Close a target', desc: 'Closes a target and frees its memory (annotations and evidence kept).', input: { target: TARGET }, run: (a, c) => { const x = c.target(); c.session.close(x.id); return { data: { closed: x.name } }; } },
+  { name: 'status', group: 'session', title: 'Status', desc: 'Revelix status: targets, knowledge base, engines, policy.', input: {}, run: (_a, c) => ({ data: { version: VERSION, node: process.version, targets: c.session.targets.size, base: c.session.db.stats(), policy: c.session.policy, memory: human(process.memoryUsage().rss), file: c.session.db.path } }) },
   {
-    name: 'identify', group: 'triage', title: 'Identifier', core: true, desc: 'Identifie un fichier ou un dossier entier : format, empreintes, entropie.', input: { target: TARGET, path: t.str('dossier à inventorier'), limit: t.int('nombre maximal de fichiers', { def: 200 }) },
+    name: 'identify', group: 'triage', title: 'Identifier', core: true, desc: 'Identifies a file or a whole folder: format, hashes, entropy.', input: { target: TARGET, path: t.str('folder to inventory'), limit: t.int('maximum number of files', { def: 200 }) },
     run: async (a, c) => {
-      if (!a.path) { const x = c.target(); return { data: { ...identity(x), ...x.hashes, entropie: entropy(x.data.subarray(0, 16 << 20)) } }; }
+      if (!a.path) { const x = c.target(); return { data: { ...identity(x), ...x.hashes, entropy: entropy(x.data) } }; }
       const { readdirSync, statSync, openSync, readSync, closeSync } = await import('node:fs');
       const { join, relative } = await import('node:path');
       const { identify } = await import('../formats/identify.ts');
@@ -149,74 +150,74 @@ export const sessionTools: Tool[] = [
           const b = Buffer.alloc(Math.min(st.size, 1 << 20)), fd = openSync(p, 'r');
           try { readSync(fd, b, 0, b.length, 0); } finally { closeSync(fd); }
           const i = identify(b, n);
-          out.push({ fichier: relative(root, p), type: i.type, description: i.desc, taille: st.size });
+          out.push({ file: relative(root, p), type: i.type, description: i.desc, size: st.size });
         }
       };
-      if (statSync(root).isDirectory()) walk(root, 0); else throw new InputError('« path » doit être un dossier ; pour un fichier, utilisez target.');
-      return { data: out, limits: out.length >= a.limit ? [`liste limitée à ${a.limit} fichiers`] : [] };
+      if (statSync(root).isDirectory()) walk(root, 0); else throw new InputError('“path” must be a folder; for a file, use target.');
+      return { data: out, limits: out.length >= a.limit ? [`list limited to ${plural(a.limit, 'file')}`] : [] };
     },
   },
   {
-    name: 'read', group: 'data', title: 'Lire des octets', core: true, desc: 'Lit la mémoire ou le fichier : hexadécimal, entiers, chaînes, pointeurs ; ou applique un type C à l’adresse (type=« IMAGE_DOS_HEADER », « struct foo[4] »…) et montre chaque champ.', input: { target: TARGET, at: t.req('adresse, nom, ou file:0x… (décalage dans le fichier)'), size: t.int('octets', { def: 128, min: 1, max: 65536 }), as: t.oneOf(['hex', 'u8', 'u16', 'u32', 'u64', 'f32', 'f64', 'ptr', 'string', 'utf16', 'base64'], 'interprétation', { def: 'hex' }), type: t.str('type C appliqué à l’adresse (struct, union, tableau, pointeur, énumération…) ; types définis par « types » ou connus (Win32, libc, JNI)') },
+    name: 'read', group: 'data', title: 'Read bytes', core: true, desc: 'Reads memory or the file: hexadecimal, integers, strings, pointers; or applies a C type at the address (type=“IMAGE_DOS_HEADER”, “struct foo[4]”…) and shows each field.', input: { target: TARGET, at: t.req('address, name, or file:0x… (offset in the file)'), size: t.int('bytes', { def: 128, min: 1, max: 65536 }), as: t.oneOf(['hex', 'u8', 'u16', 'u32', 'u64', 'f32', 'f64', 'ptr', 'string', 'utf16', 'base64'], 'interpretation', { def: 'hex' }), type: t.str('C type applied at the address (struct, union, array, pointer, enumeration…); types defined with “types” or known ones (Win32, libc, JNI)') },
     run: (a, c) => {
       const x = c.target();
       if (a.type) {
-        if (!x.isNative || /^(?:file|off|fichier):/i.test(a.at)) throw new InputError('type= s’applique à une adresse d’une cible native (PE, ELF, Mach-O, binaire brut).');
+        if (!x.isNative || /^(?:file|off):/i.test(a.at)) throw new InputError('type= applies to an address of a native target (PE, ELF, Mach-O, raw binary).');
         const p = x.program, at = x.addr(a.at);
         let ty: CType;
-        try { ty = p.types.parseType(a.type); } catch (e: any) { throw new InputError(`Type illisible « ${a.type} » : ${e.message}`); }
+        try { ty = p.types.parseType(a.type); } catch (e: any) { throw new InputError(`Unreadable type “${a.type}”: ${e.message}`); }
         const size = p.types.size(ty);
-        if (!size) throw new InputError(`Type « ${a.type} » de taille inconnue (déclaration incomplète ?). Définir la structure avec « types ».`);
-        if (!p.read(at, Math.min(size, 1))) throw new InputError(`Adresse ${p.fmt(at)} non mappée.`);
-        return { data: { adresse: p.fmt(at), type: p.types.fmt(ty), taille: size, valeur: typedValue(x, at, ty, 0, { n: 0 }) } };
+        if (!size) throw new InputError(`Type “${a.type}” of unknown size (incomplete declaration?). Define the structure with “types”.`);
+        if (!p.read(at, Math.min(size, 1))) throw new InputError(`Address ${p.fmt(at)} not mapped.`);
+        return { data: { address: p.fmt(at), type: p.types.fmt(ty), size: size, value: typedValue(x, at, ty, 0, { n: 0 }) } };
       }
-      const fo = /^(?:file|off|fichier):/i.test(a.at) || !x.isNative;
+      const fo = /^(?:file|off):/i.test(a.at) || !x.isNative;
       if (fo) {
         const o = Number(String(a.at).replace(/^\w+:/, ''));
         const b = x.data.subarray(o, o + a.size);
-        if (!b.length) throw new InputError('Décalage hors du fichier.');
+        if (!b.length) throw new InputError('Offset outside the file.');
         return { text: a.as === 'base64' ? Buffer.from(b).toString('base64') : a.as === 'string' ? Buffer.from(b).toString('utf8') : hexdump(b, o) };
       }
       const p = x.program, at = x.addr(a.at), b = p.read(at, a.size);
-      if (!b) throw new InputError(`Adresse ${p.fmt(at)} non mappée.`);
+      if (!b) throw new InputError(`Address ${p.fmt(at)} not mapped.`);
       if (a.as === 'hex') return { text: hexdump(b, p.va(at)) };
       if (a.as === 'string') return { text: p.cstr(at, a.size) };
       if (a.as === 'utf16') return { text: p.wstr(at, a.size) };
       if (a.as === 'base64') return { text: Buffer.from(b).toString('base64') };
-      if (a.as === 'ptr') { const out: any[] = []; for (let i = 0; i + p.psize <= b.length; i += p.psize) { const v = p.ptr(at + i); out.push({ adresse: p.fmt(at + i), valeur: p.fmt(Math.max(0, v)), vers: v > 0 && p.mapped(v) ? x.analysis.nameOf(v) : '' }); } return { data: out }; }
+      if (a.as === 'ptr') { const out: any[] = []; for (let i = 0; i + p.psize <= b.length; i += p.psize) { const v = p.ptr(at + i); out.push({ address: p.fmt(at + i), value: p.fmt(Math.max(0, v)), to: v > 0 && p.mapped(v) ? x.analysis.nameOf(v) : '' }); } return { data: out }; }
       const n = { u8: 1, u16: 2, u32: 4, u64: 8, f32: 4, f64: 8 }[a.as as 'u8'], dv = new DataView(b.buffer, b.byteOffset, b.length), le = p.arch.le, v: any[] = [];
       for (let i = 0; i + n <= b.length; i += n) v.push(a.as === 'u8' ? b[i] : a.as === 'u16' ? dv.getUint16(i, le) : a.as === 'u32' ? dv.getUint32(i, le) : a.as === 'u64' ? '0x' + dv.getBigUint64(i, le).toString(16) : a.as === 'f32' ? dv.getFloat32(i, le) : dv.getFloat64(i, le));
-      return { data: { adresse: p.fmt(at), valeurs: v } };
+      return { data: { address: p.fmt(at), values: v } };
     },
   },
   {
-    name: 'search_bytes', group: 'data', title: 'Chercher des octets', desc: 'Cherche un motif hexadécimal (?? = libre), un texte ASCII/UTF-16 ou un entier dans le fichier.', input: { target: TARGET, hex: t.str('motif, ex. « 48 8b ?? 05 »'), text: t.str('texte'), utf16: t.bool('texte en UTF-16', { def: false }), limit: t.int('résultats', { def: 50 }) },
+    name: 'search_bytes', group: 'data', title: 'Search bytes', desc: 'Looks for a hexadecimal pattern (?? = any), an ASCII/UTF-16 text or an integer in the file.', input: { target: TARGET, hex: t.str('pattern, e.g. “48 8b ?? 05”'), text: t.str('text'), utf16: t.bool('text in UTF-16', { def: false }), limit: t.int('results', { def: 50 }) },
     run: (a, c) => {
       const x = c.target();
-      if (!a.hex && !a.text) throw new InputError('Indiquez hex ou text.');
+      if (!a.hex && !a.text) throw new InputError('Give hex or text.');
       const pat = a.hex ? parsePattern(a.hex) : { bytes: Buffer.from(a.text, a.utf16 ? 'utf16le' : 'utf8'), mask: new Uint8Array(Buffer.byteLength(a.text, a.utf16 ? 'utf16le' : 'utf8')).fill(0xff) };
       const out: any[] = [];
-      for (let i = 0; out.length < a.limit;) { const o = findPattern(x.data, pat, i); if (o < 0) break; const ad = x.isNative ? x.program.fromFileOff(o) : -1; const f = ad >= 0 && x.analyzed ? x.analysis.containing(ad) : undefined; out.push({ decalage: '0x' + o.toString(16), adresse: ad >= 0 ? x.program.fmt(ad) : '', fonction: f ? x.analysis.display(f) : '', octets: x.data.subarray(o, o + Math.min(16, pat.bytes.length + 8)).toString('hex') }); i = o + 1; }
-      return { data: out.length ? out : 'aucune occurrence' };
+      for (let i = 0; out.length < a.limit;) { const o = findPattern(x.data, pat, i); if (o < 0) break; const ad = x.isNative ? x.program.fromFileOff(o) : -1; const f = ad >= 0 && x.analyzed ? x.analysis.containing(ad) : undefined; out.push({ offset: '0x' + o.toString(16), address: ad >= 0 ? x.program.fmt(ad) : '', function: f ? x.analysis.display(f) : '', bytes: x.data.subarray(o, o + Math.min(16, pat.bytes.length + 8)).toString('hex') }); i = o + 1; }
+      return { data: out.length ? out : 'no occurrence' };
     },
   },
   {
-    name: 'evidence', group: 'knowledge', title: 'Preuves', core: true, desc: 'Relit une preuve (ev_…) par morceaux, ou liste les preuves de la cible.', input: { id: t.str('identifiant ev_…'), offset: t.int('décalage en caractères', { def: 0 }), size: t.int('caractères', { def: 24000 }), tool: t.str('filtrer par outil'), target: TARGET, limit: t.int('nombre', { def: 40 }) },
+    name: 'evidence', group: 'knowledge', title: 'Evidence', core: true, desc: 'Reads back a piece of evidence (ev_…) in chunks, or lists the target\'s evidence.', input: { id: t.str('ev_… identifier'), offset: t.int('offset in characters', { def: 0 }), size: t.int('characters', { def: 24000 }), tool: t.str('filter by tool'), target: TARGET, limit: t.int('count', { def: 40 }) },
     run: (a, c) => {
-      if (!a.id) { let sha: string | undefined; try { sha = c.target().sha256; } catch { /* toutes */ } return { data: c.session.db.listEvidence(sha, a.limit, a.tool).map((e) => ({ id: e.id, outil: e.tool, args: JSON.stringify(e.args).slice(0, 90), date: new Date(e.ts).toISOString().slice(0, 19), taille: e.size })), noEvidence: true }; }
+      if (!a.id) { let sha: string | undefined; try { sha = c.target().sha256; } catch { /* all */ } return { data: c.session.db.listEvidence(sha, a.limit, a.tool).map((e) => ({ id: e.id, tool: e.tool, args: JSON.stringify(e.args).slice(0, 90), date: new Date(e.ts).toISOString().slice(0, 19), size: e.size })), noEvidence: true }; }
       const e = c.session.db.evidence(a.id);
-      if (!e) throw new InputError(`Preuve inconnue : ${a.id}`);
+      if (!e) throw new InputError(`Unknown evidence: ${a.id}`);
       const body = typeof e.result === 'string' ? e.result : JSON.stringify(e.result, null, 1);
-      return { text: `${a.id} · ${e.tool} ${JSON.stringify(e.args)} · sha256 ${e.sha} · ${new Date(e.ts).toISOString()}\n${body.slice(a.offset, a.offset + a.size)}${body.length > a.offset + a.size ? `\n[reste ${body.length - a.offset - a.size} caractères, offset ${a.offset + a.size}]` : ''}`, noEvidence: true };
+      return { text: `${a.id} · ${e.tool} ${JSON.stringify(e.args)} · sha256 ${e.sha} · ${new Date(e.ts).toISOString()}\n${body.slice(a.offset, a.offset + a.size)}${body.length > a.offset + a.size ? `\n[${plural(body.length - a.offset - a.size, 'character')} left, offset ${a.offset + a.size}]` : ''}`, noEvidence: true };
     },
   },
-  { name: 'evidence_export', group: 'knowledge', title: 'Exporter les preuves', writes: true, desc: 'Écrit un lot JSON de toutes les preuves, annotations et questions de la cible.', input: { target: TARGET, path: t.req('fichier de sortie') }, run: async (a, c) => { const x = c.target(), db = c.session.db, { existsSync } = await import('node:fs'); const f = c.session.path(a.path); if (existsSync(f)) throw new InputError(`« ${f} » existe déjà : choisissez un autre nom.`); c.session.need('write', 'l’export'); const ev = db.listEvidence(x.sha256, 100000).map((e) => db.evidence(e.id)); writeNew(f, JSON.stringify({ format: 'revelix-evidence-1', target: { name: x.name, ...x.hashes, size: x.data.length, type: x.ident }, evidence: ev, notes: db.notes(x.sha256), unknowns: db.unknowns(x.sha256) }, null, 1)); return { data: { fichier: f, preuves: ev.length }, noEvidence: true }; } },
-  { name: 'unknown', group: 'knowledge', title: 'Questions ouvertes', core: true, desc: 'Registre des questions non résolues : ajouter, résoudre, lister.', input: { target: TARGET, add: t.str('nouvelle question'), id: t.int('question à mettre à jour'), status: t.oneOf(['ouverte', 'résolue', 'abandonnée'], 'nouvel état'), resolution: t.str('réponse'), evidence: t.str('preuve ev_…') }, run: (a, c) => { const x = c.target(), db = c.session.db; if (a.add) return { data: { id: db.addUnknown(x.sha256, a.add) }, noEvidence: true }; if (a.id !== undefined) { if (a.evidence && !db.evidence(a.evidence)) throw new InputError(`Preuve inconnue : ${a.evidence}`); if (a.status === 'résolue' && !a.resolution) throw new InputError('Une question résolue doit indiquer « resolution ».'); if (!db.updateUnknown(a.id, a.status ?? 'ouverte', a.resolution, a.evidence)) throw new InputError('Question inconnue.'); } return { data: db.unknowns(x.sha256).map((u) => ({ id: u.id, etat: u.status, question: u.question, reponse: u.resolution, preuve: u.evidence })), noEvidence: true }; } },
+  { name: 'evidence_export', group: 'knowledge', title: 'Export the evidence', writes: true, desc: 'Writes a JSON export of all the evidence, annotations and questions of the target.', input: { target: TARGET, path: t.req('output file') }, run: async (a, c) => { const x = c.target(), db = c.session.db, { existsSync } = await import('node:fs'); const f = c.session.path(a.path); if (existsSync(f)) throw new InputError(`“${f}” already exists: choose another name.`); c.session.need('write', 'the export'); const ev = db.listEvidence(x.sha256, 100000).map((e) => db.evidence(e.id)); writeNew(f, JSON.stringify({ format: 'revelix-evidence-1', target: { name: x.name, ...x.hashes, size: x.data.length, type: x.ident }, evidence: ev, notes: db.notes(x.sha256), unknowns: db.unknowns(x.sha256) }, null, 1)); return { data: { file: f, evidence: ev.length }, noEvidence: true }; } },
+  { name: 'unknown', group: 'knowledge', title: 'Open questions', core: true, desc: 'Register of unresolved questions: add, resolve, list.', input: { target: TARGET, add: t.str('new question'), id: t.int('question to update'), status: t.oneOf(['open', 'resolved', 'abandoned'], 'new state'), resolution: t.str('answer'), evidence: t.str('ev_… evidence') }, run: (a, c) => { const x = c.target(), db = c.session.db; if (a.add) return { data: { id: db.addUnknown(x.sha256, a.add) }, noEvidence: true }; if (a.id !== undefined) { if (a.evidence && !db.evidence(a.evidence)) throw new InputError(`Unknown evidence: ${a.evidence}`); if (a.status === 'resolved' && !a.resolution) throw new InputError('A resolved question must give “resolution”.'); if (!db.updateUnknown(a.id, a.status ?? 'open', a.resolution, a.evidence)) throw new InputError('Unknown question.'); } return { data: db.unknowns(x.sha256).map((u) => ({ id: u.id, state: u.status, question: u.question, response: u.resolution, evidence: u.evidence })), noEvidence: true }; } },
 ];
 
 export function metaTools(reg: Registry): Tool[] {
   return [
-    { name: 'tools', group: 'session', title: 'Catalogue', desc: 'Liste tous les outils par groupe.', input: { group: t.str('groupe') }, run: (a) => ({ text: Object.entries(GROUPS).filter(([g]) => !a.group || g === a.group).map(([g, n]) => { const l = reg.list((x) => x.group === g); return l.length ? `## ${n} (${g})\n${l.map((x) => `- ${x.name} — ${x.desc}`).join('\n')}` : ''; }).filter(Boolean).join('\n\n') }) },
-    { name: 'catalog_size', group: 'session', hidden: true, title: 'Taille', desc: 'Taille du catalogue en jetons.', input: {}, run: () => { const s = JSON.stringify(reg.list((x) => !!x.core).map((x) => ({ name: x.name, description: x.desc, inputSchema: reg.schema(x) }))); return { data: { jetons: tokens(s) } }; } },
+    { name: 'tools', group: 'session', title: 'Catalog', desc: 'Lists every tool by group.', input: { group: t.str('group') }, run: (a) => ({ text: Object.entries(GROUPS).filter(([g]) => !a.group || g === a.group).map(([g, n]) => { const l = reg.list((x) => x.group === g); return l.length ? `## ${n} (${g})\n${l.map((x) => `- ${x.name} — ${x.desc}`).join('\n')}` : ''; }).filter(Boolean).join('\n\n') }) },
+    { name: 'catalog_size', group: 'session', hidden: true, title: 'Size', desc: 'Size of the catalog in tokens.', input: {}, run: () => { const s = JSON.stringify(reg.list((x) => !!x.core).map((x) => ({ name: x.name, description: x.desc, inputSchema: reg.schema(x) }))); return { data: { tokens: tokens(s) } }; } },
   ];
 }

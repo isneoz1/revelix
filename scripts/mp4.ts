@@ -1,6 +1,6 @@
-// Conversion d'un MP4 fragmenté (sortie de MediaRecorder : moov vide puis moof/mdat) en MP4 classique : tables
-// d'échantillons complètes, durée exacte, moov placé avant les données (lecture immédiate et déplacement libre dans
-// un navigateur). Une seule piste vidéo, données recopiées sans réencodage.
+// Conversion of a fragmented MP4 (MediaRecorder output: empty moov then moof/mdat) into a classic MP4: complete
+// sample tables, exact duration, moov placed before the data (immediate playback and free seeking in
+// a browser). A single video track, data copied without re-encoding.
 
 interface Box { type: string; start: number; size: number; head: number }
 function boxes(b: Buffer, start: number, end: number): Box[] {
@@ -9,7 +9,7 @@ function boxes(b: Buffer, start: number, end: number): Box[] {
     let size = b.readUInt32BE(p), head = 8;
     const type = b.toString('latin1', p + 4, p + 8);
     if (size === 1) { size = Number(b.readBigUInt64BE(p + 8)); head = 16; } else if (size === 0) size = end - p;
-    if (size < head || p + size > end) throw new Error(`boîte MP4 invalide ${type} en ${p}`);
+    if (size < head || p + size > end) throw new Error(`invalid MP4 box ${type} at ${p}`);
     out.push({ type, start: p, size, head });
     p += size;
   }
@@ -23,7 +23,7 @@ const box = (type: string, ...parts: Buffer[]) => { const body = Buffer.concat(p
 const full = (type: string, version: number, flags: number, ...parts: Buffer[]) => box(type, u32(((version & 0xff) << 24) | (flags & 0xffffff)), ...parts);
 const raw = (b: Buffer, x: Box) => b.subarray(x.start, x.start + x.size);
 
-/** Durée d'une boîte mvhd/mdhd/tkhd mise à jour (versions 0 et 1). */
+/** Duration of an mvhd/mdhd/tkhd box updated (versions 0 and 1). */
 function withDuration(b: Buffer, x: Box, duration: number): Buffer {
   const o = Buffer.from(raw(b, x)), v = o[x.head], base = x.head + 4;
   const at = x.type === 'tkhd' ? (v ? base + 8 + 8 + 4 + 4 : base + 4 + 4 + 4 + 4) : (v ? base + 8 + 8 + 4 : base + 4 + 4 + 4);
@@ -33,7 +33,7 @@ function withDuration(b: Buffer, x: Box, duration: number): Buffer {
 
 export function defragment(b: Buffer): { mp4: Buffer; seconds: number; samples: number } {
   const top = boxes(b, 0, b.length), moov = top.find((q) => q.type === 'moov');
-  if (!moov) throw new Error('moov absent');
+  if (!moov) throw new Error('no moov box');
   const mk = kids(b, moov), trak = mk.find((q) => q.type === 'trak')!, mvhd = mk.find((q) => q.type === 'mvhd')!;
   const tk = kids(b, trak), tkhd = tk.find((q) => q.type === 'tkhd')!, mdia = tk.find((q) => q.type === 'mdia')!;
   const md = kids(b, mdia), mdhd = md.find((q) => q.type === 'mdhd')!, hdlr = md.find((q) => q.type === 'hdlr')!, minf = md.find((q) => q.type === 'minf')!;
@@ -75,9 +75,9 @@ export function defragment(b: Buffer): { mp4: Buffer; seconds: number; samples: 
       }
     }
   }
-  if (!S.length) throw new Error('aucun échantillon');
+  if (!S.length) throw new Error('no sample');
   const total = S.reduce((a, s) => a + s.dur, 0), movieDur = Math.round((total * movieScale) / timescale);
-  // Tables d'échantillons : un échantillon par bloc (stco), durées et décalages en plages
+  // Sample tables: one sample per chunk (stco), durations and offsets as runs
   const runs = (vals: number[]) => { const r: [number, number][] = []; for (const v of vals) { const l = r[r.length - 1]; if (l && l[1] === v) l[0]++; else r.push([1, v]); } return r; };
   const stts = runs(S.map((s) => s.dur)), cts = S.some((s) => s.cts) ? runs(S.map((s) => s.cts)) : null, syncs = S.map((s, i) => (s.sync ? i + 1 : 0)).filter(Boolean);
   const build = (dataStart: number, big: boolean) => {

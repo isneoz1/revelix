@@ -1,6 +1,6 @@
 # Using Revelix with AI agents (MCP)
 
-Revelix is a [Model Context Protocol](https://modelcontextprotocol.io) server. Any MCP client — Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline, LM Studio… — can open files, decompile, search, compare and explain binaries through the same 134 tools you use on the command line.
+Revelix is a [Model Context Protocol](https://modelcontextprotocol.io) server. Any MCP client — Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline, LM Studio… — can open files, decompile, search, compare and explain binaries through the same 136 tools you use on the command line.
 
 ## 1. Connect your client
 
@@ -31,12 +31,12 @@ Manual configuration (any client that takes the usual JSON shape):
 
 From a clone without a global install, use `"command": "node", "args": ["/path/to/revelix/bin/revelix.mjs", "mcp"]`. This repository already ships a `.mcp.json`, so Claude Code opened in the folder sees Revelix immediately.
 
-## 2. Profiles: a small catalogue, every tool reachable
+## 2. Profiles: a small catalog, every tool reachable
 
 | Profile | What the client sees | When |
 |---|---|---|
 | `core` (default) | 50 essential tools + `find_tools` + `call_tool` | most agents; keeps the context small |
-| `full` | all 135 tools | clients that handle large catalogues |
+| `full` | all 136 tools | clients that handle large catalogs |
 | `native,flow,data,…` | the listed groups only | focused agents |
 
 Choose it with `revelix mcp --profile full`, the `REVELIX_PROFILE` variable or `revelix settings`. In the core profile the agent calls `find_tools {"query": "jni"}` and then `call_tool {"name": "...", "args": {...}}` for anything else.
@@ -89,7 +89,7 @@ The same rights can be granted for one run with `REVELIX_ALLOW_EXEC=1`, `REVELIX
 **Rust binary**
 > Which crates and versions are inside, and what does the project code do?
 
-`rust_info` → `rust_functions origin=projet` → `rust_decompile` → `rust_project out=…`
+`rust_info` → `rust_functions origin=project` → `rust_decompile` → `rust_project out=…`
 
 **Firmware**
 > Extract this firmware and tell me what CPU the bootloader is for.

@@ -1,13 +1,13 @@
-// Essais de bout en bout : appelle de nombreux outils via le registre, sur des fichiers réels.
-// Définitions : scripts/dev/e2e.json (seule source), [groupe, fichier, [[outil, paramètres, refus attendu ?], …]] ;
-// un troisième élément est le début du message de refus attendu (politique de sécurité, paramètre manquant…) :
-// l'appel doit alors être refusé avec ce message, sinon c'est un échec. Chemins relatifs : sous $REA2_SP/samples
-// s'ils y existent, sinon sous $REA2_SP.
+// End-to-end tests: calls many tools through the registry, on real files.
+// Definitions: scripts/dev/e2e.json (single source), [group, file, [[tool, parameters, expected refusal?], …]];
+// a third element is the start of the expected refusal message (security policy, missing parameter…):
+// the call must then be refused with this message, otherwise it is a failure. Relative paths: under $REA2_SP/samples
+// if they exist there, otherwise under $REA2_SP.
 import { existsSync, rmSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
 const ROOT = new URL('../../src/', import.meta.url).href;
 const SP = (process.env.REA2_SP ?? '.');
-// Dossier de configuration isolé (politique, réglages, caches) : jamais celui de l'utilisateur
+// Isolated configuration folder (policy, settings, caches): never the user's
 process.env.REVELIX_HOME = join(SP, 'home');
 const { createRegistry, createSession } = await import(ROOT + 'app.ts');
 const reg = createRegistry(), session = createSession({ db: ':memory:', cwd: SP });
@@ -26,23 +26,23 @@ for (const [group, file, calls] of tests) {
       if (reg.get(name).input.target) a.target = path;
       if (name === 'open') a.path = path;
       if (a.out) { a.out = join(SP, 'out', a.out); rmSync(a.out, { recursive: true, force: true }); mkdirSync(join(SP, 'out'), { recursive: true }); }
-      // Fichier d'export (evidence_export…) : écrit sous $REA2_SP/out, l'ancien retiré (l'outil n'écrase jamais)
+      // Export file (evidence_export…): written under $REA2_SP/out, the old one removed (the tool never overwrites)
       if (typeof a.path === 'string' && name !== 'open' && /^out[\\/]/.test(a.path)) { a.path = join(SP, a.path); rmSync(a.path, { force: true }); mkdirSync(join(SP, 'out'), { recursive: true }); }
-      // Paramètres qui désignent un fichier ou un dossier du disque : résolus s'ils existent (pour unpack, « path » est
-      // une entrée de l'archive et reste tel quel)
+      // Parameters that designate a file or a folder on disk: resolved if they exist (for unpack, “path” is
+      // an entry of the archive and stays as is)
       for (const k of ['path', 'other', 'from', 'with', 'other_path']) if (typeof a[k] === 'string' && !(k === 'path' && name === 'open')) { const q = R(a[k]); if (existsSync(q)) a[k] = q; }
       const r = await reg.call(name, a, session), f = reg.format(r, 800), ms = Math.round(performance.now() - t0);
-      if (expect) { bad++; console.log(`\n### ${group} ${name} ${JSON.stringify(args)} — ÉCHEC ${ms} ms\n   refus attendu (« ${expect} ») mais l'appel a réussi`); continue; }
+      if (expect) { bad++; console.log(`\n### ${group} ${name} ${JSON.stringify(args)} — FAILURE ${ms} ms\n   expected refusal (“${expect}”) but the call succeeded`); continue; }
       ok++;
-      console.log(`\n### ${group} ${name} ${JSON.stringify(args)} — ${ms} ms, ${(r.out.text ?? JSON.stringify(r.out.data) ?? '').length} car.`);
+      console.log(`\n### ${group} ${name} ${JSON.stringify(args)} — ${ms} ms, ${(r.out.text ?? JSON.stringify(r.out.data) ?? '').length} chars`);
       console.log(f.text.split('\n').slice(0, Number(process.env.L ?? 12)).map((l) => '   ' + l.slice(0, 190)).join('\n'));
     } catch (e) {
       const ms = Math.round(performance.now() - t0);
-      if (expect && String(e.message).includes(expect)) { refused++; console.log(`\n### ${group} ${name} ${JSON.stringify(args)} — refus attendu vérifié ${ms} ms\n   ${e.message.split('\n')[0].slice(0, 190)}`); continue; }
-      bad++; console.log(`\n### ${group} ${name} ${JSON.stringify(args)} — ÉCHEC ${ms} ms\n   ${process.env.ST ? e.stack : e.message}`);
+      if (expect && String(e.message).includes(expect)) { refused++; console.log(`\n### ${group} ${name} ${JSON.stringify(args)} — expected refusal verified ${ms} ms\n   ${e.message.split('\n')[0].slice(0, 190)}`); continue; }
+      bad++; console.log(`\n### ${group} ${name} ${JSON.stringify(args)} — FAILURE ${ms} ms\n   ${process.env.ST ? e.stack : e.message}`);
     }
   }
 }
-console.log(`\n${ok} réussis, ${refused} refus attendus vérifiés, ${bad} échecs`);
+console.log(`\n${ok} succeeded, ${refused} expected refusals verified, ${bad} failures`);
 session.dispose();
 process.exit(bad ? 1 : 0);

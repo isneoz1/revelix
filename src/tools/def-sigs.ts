@@ -1,4 +1,4 @@
-// Empreintes (cryptographiques et floues), signatures d'octets uniques et règles YARA générées puis vérifiées.
+// Hashes (cryptographic and fuzzy), unique byte signatures and generated-then-verified YARA rules.
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { crc32 } from 'node:zlib';
@@ -16,21 +16,22 @@ import { maskedCode, prefix, fixedCount, findMasked, trimWild, sigFormats, yaraH
 import { authentihash, peChecksum } from '../formats/pe.ts';
 import { scanStrings, classify, type Str } from '../native/strings.ts';
 import { apiDecl } from '../native/apidb.ts';
-import { entropy, human } from '../util/bin.ts';
+import { entropy, sizeText } from '../util/bin.ts';
 import { render } from '../core/render.ts';
 import { writeNew } from '../util/write.ts';
+import { cutList, plural } from '../util/cut.ts';
 
 const MODES = ['strict', 'normal', 'loose'] as const;
-const MODE = t.oneOf(MODES, 'jokers : strict (adresses et appels lointains), normal (+ tous les sauts), loose (+ toutes les constantes)', { def: 'normal' });
+const MODE = t.oneOf(MODES, 'wildcards: strict (addresses and far calls), normal (+ all jumps), loose (+ all constants)', { def: 'normal' });
 const hash = (alg: string, b: Uint8Array) => createHash(alg).update(b).digest('hex');
 const MAX_FILE = 512 << 20;
 function readSome(f: string): Buffer | null { try { const st = statSync(f); return st.size > MAX_FILE ? null : readFileSync(f); } catch { return null; } }
 
-// ───────────── Empreintes ─────────────
+// ───────────── Hashes ─────────────
 function digests(b: Uint8Array) {
   return { md5: hash('md5', b), sha1: hash('sha1', b), sha256: hash('sha256', b), sha512: hash('sha512', b), crc32: crc32(b).toString(16).padStart(8, '0'), ssdeep: ssdeep(b), tlsh: tlsh(b) };
 }
-const TLSH_NONE = 'aucune (TLSH demande au moins 50 octets assez variés)';
+const TLSH_NONE = 'none (TLSH needs at least 50 fairly varied bytes)';
 function goBuildId(b: Buffer): string | undefined {
   const i = b.indexOf('Go build ID: "', 0, 'latin1');
   if (i < 0) return undefined;
@@ -47,13 +48,13 @@ function nativeIds(x: Target): Record<string, any> {
     const size = lfanew + 24 + 60 <= d.length ? new DataView(d.buffer, d.byteOffset, d.byteLength).getUint32(lfanew + 24 + 56, true) : 0;
     const declared = p.pe.checksum, computed = peChecksum(p.file);
     r.pe = {
-      imphash: p.pe.imphash || 'aucun import',
+      imphash: p.pe.imphash || 'no import',
       authentihash: authentihash(p.file, p.pe),
-      rich_md5: richHash(p.file) ?? 'aucun en-tête Rich',
-      somme_de_controle: declared ? `0x${declared.toString(16)} (${declared === computed ? 'juste' : `fausse : 0x${computed.toString(16)} attendu`})` : 'non renseignée',
-      cle_serveur_de_symboles: `${p.pe.timestamp.toString(16).toUpperCase().padStart(8, '0')}${size.toString(16).toUpperCase()}`,
+      rich_md5: richHash(p.file) ?? 'no Rich header',
+      checksum: declared ? `0x${declared.toString(16)} (${declared === computed ? 'correct' : `wrong: 0x${computed.toString(16)} expected`})` : 'not filled in',
+      symbol_server_key: `${p.pe.timestamp.toString(16).toUpperCase().padStart(8, '0')}${size.toString(16).toUpperCase()}`,
     };
-    if (p.pe.pdb) r.pdb = { chemin: p.pe.pdb.path, cle: p.pe.pdb.guid.replace(/-/g, '') + p.pe.pdb.age.toString(16).toUpperCase() };
+    if (p.pe.pdb) r.pdb = { path: p.pe.pdb.path, key: p.pe.pdb.guid.replace(/-/g, '') + p.pe.pdb.age.toString(16).toUpperCase() };
   }
   if (p.elf?.buildId) r.build_id = p.elf.buildId;
   if (p.macho?.uuid) r.uuid = p.macho.uuid;
@@ -61,16 +62,16 @@ function nativeIds(x: Target): Record<string, any> {
   if (go) r.go_build_id = go;
   return r;
 }
-/** Comparaison floue de deux jeux d'empreintes ; verdict en clair. */
+/** Fuzzy comparison of two sets of hashes; plain-language verdict. */
 function likeness(a: { ssdeep: string; tlsh: string | null; sha256?: string }, b: { ssdeep: string; tlsh: string | null; sha256?: string }) {
-  if (a.sha256 && a.sha256 === b.sha256) return { identiques: true, verdict: 'contenus identiques' };
+  if (a.sha256 && a.sha256 === b.sha256) return { identical: true, verdict: 'identical contents' };
   const s = ssdeepCompare(a.ssdeep, b.ssdeep), d = a.tlsh && b.tlsh ? tlshDiff(a.tlsh, b.tlsh) : null;
   const near = (d !== null && d <= 50) || s >= 70, kin = (d !== null && d <= 100) || s >= 40;
-  return { ssdeep_score: `${s} / 100`, tlsh_distance: d ?? 'non calculable (TLSH absent)', verdict: near ? 'très proches (même programme, autre version ou variante)' : kin ? 'apparentés (code ou données en commun)' : 'sans ressemblance notable' };
+  return { ssdeep_score: `${s} / 100`, tlsh_distance: d ?? 'not computable (TLSH missing)', verdict: near ? 'very close (same program, another version or variant)' : kin ? 'related (code or data in common)' : 'no notable resemblance' };
 }
 
-// ───────────── Signature unique ─────────────
-/** Occurrences d'un motif dans l'image chargée (tous les segments). */
+// ───────────── Unique signature ─────────────
+/** Occurrences of a pattern in the loaded image (all segments). */
 function countInImage(p: Program, m: { bytes: Uint8Array; mask: Uint8Array }, max = 2): { n: number; at: number[] } {
   const at: number[] = [];
   for (const s of p.segs) {
@@ -79,7 +80,7 @@ function countInImage(p: Program, m: { bytes: Uint8Array; mask: Uint8Array }, ma
   }
   return { n: at.length, at };
 }
-/** Plus court préfixe unique d'une suite d'instructions (au moins 5 octets fixes). */
+/** Shortest unique prefix of a sequence of instructions (at least 5 fixed bytes). */
 function shortestUnique(p: Program, m: Masked): { k: number; sig: ReturnType<typeof trimWild> } | null {
   for (let k = 1; k <= m.starts.length; k++) {
     const sig = trimWild(prefix(m, k));
@@ -91,14 +92,14 @@ function shortestUnique(p: Program, m: Masked): { k: number; sig: ReturnType<typ
 function locate(y: Target, sig: { bytes: Uint8Array; mask: Uint8Array }, limit: number) {
   if (!y.isNative) {
     const at = findMasked(y.data, sig.bytes, sig.mask, limit);
-    return at.map((o) => ({ decalage: '0x' + o.toString(16) }));
+    return at.map((o) => ({ offset: '0x' + o.toString(16) }));
   }
   const p = y.program, an = y.analysis, at = countInImage(p, sig, limit).at;
-  return at.map((a) => { const f = an.containing(a); return { adresse: p.fmt(a), fonction: f ? an.display(f) + (f.addr === a ? '' : ` + 0x${(a - f.addr).toString(16)}`) : '—' }; });
+  return at.map((a) => { const f = an.containing(a); return { address: p.fmt(a), function: f ? an.display(f) + (f.addr === a ? '' : ` + 0x${(a - f.addr).toString(16)}`) : '—' }; });
 }
 
-// ───────────── Règle YARA ─────────────
-// Chaînes communes à quantité de programmes : environnement d'exécution, bibliothèques, métadonnées, en-têtes.
+// ───────────── YARA rule ─────────────
+// Strings common to many programs: runtime, libraries, metadata, headers.
 const LIB = new RegExp([
   String.raw`This program (?:cannot|must) be run`, String.raw`Microsoft (?:Visual|Corporation|\(R\))`, String.raw`Visual C\+\+`, String.raw`MSVC[PR]\d*`, 'VCRUNTIME', 'api-ms-win', 'ucrtbase', 'mscoree', 'mscorlib', 'netstandard',
   String.raw`Runtime Error`, String.raw`\bR60\d\d\b`, 'bad allocation', 'bad array new length', 'string too long', 'invalid string position', 'vector too long', 'map/set too long', 'ios_base', 'Unknown exception', 'bad cast', 'bad typeid', '__non_rtti_object',
@@ -111,7 +112,7 @@ const LIB = new RegExp([
 ].join('|'), 'i');
 const BENIGN = /(?:^|[./@])(?:microsoft|windows|windowsupdate|msftncsi|msn|live|office|bing|w3|xmlsoap|apple|digicert|verisign|globalsign|sectigo|comodo(?:ca)?|symantec|symcb|symcd|thawte|entrust|usertrust|letsencrypt|identrust|godaddy|starfieldtech|openssl|gnu|python|mozilla|unicode|ietf|iana|purl|openxmlformats|adobe|oracle|java)\.(?:com|org|net|io)\b/i;
 const KEEP = new Set(['url', 'ip', 'email', 'domain', 'registry', 'path', 'command', 'user-agent', 'key', 'guid', 'sql']);
-interface Cand { id: string; kind: 'texte' | 'code'; yara: string; score: number; why: string; text?: string; at?: string; funcs?: Set<number>; func?: Func; fixed?: number }
+interface Cand { id: string; kind: 'text' | 'code'; yara: string; score: number; why: string; text?: string; at?: string; funcs?: Set<number>; func?: Func; fixed?: number }
 
 function escYara(s: string): string {
   let o = '';
@@ -121,7 +122,7 @@ function escYara(s: string): string {
   }
   return o;
 }
-/** Écriture YARA d'une chaîne selon son codage d'origine. */
+/** YARA writing of a string according to its original encoding. */
 function yaraString(s: Str, text: string): string {
   const ascii = /^[\x20-\x7e\t\r\n]*$/.test(text);
   if (s.enc === 'ascii' || s.enc === 'utf8') return `"${escYara(text)}" ascii`;
@@ -140,22 +141,22 @@ function scoreString(text: string, imports: Set<string>): { score: number; why: 
   if (cls.some((k) => k === 'url' || k === 'domain' || k === 'email') && BENIGN.test(text)) return null;
   let score = Math.min(text.length, 40);
   const why: string[] = [];
-  if (/\.pdb$/i.test(text)) { score += 45; why.push('chemin PDB'); }
-  if (/^(?:Global|Local)\\./.test(text)) { score += 30; why.push('nom d’objet (mutex…)'); }
+  if (/\.pdb$/i.test(text)) { score += 45; why.push('PDB path'); }
+  if (/^(?:Global|Local)\\./.test(text)) { score += 30; why.push('named object (mutex…)'); }
   for (const k of cls) { score += k === 'url' || k === 'ip' || k === 'email' ? 40 : k === 'domain' || k === 'registry' || k === 'key' ? 30 : k === 'path' || k === 'command' || k === 'user-agent' ? 25 : 12; why.push(k); }
   if (/%[-+ #0]*\d*(?:\.\d+)?[hlLzjt]*[sdiuxXfp]/.test(text) && letters < 10) score -= 15;
-  // Identifiant en CamelCase (fonction chargée dynamiquement, classe, méthode) : courant d'un programme à l'autre.
+  // CamelCase identifier (dynamically loaded function, class, method): common from one program to another.
   const ident = /^[A-Za-z_][A-Za-z0-9_]*$/.test(text) && /[a-z][A-Z]/.test(text);
-  if (ident) { score -= /^(?:Rtl|Nt|Zw|Ldr|Etw|Wnf|Tp|Csr|Dbg|Sym|Wer|Crypt|BCrypt|NCrypt|Wlan|Wsa|WSA|Wtf|Sh|Path|Url|Co|Ole|Var|Sys|Reg|Wnd|Get|Set|Create|Open|Close|Query|Is|Enum|Find|Load|Free|Register|Unregister)[A-Z]/.test(text) ? 30 : 12; why.push('identifiant'); }
-  else if (/^[0-9A-Fa-f]{16,}$/.test(text) || (/^[A-Za-z0-9+/]{20,}={0,2}$/.test(text) && /\d/.test(text) && /[A-Z]/.test(text) && /[a-z]/.test(text))) { score += 8; why.push('valeur codée'); }
-  // Clés de registre que des milliers de programmes ouvrent : peu discriminantes.
+  if (ident) { score -= /^(?:Rtl|Nt|Zw|Ldr|Etw|Wnf|Tp|Csr|Dbg|Sym|Wer|Crypt|BCrypt|NCrypt|Wlan|Wsa|WSA|Wtf|Sh|Path|Url|Co|Ole|Var|Sys|Reg|Wnd|Get|Set|Create|Open|Close|Query|Is|Enum|Find|Load|Free|Register|Unregister)[A-Z]/.test(text) ? 30 : 12; why.push('identifier'); }
+  else if (/^[0-9A-Fa-f]{16,}$/.test(text) || (/^[A-Za-z0-9+/]{20,}={0,2}$/.test(text) && /\d/.test(text) && /[A-Z]/.test(text) && /[a-z]/.test(text))) { score += 8; why.push('encoded value'); }
+  // Registry keys that thousands of programs open: barely discriminating.
   if (/^(?:HKEY_\w+\\|HK[LC][MUR]\\)?(?:Software|System)\\(?:(?:Wow6432Node\\)?Microsoft\\Windows(?: NT)?\\CurrentVersion|Classes|Policies\\Microsoft|CurrentControlSet\\(?:Control|Services))(?:\\[^\\]{0,24})?$/i.test(text)) score -= 35;
   if (letters / text.length < 0.4) score -= 10;
-  return { score, why: why.join(', ') || 'chaîne rare' };
+  return { score, why: why.join(', ') || 'rare string' };
 }
-/** Instructions de prologue / épilogue : identiques dans une multitude de fonctions, elles ne caractérisent rien. */
+/** Prologue / epilogue instructions: identical in a multitude of functions, they characterize nothing. */
 const PROLOGUE = /^(?:push|pop|endbr\d*|nop|int3|mov\s+(?:qword ptr |dword ptr )?\[[re]?sp[+-][^\]]*\],\s*\w+|mov\s+[re]?bp,\s*[re]?sp|sub\s+[re]?sp,|add\s+[re]?sp,|lea\s+[re]?bp,\s*\[[re]?sp|and\s+[re]?sp,|stp\s|ldp\s|str\s+x(?:29|30)|sub\s+sp,|add\s+sp,|mov\s+x29,|addiu\s+\$sp|sd\s+\$?ra|sw\s+\$?ra|paciasp|bti\b)/i;
-/** Fenêtre de code caractéristique : après le prologue, au moins `need` octets fixes, de préférence unique dans le fichier. */
+/** Characteristic code window: after the prologue, at least `need` fixed bytes, preferably unique in the file. */
 function codeWindow(m: Masked, data: Uint8Array, need = 16, maxLen = 48): { sig: ReturnType<typeof trimWild>; unique: boolean; at: number } | null {
   let first = 0;
   while (first < m.starts.length - 1 && PROLOGUE.test(m.text[first])) first++;
@@ -175,7 +176,7 @@ function codeWindow(m: Masked, data: Uint8Array, need = 16, maxLen = 48): { sig:
   }
   return fallback;
 }
-/** Nom de règle valide (lettre ou _ en tête, alphanumérique ensuite). */
+/** Valid rule name (letter or _ first, alphanumeric after). */
 const ruleName = (s: string) => { const n = s.replace(/[^A-Za-z0-9_]/g, '_').replace(/_+/g, '_').slice(0, 100); return /^[A-Za-z_]/.test(n) ? n : `r_${n}`; };
 function sizeBound(n: number): string { const v = Math.max(1, n * 2); return v < 1 << 20 ? `${Math.ceil(v / 1024)}KB` : `${Math.ceil(v / (1 << 20))}MB`; }
 function header(x: Target): string | null {
@@ -191,17 +192,17 @@ const LIBFN = /^(?:_?_?(?:security|chkstk|alloca|guard|scrt|crt|tmainCRT|wmainCR
 function probe(cands: Cand[]): string {
   return `rule probe {\n  strings:\n${cands.map((q) => `    $${q.id} = ${q.yara}`).join('\n')}\n  condition:\n    any of them\n}\n`;
 }
-/** Identifiants des motifs trouvés par YARA-X dans un contenu ; les motifs refusés par le compilateur sont retirés. */
+/** Identifiers of the patterns found by YARA-X in some content; patterns refused by the compiler are removed. */
 function matched(cands: Cand[], data: Uint8Array): { hit: Set<string>; bad: Set<string> } {
   const bad = new Set<string>();
   let list = cands;
   for (let round = 0; round < 3; round++) {
     try {
       const r = yaraScan([{ name: 'probe', text: probe(list) }], data, 60_000), hit = new Set<string>();
-      for (const h of r.hits) for (const m of h.motifs ?? []) hit.add(String(m.motif).replace(/^\$/, ''));
+      for (const h of r.hits) for (const m of h.patterns ?? []) hit.add(String(m.pattern).replace(/^\$/, ''));
       return { hit, bad };
     } catch {
-      // Motif refusé (trop lent, mal formé) : on teste chacun pour écarter les fautifs.
+      // Pattern refused (too slow, malformed): each one is tested to set the faulty ones aside.
       for (const q of list) { try { yaraScan([{ name: 'probe', text: probe([q]) }], new Uint8Array(0), 1000); } catch { bad.add(q.id); } }
       list = list.filter((q) => !bad.has(q.id));
       if (!list.length) return { hit: new Set(), bad };
@@ -212,96 +213,96 @@ function matched(cands: Cand[], data: Uint8Array): { hit: Set<string>; bad: Set<
 
 export const sigTools: Tool[] = [
   {
-    name: 'hashes', group: 'triage', title: 'Empreintes',
-    desc: 'Toutes les empreintes d’un fichier : MD5, SHA-1, SHA-256, SHA-512, CRC32, ssdeep et TLSH (empreintes floues), imphash, authentihash et en-tête Rich (PE), identifiants de construction (PDB, build-id, UUID, Go). with= compare à une autre cible ou à une empreinte ssdeep/TLSH ; path= regroupe les fichiers semblables d’un dossier.',
-    input: { target: TARGET, with: t.str('autre cible, ou empreinte ssdeep / TLSH, à comparer'), path: t.str('dossier : empreintes de chaque fichier et groupes de fichiers semblables'), sections: t.bool('empreintes de chaque section', { def: false }), threshold: t.int('distance TLSH maximale pour regrouper (dossier)', { def: 70, min: 0, max: 400 }), max: t.int('fichiers au maximum (dossier)', { def: 500, min: 1, max: 20000 }) },
+    name: 'hashes', group: 'triage', title: 'Hashes',
+    desc: 'All the hashes of a file: MD5, SHA-1, SHA-256, SHA-512, CRC32, ssdeep and TLSH (fuzzy hashes), imphash, authentihash and Rich header (PE), build identifiers (PDB, build-id, UUID, Go). with= compares with another target or with an ssdeep/TLSH hash; path= groups the similar files of a folder.',
+    input: { target: TARGET, with: t.str('other target, or ssdeep / TLSH hash, to compare'), path: t.str('folder: hashes of each file and groups of similar files'), sections: t.bool('hashes of each section', { def: false }), threshold: t.int('maximum TLSH distance to group (folder)', { def: 70, min: 0, max: 400 }), max: t.int('maximum number of files (folder)', { def: 500, min: 1, max: 20000 }) },
     run: (a, c) => {
       if (a.path) return folder(a, c);
-      const x = c.target(), d = digests(x.data), data: any = { fichier: x.name, taille: `${x.data.length} octets (${human(x.data.length)})`, ...d, tlsh: d.tlsh ?? TLSH_NONE, ...nativeIds(x) };
-      if (a.sections && x.isNative) data.sections = x.program.segs.filter((s) => s.data.length && s.name !== 'HEADER').map((s) => ({ nom: s.name, taille: s.data.length, md5: hash('md5', s.data), entropie: Math.round(entropy(s.data) * 100) / 100, ssdeep: ssdeep(s.data) }));
+      const x = c.target(), d = digests(x.data), data: any = { file: x.name, size: `${sizeText(x.data.length)}`, ...d, tlsh: d.tlsh ?? TLSH_NONE, ...nativeIds(x) };
+      if (a.sections && x.isNative) data.sections = x.program.segs.filter((s) => s.data.length && s.name !== 'HEADER').map((s) => ({ name: s.name, size: s.data.length, md5: hash('md5', s.data), entropy: Math.round(entropy(s.data) * 100) / 100, ssdeep: ssdeep(s.data) }));
       if (a.with) {
         const w = String(a.with).trim();
-        if (isSsdeep(w)) data.comparaison = { avec: w, ssdeep_score: `${ssdeepCompare(d.ssdeep, w)} / 100` };
-        else if (isTlsh(w)) data.comparaison = { avec: w, tlsh_distance: d.tlsh ? tlshDiff(d.tlsh, w) : 'TLSH absent pour la cible' };
-        else { const y = c.session.get(w), e = digests(y.data); data.comparaison = { avec: y.name, ...likeness(d, e) }; }
+        if (isSsdeep(w)) data.comparison = { with: w, ssdeep_score: `${ssdeepCompare(d.ssdeep, w)} / 100` };
+        else if (isTlsh(w)) data.comparison = { with: w, tlsh_distance: d.tlsh ? tlshDiff(d.tlsh, w) : 'TLSH missing for the target' };
+        else { const y = c.session.get(w), e = digests(y.data); data.comparison = { with: y.name, ...likeness(d, e) }; }
       }
       return { data, next: ['yara_gen', 'similar', 'diff'] };
     },
   },
   {
-    name: 'signature', group: 'native', title: 'Signature d’octets',
-    desc: 'Signature d’octets la plus courte qui désigne une fonction ou une adresse de façon unique, les octets dépendant des adresses remplacés par des jokers : écritures IDA, x64dbg / Cheat Engine, C (octets + masque) et YARA. in= la cherche dans une autre version ; find= cherche une signature existante.',
-    input: { target: TARGET, at: t.str('fonction ou adresse'), find: t.str('signature à chercher (IDA « 48 8B ? ? », x64dbg « 48 8B ?? ?? » ou YARA « { 48 8B [2] } »)'), in: t.str('autre cible où chercher la signature'), mode: MODE, max: t.int('longueur maximale (octets)', { def: 96, min: 8, max: 1024 }), limit: t.int('résultats d’une recherche', { def: 20, min: 1, max: 1000 }) },
+    name: 'signature', group: 'native', title: 'Byte signature',
+    desc: 'Shortest byte signature that designates a function or an address uniquely, with address-dependent bytes replaced by wildcards: IDA, x64dbg / Cheat Engine, C (bytes + mask) and YARA notations. in= looks for it in another version; find= looks for an existing signature.',
+    input: { target: TARGET, at: t.str('function or address'), find: t.str('signature to look for (IDA “48 8B ? ?”, x64dbg “48 8B ?? ??” or YARA “{ 48 8B [2] }”)'), in: t.str('other target where to look for the signature'), mode: MODE, max: t.int('maximum length (bytes)', { def: 96, min: 8, max: 1024 }), limit: t.int('results of a search', { def: 20, min: 1, max: 1000 }) },
     run: (a, c) => {
       const x = c.target();
       if (a.find) {
         let sig;
-        try { sig = parseSig(a.find); } catch (e: any) { throw new InputError(`Signature illisible : ${e.message}.`); }
-        if (fixedCount(sig) < 2) throw new InputError('Signature trop vague : au moins deux octets fixes.');
+        try { sig = parseSig(a.find); } catch (e: any) { throw new InputError(`Unreadable signature: ${e.message}.`); }
+        if (fixedCount(sig) < 2) throw new InputError('Signature too vague: at least two fixed bytes.');
         const y = a.in ? c.session.get(a.in) : x, hits = locate(y, sig, a.limit);
-        return { data: { cible: y.name, octets: sig.bytes.length, resultats: hits.length ? hits : 'aucune occurrence' }, limits: hits.length >= a.limit ? [`au moins ${a.limit} occurrences (limit)`] : [], next: ['decompile', 'xrefs'] };
+        return { data: { target: y.name, bytes: sig.bytes.length, results: hits.length ? hits : 'no occurrence' }, limits: hits.length >= a.limit ? [`at least ${plural(a.limit, 'occurrence')} (limit)`] : [], next: ['decompile', 'xrefs'] };
       }
-      if (!a.at) throw new InputError('Indiquez « at » (fonction ou adresse à signer) ou « find » (signature à chercher).');
-      if (!x.isNative) throw new InputError('signature s’applique au code natif (PE, ELF, Mach-O, binaire brut).');
+      if (!a.at) throw new InputError('Give “at” (function or address to sign) or “find” (signature to look for).');
+      if (!x.isNative) throw new InputError('signature applies to native code (PE, ELF, Mach-O, raw binary).');
       const p = x.program, an = x.analysis, at = x.addr(a.at), f = an.funcs.get(at) ?? an.containing(at);
       const m = maskedCode(p, an, at, { maxBytes: a.max, end: f && f.addr === at && f.end > at ? f.end : undefined, mode: a.mode as MaskMode });
-      if (!m.bytes.length) throw new InputError(`Aucun octet lisible à ${p.fmt(at)}.`);
+      if (!m.bytes.length) throw new InputError(`No readable byte at ${p.fmt(at)}.`);
       const where = f ? an.display(f) + (f.addr === at ? '' : ` + 0x${(at - f.addr).toString(16)}`) : p.fmt(at);
-      const out: any = { adresse: p.fmt(at), emplacement: where };
+      const out: any = { address: p.fmt(at), location: where };
       let found = shortestUnique(p, m), via: any = null;
       if (!found && (p.arch.cpu === 'x86' || p.arch.cpu === 'x64') && f && f.addr === at) {
-        // Pas de signature unique dans la fonction : on signe un appel direct (E8 rel32) et l'on suit sa cible.
+        // No unique signature in the function: sign a direct call (E8 rel32) and follow its target.
         for (const s of an.callers(at).slice(0, 40)) {
           const b = p.read(s.from, 1);
           if (!b || b[0] !== 0xe8) continue;
           const mc = maskedCode(p, an, s.from, { maxBytes: a.max, mode: a.mode as MaskMode }), u = shortestUnique(p, mc);
-          if (u && u.sig.lead === 0) { found = u; via = { appel: p.fmt(s.from), depuis: an.containing(s.from) ? an.display(an.containing(s.from)!) : '—', resolution: 'adresse de la fonction = position trouvée + 5 + entier signé (32 bits) lu à position + 1' }; break; }
+          if (u && u.sig.lead === 0) { found = u; via = { call: p.fmt(s.from), from: an.containing(s.from) ? an.display(an.containing(s.from)!) : '—', resolution: 'function address = position found + 5 + signed integer (32 bits) read at position + 1' }; break; }
         }
       }
       if (!found) {
         const all = trimWild(m), n = countInImage(p, all, 1000).n;
-        Object.assign(out, { unique: false, occurrences: n, ...sigFormats(all), remarque: `aucune signature unique en ${a.max} octets : augmentez max, ou choisissez mode=strict` });
+        Object.assign(out, { unique: false, occurrences: n, ...sigFormats(all), note: `no unique signature within ${plural(a.max, 'byte')}: increase max, or choose mode=strict` });
         return { data: out, next: ['disassemble'] };
       }
       const sig = found.sig;
-      Object.assign(out, { unique: true, octets: sig.bytes.length, jokers: sig.bytes.length - fixedCount(sig), instructions: found.k, ...(sig.lead ? { decalage: `la signature commence ${sig.lead} octet(s) après l’adresse` } : {}), ...(via ? { via_appel: via } : {}), ...sigFormats(sig) });
+      Object.assign(out, { unique: true, bytes: sig.bytes.length, wildcards: sig.bytes.length - fixedCount(sig), instructions: found.k, ...(sig.lead ? { offset: `the signature starts ${plural(sig.lead, 'byte')} after the address` } : {}), ...(via ? { via_call: via } : {}), ...sigFormats(sig) });
       if (!via) out.code = prefix(m, found.k).text.map((s) => s.replace(/\s+/g, ' ').trim()).join(' ; ');
-      if (a.in) { const y = c.session.get(a.in); out.dans = { cible: y.name, resultats: locate(y, sig, a.limit) }; if (!out.dans.resultats.length) out.dans.resultats = 'absente : essayez mode=loose (constantes changées) ou diff_function'; }
+      if (a.in) { const y = c.session.get(a.in); out.found_in = { target: y.name, results: locate(y, sig, a.limit) }; if (!out.found_in.results.length) out.found_in.results = 'missing: try mode=loose (changed constants) or diff_function'; }
       return { data: out, next: ['yara_gen', 'diff_function'] };
     },
   },
   {
-    name: 'yara_gen', group: 'triage', title: 'Générer une règle YARA',
-    desc: 'Écrit une règle YARA pour la cible : chaînes les plus caractéristiques (sans noms d’API ni chaînes des bibliothèques usuelles), motifs de code à jokers des fonctions qui les utilisent, en-tête et taille du fichier. La règle est compilée par YARA-X et vérifiée sur la cible ; exclude=dossier de fichiers sains écarte ce qui y figure aussi et y vérifie l’absence de faux positifs.',
-    input: { target: TARGET, name: t.str('nom de la règle'), strings: t.int('chaînes au plus', { def: 10, min: 0, max: 60 }), code: t.int('motifs de code au plus', { def: 3, min: 0, max: 20 }), funcs: t.str('fonctions à signer, séparées par des virgules (sinon : choisies d’après les chaînes)'), exclude: t.str('dossier de fichiers sains (faux positifs à éviter)'), condition: t.oneOf(['auto', 'all', 'any'] as const, 'condition : auto (moitié des chaînes ou les motifs de code), all, any', { def: 'auto' }), imphash: t.bool('ajouter « ou pe.imphash() == … » (PE)', { def: false }), mode: MODE, max: t.int('fichiers sains au plus', { def: 1000, min: 1, max: 100000 }), out: t.str('fichier .yar à écrire') },
+    name: 'yara_gen', group: 'triage', title: 'Generate a YARA rule',
+    desc: 'Writes a YARA rule for the target: the most characteristic strings (no API names nor strings of common libraries), wildcard code patterns of the functions that use them, file header and size. The rule is compiled by YARA-X and checked against the target; exclude=folder of clean files sets aside what also appears there and checks it for false positives.',
+    input: { target: TARGET, name: t.str('rule name'), strings: t.int('maximum number of strings', { def: 10, min: 0, max: 60 }), code: t.int('maximum number of code patterns', { def: 3, min: 0, max: 20 }), funcs: t.str('functions to sign, separated by commas (otherwise: chosen from the strings)'), exclude: t.str('folder of clean files (false positives to avoid)'), condition: t.oneOf(['auto', 'all', 'any'] as const, 'condition: auto (half of the strings or the code patterns), all, any', { def: 'auto' }), imphash: t.bool('add “or pe.imphash() == …” (PE)', { def: false }), mode: MODE, max: t.int('maximum number of clean files', { def: 1000, min: 1, max: 100000 }), out: t.str('.yar file to write') },
     slow: true,
     run: (a, c) => yaraGen(a, c),
     writes: true,
   },
 ];
 
-/** Empreintes d'un fichier lu par blocs de 4 Mio : toute taille, mémoire constante ; null si le fichier est illisible. */
-function streamDigests(f: string): { taille: number; sha256: string; ssdeep: string; tlsh: string | null } | null {
+/** Hashes of a file read in 4 MiB blocks: any size, constant memory; null if the file is unreadable. */
+function streamDigests(f: string): { size: number; sha256: string; ssdeep: string; tlsh: string | null } | null {
   let fd: number;
   try { fd = openSync(f, 'r'); } catch { return null; }
   try {
     const size = statSync(f).size, sha = createHash('sha256'), sd = new SsdeepStream(size), tl = new TlshStream(), buf = Buffer.allocUnsafe(4 << 20);
     for (let n = readSync(fd, buf, 0, buf.length, null); n > 0; n = readSync(fd, buf, 0, buf.length, null)) { const part = buf.subarray(0, n); sha.update(part); sd.update(part); tl.update(part); }
-    return { taille: size, sha256: sha.digest('hex'), ssdeep: sd.digest(), tlsh: tl.digest() };
+    return { size: size, sha256: sha.digest('hex'), ssdeep: sd.digest(), tlsh: tl.digest() };
   } catch { return null; } finally { closeSync(fd); }
 }
 function folder(a: any, c: Ctx) {
   const root = c.session.path(a.path);
-  if (!existsSync(root) || !statSync(root).isDirectory()) throw new InputError(`Dossier introuvable : ${root}`);
+  if (!existsSync(root) || !statSync(root).isDirectory()) throw new InputError(`Folder not found: ${root}`);
   const w = walkDir(root, a.max), list = w.files, rows: any[] = [], skipped: string[] = [];
   for (let i = 0; i < list.length; i++) {
     if (c.signal.aborted) break;
     c.progress(i, list.length, relative(root, list[i]));
     const r = streamDigests(list[i]);
     if (!r) { skipped.push(relative(root, list[i])); continue; }
-    rows.push({ fichier: relative(root, list[i]) || basename(list[i]), ...r });
+    rows.push({ file: relative(root, list[i]) || basename(list[i]), ...r });
   }
-  // Groupes : union des paires proches (TLSH sous le seuil, ou ssdeep ≥ 60 si TLSH manque).
+  // Groups: union of the close pairs (TLSH under the threshold, or ssdeep ≥ 60 if TLSH is missing).
   const up = rows.map((_, i) => i), find = (i: number): number => (up[i] === i ? i : (up[i] = find(up[i])));
   const pairs: { a: number; b: number; d: number | null; s: number }[] = [];
   for (let i = 0; i < rows.length; i++) for (let j = i + 1; j < rows.length; j++) {
@@ -313,20 +314,20 @@ function folder(a: any, c: Ctx) {
   }
   const groups = new Map<number, number[]>();
   for (let i = 0; i < rows.length; i++) { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r)!.push(i); }
-  const g = [...groups.values()].filter((q) => q.length > 1).sort((m, n) => n.length - m.length).map((q) => q.map((i) => rows[i].fichier));
+  const g = [...groups.values()].filter((q) => q.length > 1).sort((m, n) => n.length - m.length).map((q) => q.map((i) => rows[i].file));
   pairs.sort((m, n) => (m.d ?? 999) - (n.d ?? 999) || n.s - m.s);
   return {
     data: {
-      dossier: root, fichiers: rows.length, groupes_semblables: g.length ? g : 'aucun fichier semblable à un autre',
-      paires_proches: pairs.slice(0, 60).map((q) => ({ a: rows[q.a].fichier, b: rows[q.b].fichier, tlsh_distance: q.d ?? '—', ssdeep_score: q.s })),
-      empreintes: rows.map((r) => ({ ...r, tlsh: r.tlsh ?? '—' })),
+      folder: root, files: rows.length, similar_groups: g.length ? g : 'no file similar to another',
+      close_pairs: cutList(pairs.map((q) => ({ a: rows[q.a].file, b: rows[q.b].file, tlsh_distance: q.d ?? '—', ssdeep_score: q.s })), 100),
+      hashes: rows.map((r) => ({ ...r, tlsh: r.tlsh ?? '—' })),
     },
     limits: [
       ...walkLimits(w, a.max),
-      ...(skipped.length ? [`${skipped.length} fichier(s) illisible(s) (droits d’accès) : ${skipped.join(', ')}`] : []),
-      ...(rows.length + skipped.length < list.length ? [`calcul interrompu avant la fin : ${list.length - rows.length - skipped.length} fichier(s) non traité(s)`] : []),
-      // Les paires peuvent être en nombre quadratique : les plus proches sont montrées, et toutes comptent dans les groupes
-      ...(pairs.length > 60 ? [`${pairs.length} paires proches : les 60 plus proches sont montrées, toutes sont comptées dans groupes_semblables`] : []),
+      ...(skipped.length ? [`${plural(skipped.length, 'unreadable file')} (access rights): ${skipped.join(', ')}`] : []),
+      ...(rows.length + skipped.length < list.length ? [`computation stopped before the end: ${plural(list.length - rows.length - skipped.length, 'file')} not processed`] : []),
+      // Pairs can be quadratic in number: the closest are shown, and all count in the groups
+      ...(pairs.length > 60 ? [`${pairs.length} close pairs: the 60 closest are shown, all are counted in similar_groups`] : []),
     ],
   };
 }
@@ -335,8 +336,8 @@ function yaraGen(a: any, c: Ctx) {
   const x = c.target(), native = x.isNative, today = new Date().toISOString().slice(0, 10);
   const p = native ? x.program : null, an = native ? x.analysis : null;
   const imports = new Set<string>(p ? p.imports.map((i) => i.name) : []);
-  // 1. Chaînes candidates, notées.
-  c.progress(0, 4, 'chaînes');
+  // 1. Candidate strings, scored.
+  c.progress(0, 4, 'strings');
   const list: Str[] = native ? x.strings.list : scanStrings(x.data, { min: 6, utf16: true });
   const seen = new Set<string>(), cands: Cand[] = [];
   for (const s of list) {
@@ -349,14 +350,14 @@ function yaraGen(a: any, c: Ctx) {
     if (!sc) continue;
     const funcs = new Set<number>();
     if (an) for (const r of an.xrefs.toRange(s.addr, s.addr + 1)) { const f = an.containing(r.from); if (f && !f.isImport) funcs.add(f.addr); }
-    cands.push({ id: `s${cands.length}`, kind: 'texte', yara: yaraString(s, text), score: sc.score + (funcs.size ? 10 : 0), why: sc.why + (funcs.size ? ', utilisée par le code' : ''), text, at: p ? p.fmt(s.addr) : '0x' + s.off.toString(16), funcs });
+    cands.push({ id: `s${cands.length}`, kind: 'text', yara: yaraString(s, text), score: sc.score + (funcs.size ? 10 : 0), why: sc.why + (funcs.size ? ', used by code' : ''), text, at: p ? p.fmt(s.addr) : '0x' + s.off.toString(16), funcs });
   }
   cands.sort((m, n) => n.score - m.score);
-  // Une chaîne contenue dans une autre déjà retenue n'apporte rien.
+  // A string contained in another one already kept adds nothing.
   const strs: Cand[] = [];
   for (const q of cands) { if (strs.length >= Math.max(a.strings * 4, 40)) break; if (strs.some((r) => r.text!.includes(q.text!) || q.text!.includes(r.text!))) continue; strs.push(q); }
-  // 2. Motifs de code : fonctions demandées, ou celles qui utilisent les meilleures chaînes.
-  c.progress(1, 4, 'motifs de code');
+  // 2. Code patterns: requested functions, or those that use the best strings.
+  c.progress(1, 4, 'code patterns');
   const codes: Cand[] = [];
   if (p && an && a.code > 0) {
     let fns: Func[];
@@ -369,30 +370,30 @@ function yaraGen(a: any, c: Ctx) {
     for (const f of fns) {
       if (codes.length >= a.code * 3) break;
       const m = maskedCode(p, an, f.addr, { maxBytes: 256, end: f.end > f.addr ? f.end : undefined, mode: a.mode as MaskMode });
-      // Fenêtre après le prologue, d'au moins 16 octets fixes, unique dans le fichier si possible.
+      // Window after the prologue, of at least 16 fixed bytes, unique in the file if possible.
       const w = codeWindow(m, x.data);
       if (!w) continue;
       const off = w.at ? ` + 0x${w.at.toString(16)}` : '';
-      codes.push({ id: `c${codes.length}`, kind: 'code', yara: yaraHex(w.sig), score: fixedCount(w.sig) + (w.unique ? 100 : 0), why: `code de ${an.display(f)}${off}`, at: p.fmt(f.addr + w.at), func: f, fixed: fixedCount(w.sig) });
+      codes.push({ id: `c${codes.length}`, kind: 'code', yara: yaraHex(w.sig), score: fixedCount(w.sig) + (w.unique ? 100 : 0), why: `code of ${an.display(f)}${off}`, at: p.fmt(f.addr + w.at), func: f, fixed: fixedCount(w.sig) });
     }
     codes.sort((m, n) => n.score - m.score);
   }
-  // 3. Vérification par YARA-X : présence dans la cible, absence dans les fichiers sains.
-  c.progress(2, 4, 'vérification YARA-X');
+  // 3. Verification by YARA-X: present in the target, absent from the clean files.
+  c.progress(2, 4, 'YARA-X verification');
   let pool = [...strs, ...codes];
   const inTarget = matched(pool, x.data);
   pool = pool.filter((q) => inTarget.hit.has(q.id) && !inTarget.bad.has(q.id));
   const gw = a.exclude ? walkDir(c.session.path(a.exclude), a.max) : null, good = gw ? gw.files : [];
-  // La cible elle-même peut se trouver dans le dossier des fichiers sains : on l'ignore.
+  // The target itself may be in the folder of clean files: it is ignored.
   const isSelf = (b: Buffer) => b.length === x.data.length && hash('sha256', b) === x.sha256;
-  // YARA-X analyse en mémoire : un fichier sain de plus de 512 Mio n'est pas examiné, et c'est dit dans le résultat.
+  // YARA-X scans in memory: a clean file over 512 MiB is not examined, and the result says so.
   const tooBig = new Set<string>();
-  if (a.exclude && !good.length) throw new InputError(`Aucun fichier dans « ${a.exclude} ».`);
+  if (a.exclude && !good.length) throw new InputError(`No file in “${a.exclude}”.`);
   const dropped = new Map<string, string>();
   let filterStopped = false;
   for (let i = 0; i < good.length && pool.length; i++) {
     if (c.signal.aborted) { filterStopped = true; break; }
-    c.progress(i, good.length, `fichiers sains : ${basename(good[i])}`);
+    c.progress(i, good.length, `clean files: ${basename(good[i])}`);
     const b = readSome(good[i]);
     if (!b) { tooBig.add(good[i]); continue; }
     if (isSelf(b)) continue;
@@ -400,9 +401,9 @@ function yaraGen(a: any, c: Ctx) {
     for (const id of r.hit) dropped.set(id, relative(c.session.path(a.exclude), good[i]));
     pool = pool.filter((q) => !r.hit.has(q.id));
   }
-  const S = pool.filter((q) => q.kind === 'texte').slice(0, a.strings), C = pool.filter((q) => q.kind === 'code').slice(0, a.code);
-  if (!S.length && !C.length) throw new InputError(`Rien d’assez caractéristique pour une règle${dropped.size ? ` (${dropped.size} candidat(s) écartés car présents dans les fichiers sains)` : ''} : indiquez funcs=… ou réduisez exclude.`);
-  // 4. Règle.
+  const S = pool.filter((q) => q.kind === 'text').slice(0, a.strings), C = pool.filter((q) => q.kind === 'code').slice(0, a.code);
+  if (!S.length && !C.length) throw new InputError(`Nothing characteristic enough for a rule${dropped.size ? ` (${plural(dropped.size, 'candidate')} set aside because present in the clean files)` : ''}: give funcs=… or reduce exclude.`);
+  // 4. Rule.
   S.forEach((q, i) => (q.id = `s${i + 1}`)); C.forEach((q, i) => (q.id = `c${i + 1}`));
   const head = header(x), parts: string[] = [];
   const sCond = S.length ? (a.condition === 'all' ? 'all of ($s*)' : a.condition === 'any' ? 'any of ($s*)' : S.length <= 3 ? 'all of ($s*)' : `${Math.ceil(S.length / 2)} of ($s*)`) : '';
@@ -413,7 +414,7 @@ function yaraGen(a: any, c: Ctx) {
   parts.push(`filesize < ${sizeBound(x.data.length)}`);
   parts.push(imp ? `(${body} or pe.imphash() == "${imp}")` : `(${body})`);
   const name = ruleName(a.name || `Revelix_${x.name}`);
-  const comment = (q: Cand) => `  // ${q.kind === 'code' ? q.why.replace(/^code de /, 'code of ') : q.why.replace(/utilisée par le code/, 'used by code').replace(/chaîne rare/, 'rare string').replace(/chemin PDB/, 'PDB path').replace(/nom d’objet \(mutex…\)/, 'named object').replace(/valeur codée/, 'encoded value')}${q.at ? ` @ ${q.at}` : ''}`;
+  const comment = (q: Cand) => `  // ${q.why}${q.at ? ` @ ${q.at}` : ''}`;
   const rule = [
     ...(imp ? ['import "pe"', ''] : []),
     `rule ${name}`,
@@ -432,25 +433,25 @@ function yaraGen(a: any, c: Ctx) {
     '}',
     '',
   ].join('\n');
-  c.progress(3, 4, 'contrôle de la règle');
-  const self = yaraScan([{ name: 'generee', text: rule }], x.data, 60_000);
-  if (!self.hits.length) throw new InputError('La règle générée ne reconnaît pas la cible (cas imprévu) : signalez-le avec l’empreinte du fichier.');
+  c.progress(3, 4, 'checking the rule');
+  const self = yaraScan([{ name: 'generated', text: rule }], x.data, 60_000);
+  if (!self.hits.length) throw new InputError('The generated rule does not recognize the target (unexpected case): please report it with the file\'s hash.');
   const fp: string[] = [];
-  for (const g of good) { const b = readSome(g); if (!b) tooBig.add(g); if (b && !isSelf(b) && yaraScan([{ name: 'generee', text: rule }], b, 60_000).hits.length) fp.push(relative(c.session.path(a.exclude), g)); }
+  for (const g of good) { const b = readSome(g); if (!b) tooBig.add(g); if (b && !isSelf(b) && yaraScan([{ name: 'generated', text: rule }], b, 60_000).hits.length) fp.push(relative(c.session.path(a.exclude), g)); }
   let written: string | undefined;
   if (a.out) {
     const o = c.session.path(a.out);
-    if (existsSync(o)) throw new InputError(`« ${o} » existe déjà : choisissez un autre nom.`);
-    c.session.need('write', 'l’écriture de la règle');
+    if (existsSync(o)) throw new InputError(`“${o}” already exists: choose another name.`);
+    c.session.need('write', 'writing the rule');
     writeNew(o, rule);
     written = o;
   }
-  const verif = { cible: 'reconnue (compilée et vérifiée par YARA-X)', ...(good.length ? { fichiers_sains: `${good.length - tooBig.size} analysés${tooBig.size ? ` sur ${good.length}` : ''}, ${fp.length} faux positif(s)${fp.length ? ' : ' + fp.join(', ') : ''}`, candidats_ecartes: dropped.size, ...(tooBig.size ? { non_examines: `${tooBig.size} fichier(s) de plus de 512 Mio ou illisible(s) : ${[...tooBig].map((g) => relative(c.session.path(a.exclude), g)).join(', ')}` } : {}) } : { fichiers_sains: 'non vérifié (exclude=dossier pour écarter les faux positifs)' }) };
-  const detail = { chaines: S.map((q) => ({ id: '$' + q.id, valeur: q.text, raison: q.why, ou: q.at })), motifs_de_code: C.map((q) => ({ id: '$' + q.id, fonction: q.why.replace(/^code de /, ''), octets_fixes: q.fixed, ou: q.at })), verification: verif, ...(written ? { fichier: written } : {}) };
+  const check = { target: 'recognized (compiled and verified by YARA-X)', ...(good.length ? { clean_files: `${good.length - tooBig.size} analyzed${tooBig.size ? ` out of ${good.length}` : ''}, ${plural(fp.length, 'false positive')}${fp.length ? ': ' + fp.join(', ') : ''}`, rejected_candidates: dropped.size, ...(tooBig.size ? { not_examined: `${plural(tooBig.size, 'file')} over 512 MiB or unreadable: ${[...tooBig].map((g) => relative(c.session.path(a.exclude), g)).join(', ')}` } : {}) } : { clean_files: 'not verified (exclude=folder to set false positives aside)' }) };
+  const detail = { strings: S.map((q) => ({ id: '$' + q.id, value: q.text, reason: q.why, at: q.at })), code_patterns: C.map((q) => ({ id: '$' + q.id, function: q.why.replace(/^code of /, ''), fixed_bytes: q.fixed, at: q.at })), verification: check, ...(written ? { file: written } : {}) };
   return {
     text: `${rule}\n${render(detail)}`,
-    data: { regle: name, texte: rule, ...detail },
-    limits: [...(inTarget.bad.size ? [`${inTarget.bad.size} motif(s) refusé(s) par YARA-X`] : []), ...(fp.length ? ['des faux positifs restent : ajoutez des fichiers à exclude ou augmentez strings'] : []), ...(gw ? walkLimits(gw, a.max, 'fichiers sains') : []), ...(filterStopped ? ['tri des candidats interrompu : la règle a tout de même été vérifiée sur chaque fichier sain'] : [])],
+    data: { rule: name, text: rule, ...detail },
+    limits: [...(inTarget.bad.size ? [`${plural(inTarget.bad.size, 'pattern')} refused by YARA-X`] : []), ...(fp.length ? ['false positives remain: add files to exclude or increase strings'] : []), ...(gw ? walkLimits(gw, a.max, 'clean files') : []), ...(filterStopped ? ['candidate sorting interrupted: the rule was still verified on every clean file'] : [])],
     next: ['yara'],
   };
 }

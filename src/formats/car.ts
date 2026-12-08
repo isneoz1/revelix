@@ -1,14 +1,15 @@
-// Extraction des contenus d'un catalogue Assets.car : vecteurs, données, images recomposées, morceaux d'atlas.
+// Extraction of the contents of an Assets.car catalog: vectors, data, recomposed images, atlas pieces.
 import { gunzipSync, inflateSync } from 'node:zlib';
 import { Bin } from '../util/bin.ts';
 import { lzfse, lzvn, isLzfse } from '../archive/lzfse.ts';
 import { bomStore } from './apple2.ts';
 import { writePng } from './image.ts';
 import type { Archive } from '../archive/archive.ts';
+import { plural } from '../util/cut.ts';
 
 const txt = (u: Uint8Array) => Buffer.from(u.buffer, u.byteOffset, u.length).toString('utf8').split('\0')[0];
 interface Pixels { w: number; h: number; stride: number; fmt: string; data: Buffer }
-/** Pixels décompressés ; null si la compression n'est pas prise en charge (deepmap2…). */
+/** Decompressed pixels; null if the compression is not supported (deepmap2…). */
 function pixels(v: Uint8Array): Pixels | null {
   const q = new Bin(v), w = q.u32(12), h = q.u32(16), tvl = q.u32(168), d = v.subarray(184 + tvl, 184 + tvl + q.u32(180)), fmt = txt(v.subarray(24, 28)).split('').reverse().join('').trim();
   if (txt(d.subarray(0, 4)) !== 'MLEC' || !w || !h) return null;
@@ -23,7 +24,7 @@ function pixels(v: Uint8Array): Pixels | null {
 const BPP: Record<string, number> = { ARGB: 4, GA8: 2, G8: 1, RGB5: 2, RGBW: 8, GA16: 4 };
 const half = (v: number) => { const e = (v >> 10) & 31, m = v & 1023, s = v & 0x8000 ? -1 : 1; return s * (e === 0 ? m * 2 ** -24 : e === 31 ? 1 : (1 + m / 1024) * 2 ** (e - 15)); };
 const u8 = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)));
-/** Conversion en RGBA non prémultiplié. */
+/** Conversion to non-premultiplied RGBA. */
 function rgba(p: Pixels): Uint8Array | null {
   const { w, h, stride, fmt, data } = p, out = new Uint8Array(w * h * 4), bpp = BPP[fmt];
   if (!bpp || stride < w * bpp) return null;
@@ -54,7 +55,7 @@ export function carFiles(d: Uint8Array): { files: { name: string; data: Buffer }
       const q = new Bin(v);
       if (txt(v.subarray(0, 4)) !== 'ISTC') continue;
       const layout = q.u16(36), file = txt(v.subarray(40, 168)), tvl = q.u32(168), data = v.subarray(184 + tvl, 184 + tvl + q.u32(180)), tag = txt(data.subarray(0, 4)), scale = q.u32(20) / 100;
-      const base = `${names.get(key.get(17) ?? -1) ?? file.replace(/\.[a-z0-9]+$/i, '')}${scale === 0 || scale === 1 ? '' : `@${scale}x`}${key.get(15) ? `~${DEVICE[key.get(15)!] ?? key.get(15)}` : ''}${key.get(7) ? `-apparence${key.get(7)}` : ''}`;
+      const base = `${names.get(key.get(17) ?? -1) ?? file.replace(/\.[a-z0-9]+$/i, '')}${scale === 0 || scale === 1 ? '' : `@${scale}x`}${key.get(15) ? `~${DEVICE[key.get(15)!] ?? key.get(15)}` : ''}${key.get(7) ? `-appearance${key.get(7)}` : ''}`;
       if (tag === 'DWAR') {
         const n = new Bin(data).u32(8);
         let u: Buffer = Buffer.from(data.subarray(12, 12 + n));
@@ -66,17 +67,17 @@ export function carFiles(d: Uint8Array): { files: { name: string; data: Buffer }
         const c = new Bin(data).u32(8), raw = Buffer.from(data.subarray(16, 16 + new Bin(data).u32(12)));
         if (raw[0] === 0xff && raw[1] === 0xd8) add(`${base}.jpg`, raw);
         else if (raw.toString('latin1', 4, 8) === 'ftyp') add(`${base}.heic`, raw);
-        else skipped.push({ name: base, why: c === 10 || c === 11 ? 'compression deepmap (propriétaire Apple)' : c === 7 ? 'texture ASTC' : `compression ${c}` });
+        else skipped.push({ name: base, why: c === 10 || c === 11 ? 'deepmap compression (Apple proprietary)' : c === 7 ? 'ASTC texture' : `compression ${c}` });
       } else if (layout === 1003) {
-        // Morceau d'atlas : cadre (origine en bas à gauche) et clé de l'image compacte
+        // Atlas piece: frame (origin at the bottom left) and key of the packed image
         for (let p = 184; p + 8 <= 184 + tvl; p += 8 + q.u32(p + 4)) {
           if (q.u32(p) !== 1010 || txt(v.subarray(p + 8, p + 12)) !== 'KLNI') continue;
           const o = p + 16, [x, y, w, h] = [0, 4, 8, 12].map((i) => q.u32(o + i)), kl = q.u32(o + 18), want = new Map<number, number>();
           for (let i = 0; i + 4 <= kl; i += 4) { const a = q.u16(o + 22 + i); if (a) want.set(a, q.u16(o + 24 + i)); }
           const src = list.find((r) => new Bin(r.v).u16(36) === 1004 && K.every((a) => (r.key.get(a) ?? 0) === (want.get(a) ?? 0))), im = src ? px(src.v) : null;
-          if (!src || !im) { skipped.push({ name: base, why: src ? 'atlas en compression propriétaire Apple' : 'atlas introuvable' }); break; }
+          if (!src || !im) { skipped.push({ name: base, why: src ? 'atlas with Apple proprietary compression' : 'atlas not found' }); break; }
           const sb = new Bin(src.v), sw = sb.u32(12), sh = sb.u32(16), top = sh - y - h, out = new Uint8Array(w * h * 4);
-          if (x + w > sw || top < 0) { skipped.push({ name: base, why: 'cadre hors de l’atlas' }); break; }
+          if (x + w > sw || top < 0) { skipped.push({ name: base, why: 'frame outside the atlas' }); break; }
           for (let r = 0; r < h; r++) out.set(im.subarray(((top + r) * sw + x) * 4, ((top + r) * sw + x + w) * 4), r * w * 4);
           add(`${base}.png`, writePng({ w, h, rgba: out }), `${w}x${h}`);
           break;
@@ -86,10 +87,10 @@ export function carFiles(d: Uint8Array): { files: { name: string; data: Buffer }
   }
   return { files, skipped };
 }
-/** Catalogue vu comme une archive ; les images au codage propriétaire sont signalées dans les notes. */
+/** Catalog seen as an archive; images with a proprietary encoding are reported in the notes. */
 export function carArchive(d: Buffer): Archive {
-  if (!bomStore(d).vars.has('CARHEADER')) return { type: 'bom', entries: [], notes: ['Liste de fichiers BOM : aucun contenu à extraire.'] };
+  if (!bomStore(d).vars.has('CARHEADER')) return { type: 'bom', entries: [], notes: ['BOM file list: no content to extract.'] };
   const r = carFiles(d), why = new Map<string, number>();
   for (const x of r.skipped) why.set(x.why, (why.get(x.why) ?? 0) + 1);
-  return { type: 'bom', entries: r.files.map((f) => ({ path: f.name, size: f.data.length, read: () => f.data })), notes: [...why].map(([k, n]) => `${n} image(s) non extraite(s) : ${k}`) };
+  return { type: 'bom', entries: r.files.map((f) => ({ path: f.name, size: f.data.length, read: () => f.data })), notes: [...why].map(([k, n]) => `${plural(n, 'image')} not extracted: ${k}`) };
 }

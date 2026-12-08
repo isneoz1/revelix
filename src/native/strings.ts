@@ -1,4 +1,4 @@
-// Extraction de chaînes : ASCII/UTF-8, UTF-16 LE/BE, UTF-32 LE/BE, avec filtrage du bruit et classement.
+// String extraction: ASCII/UTF-8, UTF-16 LE/BE, UTF-32 LE/BE, with noise filtering and classification.
 import type { Program } from './program.ts';
 
 export interface Str { addr: number; off: number; text: string; enc: 'ascii' | 'utf8' | 'utf16le' | 'utf16be' | 'utf32le' | 'utf32be'; len: number; seg?: string }
@@ -7,7 +7,7 @@ const PRINT = new Uint8Array(256);
 for (let i = 0x20; i < 0x7f; i++) PRINT[i] = 1;
 PRINT[9] = PRINT[10] = PRINT[13] = 1;
 
-/** Balaye un tampon brut. `base` est ajouté aux décalages. */
+/** Scans a raw buffer. `base` is added to the offsets. */
 export function scanStrings(b: Uint8Array, opts: { min?: number; base?: number; utf16?: boolean; utf16be?: boolean; utf32?: boolean; utf32be?: boolean; utf8?: boolean; max?: number; needNul?: boolean; align?: number } = {}): Str[] {
   const min = opts.min ?? 5, base = opts.base ?? 0, max = opts.max ?? 2_000_000, out: Str[] = [];
   const buf = Buffer.from(b.buffer, b.byteOffset, b.byteLength);
@@ -42,7 +42,7 @@ export function scanStrings(b: Uint8Array, opts: { min?: number; base?: number; 
   return out;
 }
 function utf8Ok(t: string): boolean {
-  // Rejette les suites aléatoires : il faut une majorité de lettres d'un même alphabet ou d'ASCII.
+  // Rejects random sequences: a majority of letters from the same alphabet or of ASCII is required.
   let ascii = 0, other = 0;
   for (const c of t) { if (c.charCodeAt(0) < 128) ascii++; else other++; }
   return ascii >= other * 2 || (other >= 4 && /^[\p{L}\p{M}\p{N}\p{P}\p{Zs}\p{S}]+$/u.test(t) && !/[\u0080- -]/.test(t) && other >= ascii);
@@ -57,7 +57,7 @@ function scan16(b: Uint8Array, buf: Buffer, min: number, base: number, out: Str[
       while (i < n) {
         const c = b[i + lo], h = b[i + hi];
         if (h === 0 && PRINT[c]) { i += 2; continue; }
-        // lettres accentuées latines, grec, cyrillique
+        // accented Latin letters, Greek, Cyrillic
         if ((h === 0 && c >= 0xc0) || (h >= 1 && h <= 4 && c !== 0)) { wide++; i += 2; continue; }
         break;
       }
@@ -71,7 +71,7 @@ function scan16(b: Uint8Array, buf: Buffer, min: number, base: number, out: Str[
   }
 }
 
-/** Tableaux d'entiers pris pour du texte : un seul caractère répété, suite strictement croissante, mélange d'écritures, peu de lettres. */
+/** Integer arrays taken for text: a single repeated character, a strictly increasing sequence, a mix of scripts, few letters. */
 function noise32(t: string): boolean {
   const cps = [...t].map((c) => c.codePointAt(0)!);
   if (cps.every((c) => c === cps[0])) return true;
@@ -83,14 +83,14 @@ function noise32(t: string): boolean {
   if (Math.max(...freq.values()) * 2 > cps.length) return true;
   const hi = cps.filter((c) => c >= 0x80);
   if (!hi.length) return noise(t) || !/[aeiouyAEIOUY]/.test(t);
-  // Lecture décalée d'un texte ASCII (« T » devient U+5400) ou valeurs rondes
+  // Shifted reading of an ASCII text (“T” becomes U+5400) or round values
   if (hi.filter((c) => (c & 0xff) === 0).length * 2 >= hi.length) return true;
   if (hi.some((c) => script(c) !== script(hi[0]))) return true;
-  // Accents latins dans un texte latin ; sinon, au moins trois lettres de la même écriture à la suite
+  // Latin accents in a Latin text; otherwise, at least three letters of the same script in a row
   if (hi.every((c) => c >= 0xa0 && c <= 0xff)) return noise(t);
   return !/(?:(?![\x00-\x7f])\p{L}){3}/u.test(t);
 }
-/** Écriture d'un caractère non ASCII (latin, grec, cyrillique… ; CJK et hangul regroupés). */
+/** Script of a non-ASCII character (Latin, Greek, Cyrillic…; CJK and Hangul grouped). */
 function script(c: number): number {
   if (c < 0x250) return 1;
   if (c >= 0x370 && c < 0x400) return 2;
@@ -100,11 +100,11 @@ function script(c: number): number {
   if (c >= 0xac00 && c < 0xd7a4) return 6;
   return 0x100 + (c >> 7);
 }
-/** Caractère UTF-32 admis : ASCII imprimable, ou lettres et ponctuation courantes (latin, grec, cyrillique, CJK…). */
+/** Allowed UTF-32 character: printable ASCII, or common letters and punctuation (Latin, Greek, Cyrillic, CJK…). */
 const wide32 = (c: number) => (c >= 0xa0 && c < 0x2000) || (c >= 0x2010 && c < 0x2070) || (c >= 0x3000 && c < 0xa000) || (c >= 0xac00 && c < 0xd7a4) || (c >= 0xff00 && c < 0xfff0);
 function scan32(b: Uint8Array, min: number, base: number, out: Str[], max: number, be: boolean) {
   const n = b.length - 3, rd = be ? (i: number) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0 : (i: number) => (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24)) >>> 0;
-  // Plan multilingue de base : les deux octets de poids fort sont nuls (test rapide avant la lecture complète)
+  // Basic Multilingual Plane: the two high-order bytes are zero (quick test before the complete reading)
   const z0 = be ? 0 : 2, z1 = be ? 1 : 3;
   for (let start = 0; start < 4; start++) {
     for (let i = start; i < n && out.length < max;) {
@@ -119,7 +119,7 @@ function scan32(b: Uint8Array, min: number, base: number, out: Str[], max: numbe
         if (wide32(c)) { wide++; chars++; i += 4; continue; }
         break;
       }
-      // Texte surtout ASCII, ou d'une seule autre écriture (vérifié par noise32), terminé par un caractère nul
+      // Text mostly ASCII, or of a single other script (checked by noise32), terminated by a null character
       if (chars >= min && (wide * 3 <= chars || (i + 3 < b.length && !rd(i)))) {
         let text = '';
         for (let k = s; k < i; k += 4) text += String.fromCodePoint(rd(k));
@@ -129,14 +129,14 @@ function scan32(b: Uint8Array, min: number, base: number, out: Str[], max: numbe
   }
 }
 
-/** Chaîne terminée à une adresse précise, si elle est vraisemblable. */
+/** String terminated at a precise address, if it is plausible. */
 export function stringAt(p: Program, a: number, min = 2, max = 4096): { text: string; enc: 'ascii' | 'utf8' | 'utf16le' | 'utf32le'; bytes: number } | null {
   const s = p.seg(a);
   if (!s || a - s.start >= s.data.length) return null;
   const d = s.data, o = a - s.start, lim = Math.min(d.length, o + max);
   const c0 = d[o], c1 = d[o + 1];
   if (!PRINT[c0] && c0 < 0xc2) return null;
-  // UTF-32 (wchar_t des systèmes Unix) : chaque caractère suivi de trois zéros
+  // UTF-32 (wchar_t of Unix systems): each character followed by three zeros
   if (c1 === 0 && d[o + 2] === 0 && d[o + 3] === 0 && PRINT[c0] && o + 8 <= lim && PRINT[d[o + 4]] && !d[o + 5] && !d[o + 6] && !d[o + 7] && !(p.arch.bits && a % 4)) {
     let i = o, text = '';
     while (i + 3 < lim) { const c = (d[i] | (d[i + 1] << 8) | (d[i + 2] << 16) | (d[i + 3] << 24)) >>> 0; if (!c) break; if (!(c < 0x80 && PRINT[c]) && !wide32(c)) return null; text += String.fromCodePoint(c); i += 4; }
@@ -176,7 +176,7 @@ export class StringIndex {
     this.list = out;
     for (const s of out) this.byAddr.set(s.addr, s);
   }
-  /** Chaîne couvrant l'adresse (début ou milieu). */
+  /** String covering the address (start or middle). */
   at(a: number): { str: Str; delta: number } | null {
     const l = this.list;
     let lo = 0, hi = l.length - 1, k = -1;

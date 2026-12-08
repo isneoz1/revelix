@@ -1,7 +1,7 @@
-// Décompresseurs d'archives : Huffman canonique, LZX, XPRESS, LZNT1, LZH (LHA, ARJ), LZW (.Z), SZDD, ADC, BCJ2 et filtres de branchement.
+// Archive decompressors: canonical Huffman, LZX, XPRESS, LZNT1, LZH (LHA, ARJ), LZW (.Z), SZDD, ADC, BCJ2 and branch filters.
 import { CodecError, setXzFilters } from './codecs.ts';
 
-/** Arbre de Huffman canonique, code de poids fort d'abord ; table directe puis recherche par longueur. */
+/** Canonical Huffman tree, most significant bit first; direct table then search by length. */
 export class Huff {
   readonly #fast: Int32Array; readonly #bits: number; readonly #first = new Int32Array(18); readonly #count = new Int32Array(18); readonly #index = new Int32Array(18); readonly #sym: Uint16Array; readonly max: number; readonly empty: boolean; readonly only: number;
   constructor(len: ArrayLike<number>, n = len.length, fastBits = 10) {
@@ -17,7 +17,7 @@ export class Huff {
     this.#fast = new Int32Array(1 << fb).fill(-1);
     for (let l = 1; l <= fb; l++) for (let k = 0; k < this.#count[l]; k++) { const c = (this.#first[l] + k) << (fb - l), v = (this.#sym[this.#index[l] + k] << 5) | l; for (let j = 0; j < 1 << (fb - l) && c + j < this.#fast.length; j++) this.#fast[c + j] = v; }
   }
-  /** Symbole et longueur à partir des 16 prochains bits : (symbole << 5) | longueur, ou -1. */
+  /** Symbol and length from the next 16 bits: (symbol << 5) | length, or -1. */
   look(w16: number): number {
     const f = this.#fast[w16 >> (16 - this.#bits)];
     if (f >= 0) return f;
@@ -25,24 +25,24 @@ export class Huff {
     return -1;
   }
 }
-/** Lecture de bits, poids fort d'abord, depuis des octets. */
+/** Bit reading, most significant first, from bytes. */
 export class BitsMsb {
   readonly b: Uint8Array; pos: number; readonly end: number;
   constructor(b: Uint8Array, start = 0, end = b.length) { this.b = b; this.pos = start * 8; this.end = end * 8; }
   peek16(): number { const p = this.pos >> 3, s = this.pos & 7, b = this.b, v = ((b[p] ?? 0) << 16) | ((b[p + 1] ?? 0) << 8) | (b[p + 2] ?? 0); return (v >> (8 - s)) & 0xffff; }
   get(n: number): number { let v = 0; while (n > 16) { v = v * 65536 + this.get(16); n -= 16; } if (n) { v = v * 2 ** n + (this.peek16() >> (16 - n)); this.pos += n; } return v; }
-  sym(h: Huff): number { const r = h.look(this.peek16()); if (r < 0) throw new CodecError('code de Huffman invalide'); this.pos += r & 31; return r >> 5; }
+  sym(h: Huff): number { const r = h.look(this.peek16()); if (r < 0) throw new CodecError('invalid Huffman code'); this.pos += r & 31; return r >> 5; }
   get over() { return this.pos > this.end + 64; }
 }
-/** Lecture de bits, poids fort d'abord, depuis des mots de 16 bits petit-boutistes. */
+/** Bit reading, most significant first, from little-endian 16-bit words. */
 class BitsW16 {
   readonly b: Uint8Array; p: number; readonly end: number; #v = 0; n = 0;
   constructor(b: Uint8Array, start: number, end: number) { this.b = b; this.p = start; this.end = end; }
-  fill(k: number) { while (this.n < k) { const w = (this.b[this.p] ?? 0) | ((this.b[this.p + 1] ?? 0) << 8); this.p += 2; if (this.p > this.end + 64) throw new CodecError('flux épuisé'); this.#v = ((this.#v << 16) | w) >>> 0; this.n += 16; if (this.n > 32) throw new CodecError('tampon de bits'); } }
+  fill(k: number) { while (this.n < k) { const w = (this.b[this.p] ?? 0) | ((this.b[this.p + 1] ?? 0) << 8); this.p += 2; if (this.p > this.end + 64) throw new CodecError('stream exhausted'); this.#v = ((this.#v << 16) | w) >>> 0; this.n += 16; if (this.n > 32) throw new CodecError('bit buffer'); } }
   peek(k: number): number { if (!k) return 0; this.fill(k); return k === 32 ? this.#v : (this.#v >>> (this.n - k)) & (2 ** k - 1); }
   skip(k: number) { this.fill(k); this.n -= k; this.#v = this.n ? this.#v & (2 ** this.n - 1) : 0; }
   get(k: number): number { if (k > 16) { const h = this.get(k - 16); return h * 65536 + this.get(16); } const v = this.peek(k); this.skip(k); return v; }
-  sym(h: Huff): number { const r = h.look(this.peek(16)); if (r < 0) throw new CodecError('code de Huffman invalide'); this.skip(r & 31); return r >> 5; }
+  sym(h: Huff): number { const r = h.look(this.peek(16)); if (r < 0) throw new CodecError('invalid Huffman code'); this.skip(r & 31); return r >> 5; }
   align() { this.n -= this.n % 16; if (this.n) this.#v &= 2 ** this.n - 1; }
   reset(p: number) { this.p = p; this.n = 0; this.#v = 0; }
 }
@@ -51,7 +51,7 @@ class BitsW16 {
 const LZX_SLOTS: Record<number, number> = { 15: 30, 16: 32, 17: 34, 18: 36, 19: 38, 20: 42, 21: 50 };
 const LZX_EXTRA = new Uint8Array(51), LZX_BASE = new Uint32Array(51);
 { let j = 0; for (let i = 0; i < 51; i += 2) { LZX_EXTRA[i] = j; if (i + 1 < 51) LZX_EXTRA[i + 1] = j; if (i !== 0 && j < 17) j++; } let b = 0; for (let i = 0; i < 51; i++) { LZX_BASE[i] = b; b += 2 ** LZX_EXTRA[i]; } }
-/** LZX : « chunks » sont les blocs compressés ; reset : arbres et distances remis à zéro à chaque bloc (WIM) ou conservés (CAB, CHM). */
+/** LZX: “chunks” are the compressed blocks; reset: trees and distances reset at each block (WIM) or kept (CAB, CHM). */
 export class Lzx {
   readonly win: number; readonly #main: number; #lens = new Uint8Array(512 + 400); #llens = new Uint8Array(250); #R = [1, 1, 1]; #out: Buffer; #final: Buffer; #started = false; #o = 0; #intel = -1; #type = 0; #left = 0; #hm: Huff | null = null; #hl: Huff | null = null; #ha: Huff | null = null; #first = true;
   readonly wim: boolean;
@@ -71,7 +71,7 @@ export class Lzx {
       else { let v = t[i] - z; if (v < 0) v += 17; t[i++] = v; }
     }
   }
-  /** Décompresse un bloc (au plus « want » octets). */
+  /** Decompresses a block (at most “want” bytes). */
   block(b: Uint8Array, start: number, end: number, want: number): void {
     const bs = new BitsW16(b, start, end), out = this.#out, base = this.#o, stop = Math.min(out.length, base + want);
     if (this.wim) this.#reset();
@@ -89,7 +89,7 @@ export class Lzx {
           this.#readLens(bs, this.#llens, 0, 249);
           this.#hl = new Huff(this.#llens, 249);
         } else if (this.#type === 3) {
-          // Données brutes : alignement sur 16 bits, puis les trois distances
+          // Raw data: 16-bit alignment, then the three distances
           this.#started = true;
           if (bs.n === 0) bs.fill(16);
           let p = bs.p - Math.floor(bs.n / 16) * 2;
@@ -97,7 +97,7 @@ export class Lzx {
           const dv = new DataView(b.buffer, b.byteOffset, b.length);
           this.#R = [0, 4, 8].map((i) => dv.getUint32(p + i, true));
           bs.reset(p + 12);
-        } else throw new CodecError(`LZX : type de bloc ${this.#type}`);
+        } else throw new CodecError(`LZX: block type ${this.#type}`);
       }
       let n = Math.min(this.#left, stop - this.#o);
       this.#left -= n;
@@ -107,7 +107,7 @@ export class Lzx {
         if (s < 256) { out[this.#o++] = s; n--; continue; }
         s -= 256;
         let len = s & 7;
-        if (len === 7) { if (this.#hl!.empty) throw new CodecError('LZX : arbre vide'); len += bs.sym(this.#hl!); }
+        if (len === 7) { if (this.#hl!.empty) throw new CodecError('LZX: empty tree'); len += bs.sym(this.#hl!); }
         len += 2;
         const slot = s >> 3, R = this.#R;
         let off: number;
@@ -115,14 +115,14 @@ export class Lzx {
         else if (slot === 0) off = R[0];
         else if (slot === 1) { off = R[1]; R[1] = R[0]; R[0] = off; }
         else { off = R[2]; R[2] = R[0]; R[0] = off; }
-        if (off > this.#o || !off) throw new CodecError('LZX : distance invalide');
+        if (off > this.#o || !off) throw new CodecError('LZX: invalid distance');
         n -= len;
-        // Une correspondance peut déborder sur le bloc suivant
+        // A match can overflow into the next block
         if (n < 0) { this.#left += n; if (this.#left < 0) this.#left = 0; }
         for (let i = 0; i < len && this.#o < out.length; i++, this.#o++) out[this.#o] = out[this.#o - off];
       }
     }
-    // La fenêtre garde les octets d'origine ; seule la sortie est traduite
+    // The window keeps the original bytes; only the output is translated
     out.copy(this.#final, base, base, this.#o);
     if (this.#intel > 0 && this.#started) this.#e8(base, this.#o);
   }
@@ -138,8 +138,8 @@ export class Lzx {
   }
 }
 
-// ---------- XPRESS et LZNT1 (Windows) ----------
-/** XPRESS avec Huffman (WIM, prefetch « MAM »). */
+// ---------- XPRESS and LZNT1 (Windows) ----------
+/** XPRESS with Huffman (WIM, “MAM” prefetch). */
 export function xpressHuff(b: Uint8Array, size: number, start = 0, end = b.length): Buffer {
   const out = Buffer.alloc(size);
   let p = start, o = 0;
@@ -153,18 +153,18 @@ export function xpressHuff(b: Uint8Array, size: number, start = 0, end = b.lengt
     const skip = (n: number) => { bits = n ? (bits << n) >>> 0 : bits; extra -= n; if (extra < 0) { bits = (bits | (w(p) << -extra)) >>> 0; extra += 16; p += 2; } };
     while (o < stop) {
       const r = h.look(bits >>> 16);
-      if (r < 0) throw new CodecError('XPRESS : code invalide');
+      if (r < 0) throw new CodecError('XPRESS: invalid code');
       skip(r & 31);
       let s = r >> 5;
       if (s < 256) { out[o++] = s; continue; }
       s -= 256;
       let n = s & 15;
       const ob = s >> 4;
-      if (n === 15) { n = b[p++]; if (n === 255) { n = w(p); p += 2; if (n === 0) { n = w(p) + w(p + 2) * 65536; p += 4; } if (n < 15) throw new CodecError('XPRESS : longueur'); n -= 15; } n += 15; }
+      if (n === 15) { n = b[p++]; if (n === 255) { n = w(p); p += 2; if (n === 0) { n = w(p) + w(p + 2) * 65536; p += 4; } if (n < 15) throw new CodecError('XPRESS: length'); n -= 15; } n += 15; }
       n += 3;
       const d = (ob ? bits >>> (32 - ob) : 0) + 2 ** ob;
       skip(ob);
-      if (d > o) throw new CodecError('XPRESS : distance invalide');
+      if (d > o) throw new CodecError('XPRESS: invalid distance');
       for (let i = 0; i < n && o < size; i++, o++) out[o] = out[o - d];
     }
   }
@@ -190,19 +190,19 @@ export function lznt1(b: Uint8Array, max = 1 << 30): Buffer {
         let sh = 12;
         for (let x = o - 1; x >= 16; x >>= 1) sh--;
         const len = (t & ((1 << sh) - 1)) + 3, d = (t >> sh) + 1;
-        if (d > o) throw new CodecError('LZNT1 : distance invalide');
+        if (d > o) throw new CodecError('LZNT1: invalid distance');
         for (let i = 0; i < len && o < out.length; i++, o++) out[o] = out[o - d];
       }
     }
     p = e;
     parts.push(out.subarray(0, Math.min(o, 4096)));
     total += o;
-    if (total > max) throw new CodecError('LZNT1 : sortie trop grande');
+    if (total > max) throw new CodecError('LZNT1: output too large');
   }
   return Buffer.concat(parts);
 }
 
-// ---------- LZH (LHA lh4 à lh7, ARJ 1 à 3) ----------
+// ---------- LZH (LHA lh4 to lh7, ARJ 1 to 3) ----------
 export function lzh(b: Uint8Array, size: number, o: { dict: number; np: number; pbit: number; start?: number; end?: number }): Buffer {
   const NC = 510, NT = 19, out = Buffer.alloc(size), bs = new BitsMsb(b, o.start ?? 0, o.end ?? b.length), cl = new Uint8Array(NC);
   let hc: Huff | number = 0, hp: Huff | number = 0, n = 0, left = 0;
@@ -210,12 +210,12 @@ export function lzh(b: Uint8Array, size: number, o: { dict: number; np: number; 
     const k = bs.get(nbit);
     if (!k) return bs.get(nbit);
     const l = new Uint8Array(nn);
-    for (let i = 0; i < k && i < nn;) { let c = bs.peek16() >> 13; if (c === 7) { let m = 1 << 12; while (m & bs.peek16()) { m >>= 1; c++; if (c > 16) throw new CodecError('LZH : longueur'); } } bs.pos += c < 7 ? 3 : c - 3; l[i++] = c; if (i === special) { let z = bs.get(2); while (z-- && i < nn) l[i++] = 0; } }
+    for (let i = 0; i < k && i < nn;) { let c = bs.peek16() >> 13; if (c === 7) { let m = 1 << 12; while (m & bs.peek16()) { m >>= 1; c++; if (c > 16) throw new CodecError('LZH: length'); } } bs.pos += c < 7 ? 3 : c - 3; l[i++] = c; if (i === special) { let z = bs.get(2); while (z-- && i < nn) l[i++] = 0; } }
     return new Huff(l, nn);
   };
   const sym = (h: Huff | number): number => (typeof h === 'number' ? h : bs.sym(h));
   while (n < size) {
-    if (bs.over) throw new CodecError('LZH : données tronquées');
+    if (bs.over) throw new CodecError('LZH: truncated data');
     if (!left) {
       left = bs.get(16);
       if (!left) left = 65536;
@@ -234,27 +234,27 @@ export function lzh(b: Uint8Array, size: number, o: { dict: number; np: number; 
   }
   return out;
 }
-/** ARJ, méthode 4 (codage rapide). */
+/** ARJ, method 4 (fast encoding). */
 export function arjFast(b: Uint8Array, size: number): Buffer {
   const bs = new BitsMsb(b), out = Buffer.alloc(size);
   let n = 0;
   const num = (from: number, to: number): number => { let w = from, plus = 0, pw = 1 << from; for (; w < to; w++) { if (!bs.get(1)) break; plus += pw; pw <<= 1; } return plus + (w ? bs.get(w) : 0); };
-  while (n < size) { if (bs.over) throw new CodecError('ARJ : données tronquées'); const l = num(0, 7); if (!l) { out[n++] = bs.get(8); continue; } const d = num(9, 13); for (let k = 0; k < l + 2 && n < size; k++, n++) out[n] = n - d - 1 < 0 ? 0x20 : out[n - d - 1]; }
+  while (n < size) { if (bs.over) throw new CodecError('ARJ: truncated data'); const l = num(0, 7); if (!l) { out[n++] = bs.get(8); continue; } const d = num(9, 13); for (let k = 0; k < l + 2 && n < size; k++, n++) out[n] = n - d - 1 < 0 ? 0x20 : out[n - d - 1]; }
   return out;
 }
 // ---------- LZW (.Z), SZDD, ADC ----------
 export function unlzw(b: Uint8Array, max = 1 << 30): Buffer {
-  if (b[0] !== 0x1f || b[1] !== 0x9d) throw new CodecError('compress : signature absente');
+  if (b[0] !== 0x1f || b[1] !== 0x9d) throw new CodecError('compress: signature missing');
   const mb = b[2] & 31;
-  if (mb < 9 || mb > 16) throw new CodecError('compress : taille de code');
+  if (mb < 9 || mb > 16) throw new CodecError('compress: code size');
   return lzwCore(b, 3, mb, !!(b[2] & 0x80), max);
 }
-/** LZW à codes de taille croissante, par groupes de huit (compress, ARC 8 et 9). */
+/** LZW with increasing code sizes, in groups of eight (compress, ARC 8 and 9). */
 export function lzwCore(b: Uint8Array, start: number, mb: number, block: boolean, max = 1 << 30): Buffer {
   const pre = new Uint16Array(1 << 16), suf = new Uint8Array(1 << 16), st = new Uint8Array(1 << 17), parts: Buffer[] = [];
   let buf = Buffer.alloc(1 << 20), o = 0, bits = 9, free = block ? 257 : 256, prev = -1, fin = 0, pos = start * 8, total = 0, group = pos;
-  const end = b.length * 8, put = (c: number) => { if (o === buf.length) { parts.push(buf); total += o; if (total > max) throw new CodecError('compress : sortie trop grande'); buf = Buffer.alloc(1 << 20); o = 0; } buf[o++] = c; };
-  // Les codes vont par groupes de huit : un changement de taille fait sauter la fin du groupe
+  const end = b.length * 8, put = (c: number) => { if (o === buf.length) { parts.push(buf); total += o; if (total > max) throw new CodecError('compress: output too large'); buf = Buffer.alloc(1 << 20); o = 0; } buf[o++] = c; };
+  // Codes come in groups of eight: a size change skips the end of the group
   const skipGroup = () => { const g = bits * 8, used = (pos - group) % g; if (used) pos += g - used; group = pos; };
   for (let i = 0; i < 256; i++) suf[i] = i;
   while (pos + bits <= end) {
@@ -263,7 +263,7 @@ export function lzwCore(b: Uint8Array, start: number, mb: number, block: boolean
     if (prev < 0) { put(code & 255); prev = fin = code; continue; }
     if (code === 256 && block) { skipGroup(); bits = 9; free = 257; prev = -1; group = pos; continue; }
     let c = code, n = 0;
-    if (c >= free) { if (c > free) throw new CodecError('compress : code invalide'); st[n++] = fin; c = prev; }
+    if (c >= free) { if (c > free) throw new CodecError('compress: invalid code'); st[n++] = fin; c = prev; }
     while (c >= 256) { st[n++] = suf[c]; c = pre[c]; }
     st[n++] = fin = suf[c];
     while (n) put(st[--n]);
@@ -272,18 +272,18 @@ export function lzwCore(b: Uint8Array, start: number, mb: number, block: boolean
   }
   return Buffer.concat([...parts, buf.subarray(0, o)]);
 }
-/** COMPRESS.EXE de Microsoft (SZDD, KWAJ 1 et 2). */
+/** Microsoft COMPRESS.EXE (SZDD, KWAJ 1 and 2). */
 export function szdd(b: Buffer): { data: Buffer; name: string } {
   let p: number, size = Infinity, name = '';
   if (b.toString('latin1', 0, 4) === 'SZDD') { size = b.readUInt32LE(10); name = b[9] ? String.fromCharCode(b[9]) : ''; p = 14; }
-  else { const m = b.readUInt16LE(8), fl = b.readUInt16LE(12); p = b.readUInt16LE(10); if (fl & 1) size = b.readUInt32LE(14); let q = 14 + (fl & 1 ? 4 : 0) + (fl & 2 ? 2 : 0) + (fl & 4 ? 2 : 0); if (fl & 8) { const e = b.indexOf(0, q); name = b.toString('latin1', q, e); q = e + 1; } if (fl & 16) { const e = b.indexOf(0, q); name += '.' + b.toString('latin1', q, e); } if (m === 0) return { data: b.subarray(p), name }; if (m === 1) return { data: Buffer.from(b.subarray(p).map((x) => x ^ 0xff)), name }; if (m !== 2) throw new CodecError(`KWAJ : méthode ${m}`); }
+  else { const m = b.readUInt16LE(8), fl = b.readUInt16LE(12); p = b.readUInt16LE(10); if (fl & 1) size = b.readUInt32LE(14); let q = 14 + (fl & 1 ? 4 : 0) + (fl & 2 ? 2 : 0) + (fl & 4 ? 2 : 0); if (fl & 8) { const e = b.indexOf(0, q); name = b.toString('latin1', q, e); q = e + 1; } if (fl & 16) { const e = b.indexOf(0, q); name += '.' + b.toString('latin1', q, e); } if (m === 0) return { data: b.subarray(p), name }; if (m === 1) return { data: Buffer.from(b.subarray(p).map((x) => x ^ 0xff)), name }; if (m !== 2) throw new CodecError(`KWAJ: method ${m}`); }
   const win = new Uint8Array(4096).fill(0x20), out: number[] = [];
   let w = 4096 - 16;
   const put = (c: number) => { out.push(c); win[w] = c; w = (w + 1) & 4095; };
   while (p < b.length && out.length < size) { const f = b[p++]; for (let k = 0; k < 8 && p < b.length && out.length < size; k++) { if ((f >> k) & 1) put(b[p++]); else { const lo = b[p++], hi = b[p++] ?? 0; let at = lo | ((hi & 0xf0) << 4); for (let n = (hi & 15) + 3; n > 0 && out.length < size; n--) { put(win[at]); at = (at + 1) & 4095; } } } }
   return { data: Buffer.from(out), name };
 }
-/** ADC d'Apple (anciennes images disque). */
+/** Apple ADC (old disk images). */
 export function adc(b: Uint8Array, size: number): Buffer {
   const out = Buffer.alloc(size);
   let p = 0, o = 0;
@@ -292,14 +292,14 @@ export function adc(b: Uint8Array, size: number): Buffer {
     if (c & 0x80) { const n = (c & 0x7f) + 1; for (let i = 0; i < n && o < size; i++) out[o++] = b[p + 1 + i]; p += n + 1; continue; }
     let n: number, d: number;
     if (c & 0x40) { n = (c & 0x3f) + 4; d = (b[p + 1] << 8) | b[p + 2]; p += 3; } else { n = ((c & 0x3f) >> 2) + 3; d = ((c & 3) << 8) | b[p + 1]; p += 2; }
-    if (d + 1 > o) throw new CodecError('ADC : distance invalide');
+    if (d + 1 > o) throw new CodecError('ADC: invalid distance');
     for (let i = 0; i < n && o < size; i++, o++) out[o] = out[o - d - 1];
   }
   return out.subarray(0, o);
 }
 
-// ---------- Filtres de branchement ----------
-/** BCJ2 (7z) : flux principal, appels, sauts et décisions. */
+// ---------- Branch filters ----------
+/** BCJ2 (7z): main stream, calls, jumps and decisions. */
 export function bcj2(main: Uint8Array, call: Uint8Array, jump: Uint8Array, rc: Uint8Array, size: number): Buffer {
   const out = Buffer.alloc(size), pr = new Uint16Array(258).fill(1024);
   let ip = 0, op = 0, prev = 0, c1 = 0, j1 = 0, r = 5, range = 0xffffffff, code = 0;
@@ -314,14 +314,14 @@ export function bcj2(main: Uint8Array, call: Uint8Array, jump: Uint8Array, rc: U
     if (range < 0x1000000) { range = (range << 8) >>> 0; code = ((code << 8) | (rc[r++] ?? 0)) >>> 0; }
     if (!one) { prev = b; continue; }
     const s = b === 0xe8 ? call : jump, q = b === 0xe8 ? c1 : j1;
-    if (q + 4 > s.length) throw new CodecError('BCJ2 : flux de branchement épuisé');
+    if (q + 4 > s.length) throw new CodecError('BCJ2: branch stream exhausted');
     if (b === 0xe8) c1 += 4; else j1 += 4;
     const d = (((s[q] << 24) | (s[q + 1] << 16) | (s[q + 2] << 8) | s[q + 3]) - (op + 4)) >>> 0;
     for (let k = 0; k < 4 && op < size; k++) out[op++] = prev = (d >>> (8 * k)) & 255;
   }
   return out;
 }
-/** Filtres de 7z et xz : adresses absolues de branchement ramenées en relatives. */
+/** 7z and xz filters: absolute branch addresses brought back to relative ones. */
 export function branchFilter(kind: 'arm' | 'armt' | 'ppc' | 'sparc' | 'arm64', src: Uint8Array, pc = 0): Buffer {
   const b = Buffer.from(src);
   switch (kind) {
@@ -333,7 +333,7 @@ export function branchFilter(kind: 'arm' | 'armt' | 'ppc' | 'sparc' | 'arm64', s
   }
   return b;
 }
-/** Filtre IA-64 de 7z. */
+/** 7z IA-64 filter. */
 export function ia64Filter(src: Uint8Array): Buffer {
   const b = Buffer.from(src);
   for (let i = 0; i + 16 <= b.length; i += 16) {
@@ -353,7 +353,7 @@ export function ia64Filter(src: Uint8Array): Buffer {
   }
   return b;
 }
-/** Filtre RISC-V de 7z et xz. */
+/** 7z and xz RISC-V filter. */
 export function riscvFilter(src: Uint8Array, pc0 = 0): Buffer {
   const b = Buffer.from(src);
   for (let i = 0; i + 8 <= b.length; i += 2) {
@@ -395,21 +395,21 @@ const CLO = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 export function inflate64(b: Uint8Array, size: number): Buffer {
   const out = Buffer.alloc(size);
   let o = 0, pos = 0;
-  const bit = () => { if (pos >> 3 >= b.length) throw new CodecError('Deflate64 : données tronquées'); const v = (b[pos >> 3] >> (pos & 7)) & 1; pos++; return v; };
+  const bit = () => { if (pos >> 3 >= b.length) throw new CodecError('Deflate64: truncated data'); const v = (b[pos >> 3] >> (pos & 7)) & 1; pos++; return v; };
   const get = (n: number) => { let v = 0; for (let i = 0; i < n; i++) v += bit() * 2 ** i; return v; };
-  /** Codes lus bit à bit (poids fort d'abord). */
+  /** Codes read bit by bit (most significant first). */
   const tree = (len: number[]) => { const cnt = new Array(17).fill(0), sym: number[] = []; for (const l of len) cnt[l]++; cnt[0] = 0; const off = [0, 0]; for (let l = 1; l < 16; l++) off[l + 1] = off[l] + cnt[l]; len.forEach((l, i) => { if (l) sym[off[l]++] = i; }); return { cnt, sym }; };
-  const sym = (t: { cnt: number[]; sym: number[] }) => { let c = 0, f = 0, x = 0; for (let l = 1; l < 16; l++) { c |= bit(); const n = t.cnt[l]; if (c - n < f) return t.sym[x + (c - f)]; x += n; f = (f + n) << 1; c <<= 1; } throw new CodecError('Deflate64 : code invalide'); };
+  const sym = (t: { cnt: number[]; sym: number[] }) => { let c = 0, f = 0, x = 0; for (let l = 1; l < 16; l++) { c |= bit(); const n = t.cnt[l]; if (c - n < f) return t.sym[x + (c - f)]; x += n; f = (f + n) << 1; c <<= 1; } throw new CodecError('Deflate64: invalid code'); };
   for (let last = 0; !last && o < size;) {
     last = bit();
     const type = get(2);
     if (type === 0) { pos = (pos + 7) & ~7; const n = get(16); get(16); for (let i = 0; i < n && o < size; i++) { out[o++] = b[pos >> 3]; pos += 8; } continue; }
-    if (type === 3) throw new CodecError('Deflate64 : bloc');
+    if (type === 3) throw new CodecError('Deflate64: block');
     let lt, dt;
     if (type === 1) { lt = tree(Array.from({ length: 288 }, (_, i) => (i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8))); dt = tree(new Array(32).fill(5)); }
     else { const nl = get(5) + 257, nd = get(5) + 1, nc = get(4) + 4, cl = new Array(19).fill(0); for (let i = 0; i < nc; i++) cl[CLO[i]] = get(3); const ct = tree(cl), l: number[] = []; while (l.length < nl + nd) { const s = sym(ct); if (s < 16) l.push(s); else { const p = s === 16 ? l[l.length - 1] : 0, n = s === 16 ? get(2) + 3 : s === 17 ? get(3) + 3 : get(7) + 11; for (let i = 0; i < n; i++) l.push(p); } } lt = tree(l.slice(0, nl)); dt = tree(l.slice(nl, nl + nd)); }
-    for (;;) { const s = sym(lt); if (s === 256) break; if (s < 256) { if (o < size) out[o++] = s; continue; } const k = s - 257; if (k >= L64B.length) throw new CodecError('Deflate64 : longueur'); const n = L64B[k] + get(L64E[k]), ds = sym(dt), d = D64B[ds] + get(D64E[ds]); if (d > o) throw new CodecError('Deflate64 : distance'); for (let i = 0; i < n && o < size; i++, o++) out[o] = out[o - d]; }
+    for (;;) { const s = sym(lt); if (s === 256) break; if (s < 256) { if (o < size) out[o++] = s; continue; } const k = s - 257; if (k >= L64B.length) throw new CodecError('Deflate64: length'); const n = L64B[k] + get(L64E[k]), ds = sym(dt), d = D64B[ds] + get(D64E[ds]); if (d > o) throw new CodecError('Deflate64: distance'); for (let i = 0; i < n && o < size; i++, o++) out[o] = out[o - d]; }
   }
   return out.subarray(0, o);
 }
-setXzFilters((id, d, props) => { const pc = props.length >= 4 ? props[0] | (props[1] << 8) | (props[2] << 16) | (props[3] << 24) : 0; switch (id) { case 5: return branchFilter('ppc', d, pc); case 6: return ia64Filter(d); case 7: return branchFilter('arm', d, pc); case 8: return branchFilter('armt', d, pc); case 9: return branchFilter('sparc', d, pc); case 10: return branchFilter('arm64', d, pc); case 11: return riscvFilter(d, pc); } throw new CodecError(`XZ : filtre ${id} non pris en charge`); });
+setXzFilters((id, d, props) => { const pc = props.length >= 4 ? props[0] | (props[1] << 8) | (props[2] << 16) | (props[3] << 24) : 0; switch (id) { case 5: return branchFilter('ppc', d, pc); case 6: return ia64Filter(d); case 7: return branchFilter('arm', d, pc); case 8: return branchFilter('armt', d, pc); case 9: return branchFilter('sparc', d, pc); case 10: return branchFilter('arm64', d, pc); case 11: return riscvFilter(d, pc); } throw new CodecError(`XZ: filter ${id} not supported`); });

@@ -1,12 +1,12 @@
-// Notes de version tirées du CHANGELOG : la section de la version donnée devient notes.md, et son titre en gras
-// (« **Trust and inventory.** ») complète le titre de la publication, écrit dans title.txt.
+// Release notes taken from the CHANGELOG: the section of the given version becomes notes.md, and its bold title
+// (“**Trust and inventory.**”) completes the title of the release, written to title.txt.
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const v = process.argv[2];
-if (!v) throw new Error('Usage : node scripts/release-notes.mjs <version>');
+if (!v) throw new Error('Usage: node scripts/release-notes.mjs <version>');
 const log = readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const start = log.indexOf(`\n## ${v} `);
-if (start < 0) throw new Error(`Section « ${v} » absente du CHANGELOG`);
+if (start < 0) throw new Error(`Section “${v}” missing from the CHANGELOG`);
 const rest = log.slice(start + 1), end = rest.indexOf('\n## ', 3);
 const body = (end < 0 ? rest : rest.slice(0, end)).split('\n').slice(1).join('\n').trim();
 const tagline = /^\*\*(.+?)\.?\*\*/m.exec(body)?.[1];

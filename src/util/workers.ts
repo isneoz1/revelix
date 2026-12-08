@@ -1,4 +1,4 @@
-// Localise le fichier d'un fil d'exécution, depuis les sources (.ts) ou le paquet construit (dist/*.js).
+// Locates the file of a worker thread, from the sources (.ts) or the built package (dist/*.js).
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 

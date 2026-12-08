@@ -1,7 +1,7 @@
-// Lecteur YAML (sous-ensemble) : documents séparés par « --- », correspondances et séquences en blocs indentés,
-// scalaires simples, entre apostrophes ou guillemets, blocs littéraux « | » et repliés « > », séquences et
-// correspondances en ligne « [a, b] » et « {a: b} », commentaires. Suffisant pour les règles Sigma et les fichiers de
-// configuration courants ; ancres, alias, étiquettes et clés complexes ne sont pas pris en charge (erreur dite).
+// YAML reader (subset): documents separated by “---”, mappings and sequences in indented blocks,
+// plain, single-quoted or double-quoted scalars, literal “|” and folded “>” blocks, flow sequences and
+// mappings “[a, b]” and “{a: b}”, comments. Enough for Sigma rules and common configuration
+// files; anchors, aliases, tags and complex keys are not supported (stated error).
 
 export class YamlError extends Error {}
 
@@ -17,8 +17,8 @@ function stripComment(s: string): string {
   return s.trimEnd();
 }
 function unquote(s: string, line: number): string {
-  if (s[0] === "'") { if (!s.endsWith("'") || s.length < 2) throw new YamlError(`ligne ${line} : apostrophe non fermée`); return s.slice(1, -1).replace(/''/g, "'"); }
-  if (!s.endsWith('"') || s.length < 2) throw new YamlError(`ligne ${line} : guillemet non fermé`);
+  if (s[0] === "'") { if (!s.endsWith("'") || s.length < 2) throw new YamlError(`line ${line}: unclosed single quote`); return s.slice(1, -1).replace(/''/g, "'"); }
+  if (!s.endsWith('"') || s.length < 2) throw new YamlError(`line ${line}: unclosed double quote`);
   const map: Record<string, string> = { n: '\n', t: '\t', r: '\r', '0': '\0', '\\': '\\', '"': '"', '/': '/', b: '\b', f: '\f', ' ': ' ' };
   return s.slice(1, -1).replace(/\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)/g, (_, e: string) => (e.length > 1 ? String.fromCodePoint(parseInt(e.slice(1), 16)) : map[e] ?? e));
 }
@@ -30,7 +30,7 @@ function plain(s: string): unknown {
   if (/^[-+]?(\d+\.\d*|\.\d+)([eE][-+]?\d+)?$/.test(s)) return Number(s);
   return s;
 }
-/** Séquence ou correspondance en ligne (« [a, 'b'] », « {k: v} »), imbrication comprise. */
+/** Flow sequence or mapping (“[a, 'b']”, “{k: v}”), nesting included. */
 function flow(s: string, line: number): unknown {
   let p = 0;
   const ws = () => { while (p < s.length && /\s/.test(s[p])) p++; };
@@ -50,7 +50,7 @@ function flow(s: string, line: number): unknown {
     ws();
     if (s[p] === '[') {
       p++; const out: unknown[] = [];
-      for (;;) { ws(); if (s[p] === ']') { p++; return out; } out.push(scalar(',]')); ws(); if (s[p] === ',') { p++; continue; } if (s[p] === ']') { p++; return out; } throw new YamlError(`ligne ${line} : séquence en ligne mal fermée`); }
+      for (;;) { ws(); if (s[p] === ']') { p++; return out; } out.push(scalar(',]')); ws(); if (s[p] === ',') { p++; continue; } if (s[p] === ']') { p++; return out; } throw new YamlError(`line ${line}: badly closed flow sequence`); }
     }
     if (s[p] === '{') {
       p++; const out: Record<string, unknown> = {};
@@ -60,23 +60,23 @@ function flow(s: string, line: number): unknown {
         if (s[p] === ':') { p++; v = scalar(',}'); }
         out[String(k)] = v; ws();
         if (s[p] === ',') { p++; continue; } if (s[p] === '}') { p++; return out; }
-        throw new YamlError(`ligne ${line} : correspondance en ligne mal fermée`);
+        throw new YamlError(`line ${line}: badly closed flow mapping`);
       }
     }
     return scalar('');
   };
   const v = value(); ws();
-  if (p < s.length) throw new YamlError(`ligne ${line} : texte en trop après la valeur en ligne`);
+  if (p < s.length) throw new YamlError(`line ${line}: extra text after the flow value`);
   return v;
 }
 function scalarText(v: string, line: number): unknown {
   if (!v) return null;
   if (v[0] === '[' || v[0] === '{') return flow(v, line);
   if (v[0] === "'" || v[0] === '"') return unquote(v, line);
-  if (v[0] === '&' || v[0] === '*' || (v[0] === '!' && !v.startsWith('!='))) throw new YamlError(`ligne ${line} : ancres, alias et étiquettes YAML non pris en charge`);
+  if (v[0] === '&' || v[0] === '*' || (v[0] === '!' && !v.startsWith('!='))) throw new YamlError(`line ${line}: YAML anchors, aliases and tags not supported`);
   return plain(v);
 }
-/** Sépare « clé: valeur » (le deux-points doit être suivi d'un espace ou de la fin de ligne, hors guillemets). */
+/** Splits “key: value” (the colon must be followed by a space or the end of the line, outside quotes). */
 function splitKey(t: string): [string, string] | null {
   if (t[0] === "'" || t[0] === '"') {
     const q = t[0]; let j = 1;
@@ -88,11 +88,11 @@ function splitKey(t: string): [string, string] | null {
   return null;
 }
 
-/** Documents YAML d'un texte (le premier « --- » facultatif). */
+/** YAML documents of a text (the first “---” optional). */
 export function parseYaml(src: string): unknown[] {
   const docs: { lines: string[]; first: number }[] = [{ lines: [], first: 1 }];
   src.replace(/^﻿/, '').split(/\r?\n/).forEach((l, i) => {
-    if (/^---(\s|$)/.test(l)) { docs.push({ lines: [], first: i + 2 }); const rest = l.slice(3).trim(); if (rest && !rest.startsWith('#')) throw new YamlError(`ligne ${i + 1} : valeur sur la ligne « --- » non prise en charge`); return; }
+    if (/^---(\s|$)/.test(l)) { docs.push({ lines: [], first: i + 2 }); const rest = l.slice(3).trim(); if (rest && !rest.startsWith('#')) throw new YamlError(`line ${i + 1}: value on the “---” line not supported`); return; }
     if (/^\.\.\.\s*$/.test(l)) return;
     if (/^%/.test(l)) return; // directive
     docs[docs.length - 1].lines.push(l);
@@ -109,7 +109,7 @@ function parseDoc(raw: string[], first: number): unknown {
   const skip = () => { while (i < raw.length && blank(raw[i])) i++; };
   const at = () => first + i;
   const isItem = (t: string) => t === '-' || t.startsWith('- ');
-  /** Valeur qui continue sur les lignes suivantes plus indentées (scalaire simple replié, ou guillemet non fermé). */
+  /** Value continuing on the following, more indented lines (folded plain scalar, or unclosed quote). */
   const continued = (first: string, parent: number): string => {
     const quoted = first[0] === "'" || first[0] === '"';
     const closed = (s: string) => { if (!quoted) return true; const q = s[0]; let j = 1; for (; j < s.length; j++) { if (s[j] === q) { if (q === "'" && s[j + 1] === "'") { j++; continue; } return true; } if (q === '"' && s[j] === '\\') j++; } return false; };
@@ -126,7 +126,7 @@ function parseDoc(raw: string[], first: number): unknown {
     }
     return v;
   };
-  if (raw.some((l) => /^\s*\t/.test(l) && !blank(l))) throw new YamlError('tabulation dans l’indentation (interdite en YAML)');
+  if (raw.some((l) => /^\s*\t/.test(l) && !blank(l))) throw new YamlError('tab in the indentation (forbidden in YAML)');
   const block = (min: number): unknown => {
     skip();
     if (i >= raw.length) return null;
@@ -134,7 +134,7 @@ function parseDoc(raw: string[], first: number): unknown {
     if (ci < min) return null;
     const t = raw[i].trimStart();
     if (isItem(t)) return seq(ci);
-    // Valeur qui commence à la ligne suivante sans être une correspondance : scalaire (replié ou entre guillemets)
+    // Value starting on the next line without being a mapping: scalar (folded or quoted)
     const s = stripComment(t).trim();
     if (!splitKey(s) && !/^[|>][+-]?\d*$/.test(s)) { const line = at(); i++; return scalarText(continued(s, ci - 1), line); }
     return map(ci);
@@ -181,10 +181,10 @@ function parseDoc(raw: string[], first: number): unknown {
       const li = ind(raw[i]), t = raw[i].trimStart();
       if (li !== ci || isItem(t)) break;
       const line = at(), kv = splitKey(stripComment(t));
-      if (!kv) throw new YamlError(`ligne ${line} : « clé: valeur » attendu`);
+      if (!kv) throw new YamlError(`line ${line}: “key: value” expected`);
       i++;
       const [k, v] = kv;
-      if (k === '<<') throw new YamlError(`ligne ${line} : fusion « << » non prise en charge`);
+      if (k === '<<') throw new YamlError(`line ${line}: “<<” merge not supported`);
       if (v === '') {
         skip();
         if (i < raw.length && (ind(raw[i]) > ci || (ind(raw[i]) === ci && isItem(raw[i].trimStart())))) out[k] = block(ind(raw[i]) > ci ? ci + 1 : ci);
@@ -198,6 +198,6 @@ function parseDoc(raw: string[], first: number): unknown {
   if (i >= raw.length) return undefined;
   const v = block(0);
   skip();
-  if (i < raw.length) throw new YamlError(`ligne ${at()} : indentation inattendue`);
+  if (i < raw.length) throw new YamlError(`line ${at()}: unexpected indentation`);
   return v;
 }

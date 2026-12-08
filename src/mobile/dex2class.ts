@@ -1,10 +1,10 @@
-// Conversion DEX → classes Java : SSA, inférence de types, repli des registres en pile, puis écriture d'un .class
-// que Vineflower peut décompiler comme du Java d'origine.
+// DEX → Java class conversion: SSA, type inference, folding of registers onto the stack, then writing of a .class
+// that Vineflower can decompile like original Java.
 import { ClassWriter, Out, OP } from '../managed/javaclass.ts';
 import type { Ann, DClass, DCode, DIns, DMethod, Dex } from './dex.ts';
 
 export interface Env { isInterface(desc: string): boolean | undefined; find(desc: string): DClass | undefined; innersOf(desc: string): DClass[] }
-type Kind = 'I' | 'F' | 'J' | 'D' | 'A' | '1' | '2' | 'E'; // 1 : cat. 1 inconnue ; 2 : cat. 2 inconnue ; E : entier ou référence
+type Kind = 'I' | 'F' | 'J' | 'D' | 'A' | '1' | '2' | 'E'; // 1: unknown cat. 1; 2: unknown cat. 2; E: integer or reference
 const kindOf = (d: string): Kind => (d === 'J' ? 'J' : d === 'D' ? 'D' : d === 'F' ? 'F' : d[0] === 'L' || d[0] === '[' ? 'A' : 'I');
 const wide = (k: Kind) => k === 'J' || k === 'D' || k === '2';
 const intern = (d: string) => (d[0] === 'L' ? d.slice(1, -1) : d);
@@ -75,7 +75,7 @@ function rw(x: Dex, m: DMethod, i: DIns, prev: DIns | undefined, mods: { handler
 
 export interface MethodCode { code: Buffer; maxStack: number; maxLocals: number; ex: { start: number; end: number; handler: number; type: string }[]; lines: [number, number][]; locals: { name: string; desc: string; slot: number }[]; warnings: string[] }
 
-/** Variantes de conversion, essayées tour à tour quand Vineflower bute sur une méthode. */
+/** Conversion variants, tried in turn when Vineflower stumbles on a method. */
 export interface Variant { clone: 'locks' | 'all' | 'none'; nest: boolean }
 export const VARIANTS: Variant[] = [{ clone: 'locks', nest: true }, { clone: 'all', nest: true }, { clone: 'none', nest: false }, { clone: 'all', nest: false }];
 export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: ClassWriter, env: Env, variant: Variant = VARIANTS[0]): MethodCode {
@@ -86,7 +86,7 @@ export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: Class
     code = { ...code, tries: code.tries.map((t) => ({ ...t, handlers: t.handlers.filter((h) => !(h.type === null && isUnlock(h.addr))) })).filter((t) => t.handlers.length) };
   }
   const dbg = x.debug(m, code);
-  // ---------- Blocs ----------
+  // ---------- Blocks ----------
   const coverOf = (pc: number) => code.tries.filter((t) => pc >= t.start && pc < t.end);
   const lead = new Set<number>([0]);
   const handlerType = new Map<number, string>();
@@ -101,7 +101,7 @@ export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: Class
   const starts = [...lead].filter((p) => at.has(p)).sort((a, b) => a - b);
   const blocks: Block[] = starts.map((s, id) => ({ id, start: at.get(s)!, end: id + 1 < starts.length ? at.get(starts[id + 1])! : ins.length, succ: [], preds: [], hs: [], defs: new Map(), memo: new Map(), cover: '', reach: false }));
   const byPc = new Map(starts.map((s, i) => [s, i]));
-  const bl = (pc: number): number => { const b = byPc.get(pc); if (b === undefined) throw new ConvertError(`saut vers ${pc}`); return b; };
+  const bl = (pc: number): number => { const b = byPc.get(pc); if (b === undefined) throw new ConvertError(`jump to ${pc}`); return b; };
   for (const b of blocks) {
     const l = ins[b.end - 1], o = l.op, cov = coverOf(ins[b.start].pc);
     b.cover = cov.map((t) => t.start).join();
@@ -109,10 +109,10 @@ export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: Class
     if (o >= 0x28 && o <= 0x2a) b.succ.push(bl(l.target!));
     else if (o >= 0x32 && o <= 0x3d) { fall(); b.succ.push(bl(l.target!)); }
     else if (o === 0x2b || o === 0x2c) { for (const t of l.sw?.targets ?? []) b.succ.push(bl(t)); fall(); }
-    else if (o === 0x27 || (o >= 0x0e && o <= 0x11)) { /* fin */ } else fall();
+    else if (o === 0x27 || (o >= 0x0e && o <= 0x11)) { /* end */ } else fall();
     if (ins.slice(b.start, b.end).some((q) => THROWS(q.op))) for (const t of cov) b.hs.push(...t.handlers);
   }
-  // Accessibilité
+  // Reachability
   { const q = [0]; blocks[0].reach = true; while (q.length) { const b = blocks[q.pop()!]; for (const s of [...b.succ, ...b.hs.map((h) => bl(h.addr))]) if (!blocks[s].reach) { blocks[s].reach = true; q.push(s); } } }
   for (const b of blocks) { if (!b.reach) continue; for (const s of new Set(b.succ)) blocks[s].preds.push({ b: b.id, entry: false }); for (const s of new Set(b.hs.map((h) => bl(h.addr)))) blocks[s].preds.push({ b: b.id, entry: true }); }
   // ---------- SSA ----------
@@ -146,7 +146,7 @@ export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: Class
       const p = b.preds[0], pb = blocks[p.b];
       if (!p.entry) { const d = pb.defs.get(reg); if (d) { v = d; break; } }
       b = pb;
-      if (chain.length > blocks.length + 2) throw new ConvertError('cycle de blocs');
+      if (chain.length > blocks.length + 2) throw new ConvertError('block cycle');
     }
     for (const q of chain) q.memo.set(reg, v!);
     return v!;
@@ -163,9 +163,9 @@ export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: Class
       if (e.wr) { loc.set(e.wr.reg, defVal.get(k)!); if (wide(e.wr.kind)) loc.delete(e.wr.reg + 1); }
     }
   }
-  // ---------- Toiles (variables) ----------
+  // ---------- Webs (variables) ----------
   const root = (v: Val): Val => { let r = v; while (r.parent) r = r.parent; while (v.parent) { const n: Val = v.parent; v.parent = r; v = n; } return r; };
-  // Phi triviaux : un seul opérande distinct (hors lui-même) → alias
+  // Trivial phis: a single distinct operand (other than itself) → alias
   for (const v of vals) if (v.phi) for (const p of v.phi) { if (p.undef) continue; const a = root(v), b = root(p); if (a !== b) { if (b.param !== undefined) a.parent = b; else b.parent = a; } }
   const members = new Map<Val, Val[]>();
   for (const v of vals) { const r = root(v); const l = members.get(r); if (l) l.push(v); else members.set(r, [v]); }
@@ -205,17 +205,17 @@ export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: Class
   }
   const kindV = (v: Val): Kind => { const t = tc(v); if (t.k.has('A')) return 'A'; if (t.k.has('D')) return 'D'; if (t.k.has('J')) return 'J'; if (t.k.has('F') && !t.k.has('I')) return 'F'; if (t.k.has('I')) return 'I'; return t.cat === 2 || v.kind === '2' ? 'J' : 'I'; };
   const arrKind = (v: Val): string | undefined => [...tc(v).desc].find((d) => d[0] === '[');
-  // ---------- Emplacements ----------
+  // ---------- Slots ----------
   const slots = new Map<Val, number>();
   let nslot = slot;
   const slotOf = (v: Val): number => { const r = root(v); let s = slots.get(r); if (s === undefined) { if (r.param !== undefined) s = r.param; else { s = nslot; nslot += wide(kindV(v)) ? 2 : 1; } slots.set(r, s); } return s; };
-  // Noms issus du débogage
+  // Names from the debug information
   const names = new Map<Val, { name: string; desc: string }>();
   const named = new Set<Val>();
   const dl = (reg: number, pc: number) => dbg.locals.find((l) => l.reg === reg && pc >= l.start && pc < l.end && l.name);
   if (dbg.locals.length) for (const [k, vs] of rdVals) { const e = ref.get(k)!; e.rd.forEach((r, q) => { const l = dl(r.reg, ins[k].pc); if (l && l.type) { const rt = root(vs[q]); if (!names.has(rt)) names.set(rt, { name: l.name, desc: l.type }); } }); }
   if (dbg.locals.length) for (const [k, v] of defVal) { const i = ins[k]; const l = dbg.locals.find((q) => q.reg === v.reg && q.start === i.pc + i.len && q.name); if (l && l.type) { if (!names.has(root(v))) names.set(root(v), { name: l.name, desc: l.type }); named.add(v); } }
-  // ---------- Émission ----------
+  // ---------- Emission ----------
   const out: Item[] = [];
   let maxStack = 2;
   const push = (f: Item[]) => out.push(...f);
@@ -239,21 +239,21 @@ export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: Class
   const pendOf = new Map<Val, Frag>();
   const useMax = (f: Frag, extra = 0) => { if (f.max + extra > maxStack) maxStack = f.max + extra; };
   const store = (f: Frag) => { const v = f.val!; useMax(f); push(f.items); const k = kindV(v); killReads(v, f); push([varop(STORE[k], slotOf(v))]); };
-  /** Les expressions en attente qui lisent la variable v doivent être évaluées avant sa modification. */
+  /** The pending expressions that read the variable v must be evaluated before it is modified. */
   function killReads(v: Val, except?: Frag) { const r = root(v); for (;;) { const i = pend.findIndex((q) => q !== except && q.reads.has(r)); if (i < 0) return; flush(i + 1); } }
   function flush(n = pend.length) { for (let i = 0; i < n; i++) { const f = pend.shift()!; if (f.val) { pendOf.delete(f.val); store(f); } } }
-  /** Évalue les opérandes dans l'ordre, en repliant ceux qui sont en attente quand l'ordre est conservé. */
+  /** Evaluates the operands in order, folding those that are pending when the order is preserved. */
   const operands = (list: { v: Val; kind: Kind }[]): { items: Item[]; max: number; impure: boolean; reads: Set<Val> } => {
-    // Suites finales en attente consommables dans l'ordre
+    // Final pending sequences consumable in order
     const want = list.map(({ v }) => pendOf.get(v)).filter((f): f is Frag => !!f);
     if (want.length) {
-      // L'ordre des fragments impurs consommés doit être celui de leur définition, et rien d'impur non consommé ne doit les suivre ni les séparer.
+      // The order of the consumed impure fragments must be that of their definition, and nothing impure left unconsumed may follow or separate them.
       const set = new Set(want);
       const firstIdx = Math.min(...want.filter((f) => f.impure).map((f) => pend.indexOf(f)), pend.length);
       let ok = true, last = -1;
       for (const f of want) if (f.impure) { const ix = pend.indexOf(f); if (ix < last) ok = false; last = ix; }
       if (ok) for (let i = firstIdx; i < pend.length; i++) if (!set.has(pend[i]) && pend[i].impure) { ok = false; break; }
-      // Un opérande lu dans une variable avant un fragment impur consommé reste valable : les variables ne changent que par flush.
+      // An operand read from a variable before a consumed impure fragment stays valid: variables only change through flush.
       if (!ok) flush();
       else if (firstIdx > 0 && firstIdx < pend.length) { const im = pend.slice(0, firstIdx).some((f) => f.impure && !set.has(f)); if (im) { let n = 0; for (let i = 0; i < firstIdx; i++) if (pend[i].impure && !set.has(pend[i])) n = i + 1; const keep = pend.slice(0, n).filter((f) => set.has(f)); if (keep.length) flush(); else flush(n); } }
     }
@@ -265,14 +265,14 @@ export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: Class
       const k: Kind = kind === 'E' || kind === '1' || kind === '2' ? (isRemat(v) ? (kind === '2' ? 'J' : 'I') : kindV(v)) : kind;
       if (f) { pendOf.delete(v); pend.splice(pend.indexOf(f), 1); items.push(...f.items); max = Math.max(max, depth + f.max); impure ||= f.impure; for (const r of f.reads) reads.add(r); }
       else if (isRemat(v)) { items.push(...constItems(k, v.lit!)); max = Math.max(max, depth + size(k)); }
-      else if (v.undef) { items.push(...constItems(k, 0n)); max = Math.max(max, depth + size(k)); warnings.push('registre non initialisé'); }
-      else { const kv = kindV(v); items.push(varop(LOAD[kv], slotOf(v))); reads.add(root(v)); max = Math.max(max, depth + size(kv)); if (kv !== k && !(kind === 'E' || kind === '1' || kind === '2')) { if (k === 'A' && kv === 'I') { items.pop(); items.push(B(OP.aconst_null)); warnings.push('type de registre ambigu'); } else if (k === 'F' && kv === 'I') items.push(B(OP.invokestatic, ...u2(w.method('java/lang/Float', 'intBitsToFloat', '(I)F', false)))); else if (k === 'I' && kv === 'F') items.push(B(OP.invokestatic, ...u2(w.method('java/lang/Float', 'floatToRawIntBits', '(F)I', false)))); else if (k === 'D' && kv === 'J') items.push(B(OP.invokestatic, ...u2(w.method('java/lang/Double', 'longBitsToDouble', '(J)D', false)))); else if (k === 'J' && kv === 'D') items.push(B(OP.invokestatic, ...u2(w.method('java/lang/Double', 'doubleToRawLongBits', '(D)J', false)))); } }
+      else if (v.undef) { items.push(...constItems(k, 0n)); max = Math.max(max, depth + size(k)); warnings.push('uninitialized register'); }
+      else { const kv = kindV(v); items.push(varop(LOAD[kv], slotOf(v))); reads.add(root(v)); max = Math.max(max, depth + size(kv)); if (kv !== k && !(kind === 'E' || kind === '1' || kind === '2')) { if (k === 'A' && kv === 'I') { items.pop(); items.push(B(OP.aconst_null)); warnings.push('ambiguous register type'); } else if (k === 'F' && kv === 'I') items.push(B(OP.invokestatic, ...u2(w.method('java/lang/Float', 'intBitsToFloat', '(I)F', false)))); else if (k === 'I' && kv === 'F') items.push(B(OP.invokestatic, ...u2(w.method('java/lang/Float', 'floatToRawIntBits', '(F)I', false)))); else if (k === 'D' && kv === 'J') items.push(B(OP.invokestatic, ...u2(w.method('java/lang/Double', 'longBitsToDouble', '(J)D', false)))); else if (k === 'J' && kv === 'D') items.push(B(OP.invokestatic, ...u2(w.method('java/lang/Double', 'doubleToRawLongBits', '(D)J', false)))); } }
       depth += size(k);
     }
     return { items, max: Math.max(max, depth), impure, reads };
   };
   const stmt = (o: { items: Item[]; max: number }, ...tail: Item[]) => { flush(); if (o.max + 2 > maxStack) maxStack = o.max + 2; push(o.items); push(tail); };
-  /** Résultat d'une instruction : mis en attente, rangé, ou abandonné. */
+  /** Result of an instruction: put pending, stored, or discarded. */
   const result = (v: Val, o: { items: Item[]; max: number; impure: boolean; reads: Set<Val> }, extra: Item[], selfImpure: boolean, region: number, uses = v.uses.length) => {
     const f: Frag = { items: [...o.items, ...extra], max: Math.max(o.max, size(kindV(v))) + 2, size: size(kindV(v)), impure: o.impure || selfImpure, reads: o.reads, val: v, order: ord++ };
     const web = members.get(root(v))!;
@@ -284,7 +284,7 @@ export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: Class
     push(f.items);
     push([varop(STORE[kindV(v)], slotOf(v))]);
   };
-  // Régions linéaires
+  // Linear regions
   const regionOf = new Map<number, number>();
   const regionStart = new Set<number>();
   let rg = -1;
@@ -295,7 +295,7 @@ export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: Class
     if (!cont) { rg++; regionStart.add(b.id); }
     for (let k = b.start; k < b.end; k++) regionOf.set(k, rg);
   }
-  // new-instance : repoussés jusqu'à l'appel du constructeur
+  // new-instance: postponed until the constructor call
   const lateNew = new Map<Val, number>(), initOf = new Map<number, Val>();
   for (const [k, vs] of rdVals) {
     const i = ins[k];
@@ -331,12 +331,12 @@ export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: Class
         if (dv!.uses.length === 0 && !dv!.phiUse && members.get(root(dv!))!.length === 1) continue;
         result(dv!, ops(), [], false, region); void v; continue;
       }
-      if (o <= 0x0c) { continue; } // move-result traité avec l'appel
+      if (o <= 0x0c) { continue; } // move-result handled with the call
       if (o === 0x0d) { flush(); if (!dv!.uses.length && !dv!.phiUse && members.get(root(dv!))!.length === 1) push([B(OP.pop)]); else push([varop(STORE.A, slotOf(dv!))]); continue; }
       if (o === 0x0e) { stmt({ items: [], max: 0 }, B(OP.return)); continue; }
       if (o <= 0x11) { const kk = kindOf(m.ret); const f = ops(); stmt(f, B(({ I: OP.ireturn, J: OP.lreturn, F: OP.freturn, D: OP.dreturn, A: OP.areturn } as any)[kk])); continue; }
       if (o <= 0x19) { if (isRemat(dv!)) continue; const kk = kindV(dv!); result(dv!, { items: constItems(kk, i.lit!), max: 2, impure: false, reads: new Set() }, [], false, region); continue; }
-      if (o === 0x1a || o === 0x1b) { const s = x.str(i.idx!); let it: Item; try { it = B(OP.ldc_w, ...u2(w.str(s))); } catch { it = B(OP.ldc_w, ...u2(w.str(s.slice(0, 20000)))); warnings.push('chaîne tronquée (limite du format)'); } result(dv!, { items: [it], max: 1, impure: false, reads: new Set() }, [], false, region); continue; }
+      if (o === 0x1a || o === 0x1b) { const s = x.str(i.idx!); let it: Item; try { it = B(OP.ldc_w, ...u2(w.str(s))); } catch { it = B(OP.ldc_w, ...u2(w.str(s.slice(0, 20000)))); warnings.push('string truncated (format limit)'); } result(dv!, { items: [it], max: 1, impure: false, reads: new Set() }, [], false, region); continue; }
       if (o === 0x1c) { const t = x.type(i.idx!); const prim = ({ I: 'Integer', J: 'Long', Z: 'Boolean', B: 'Byte', C: 'Character', S: 'Short', F: 'Float', D: 'Double', V: 'Void' } as any)[t]; result(dv!, { items: [prim ? B(OP.getstatic, ...u2(w.field(`java/lang/${prim}`, 'TYPE', 'Ljava/lang/Class;'))) : B(OP.ldc_w, ...u2(w.cls(intern(t))))], max: 1, impure: false, reads: new Set() }, [], false, region); continue; }
       if ((o === 0x1d || o === 0x1e) && m.flags & 0x20000) continue;
       if (o === 0x1d || o === 0x1e) { stmt(ops(), B(o === 0x1d ? OP.monitorenter : OP.monitorexit)); continue; }
@@ -357,10 +357,15 @@ export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: Class
       if (o === 0x26) {
         const a = i.arr, t = arrKind(vs[0]);
         flush();
-        if (!a) { warnings.push('données de tableau absentes'); continue; }
+        if (!a) { warnings.push('array data missing'); continue; }
         const el = t?.slice(1) ?? ({ 1: 'B', 2: 'S', 4: 'I', 8: 'J' } as any)[a.width];
         const st = ({ Z: OP.bastore, B: OP.bastore, C: OP.castore, S: OP.sastore, I: OP.iastore, F: OP.fastore, J: OP.lastore, D: OP.dastore } as any)[el] ?? OP.iastore;
-        if (a.n > 1500) { maxStack = Math.max(maxStack, 3); const h = a.data.toString('hex').slice(0, 60000); push([...operands([{ v: vs[0], kind: 'A' }]).items, B(OP.ldc_w, ...u2(w.str(h))), B(OP.invokestatic, ...u2(w.method('revelix/TableauDex', 'remplir', '(Ljava/lang/Object;Ljava/lang/String;)V', false)))]); continue; }
+        if (a.n > 1500) {
+          // Pseudo-call revelix.DexArray.fill(array, byteOffset, "hex"): one call per 30,000 bytes (constant strings are limited to 65,535 bytes), so no byte is dropped.
+          maxStack = Math.max(maxStack, 3); const h = a.data.toString('hex');
+          for (let off = 0; off < h.length; off += 60000) push([...operands([{ v: vs[0], kind: 'A' }]).items, ...constItems('I', BigInt(off / 2)), B(OP.ldc_w, ...u2(w.str(h.slice(off, off + 60000)))), B(OP.invokestatic, ...u2(w.method('revelix/DexArray', 'fill', '(Ljava/lang/Object;ILjava/lang/String;)V', false)))]);
+          continue;
+        }
         maxStack = Math.max(maxStack, 6);
         for (let q = 0; q < a.n && (q + 1) * a.width <= a.data.length; q++) {
           const p = q * a.width, v = a.width === 1 ? BigInt(a.data.readInt8(p)) : a.width === 2 ? BigInt(el === 'C' ? a.data.readUInt16LE(p) : a.data.readInt16LE(p)) : a.width === 4 ? BigInt(a.data.readInt32LE(p)) : a.data.readBigInt64LE(p);
@@ -401,7 +406,7 @@ export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: Class
         const late = initOf.get(k);
         if (o === 0xfc || o === 0xfd) {
           const cs = x.callSite(i.idx!), h = cs[0]?.handle, nm = String(cs[1]), pr2 = cs[2]?.proto;
-          if (!h || !pr2) throw new ConvertError('invoke-custom illisible');
+          if (!h || !pr2) throw new ConvertError('unreadable invoke-custom');
           const hk = (z: any): number => { const R = z.ref, K = z.kind; if (K < 4) return w.handle([4, 2, 3, 1][K] ?? 1, w.field(intern(R.cls), R.name, R.type)); const itf = K === 8 || env.isInterface(R.cls) === true; return w.handle([0, 0, 0, 0, 6, 5, 8, 7, 9][K], w.method(intern(R.cls), R.name, R.desc, itf)); };
           const args = cs.slice(3).map((a: any): number => (typeof a === 'string' ? w.str(a) : typeof a === 'number' ? w.int(a) : typeof a === 'bigint' ? w.long(a) : a?.handle ? hk(a.handle) : a?.proto ? w.mtype(a.proto.desc) : a?.type ? w.cls(intern(a.type)) : a?.float !== undefined ? w.float(a.bits) : a?.double !== undefined ? w.double(BigInt.asIntN(64, a.bits)) : w.str(String(a))));
           call = B(OP.invokedynamic, ...u2(w.indy(w.bootstrap(hk(h), args), nm, pr2.desc)), 0, 0); ret = pr2.ret;
@@ -443,7 +448,7 @@ export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: Class
       }
       throw new ConvertError(`opcode ${name}`);
     }
-    // Fin de région : saut implicite vers le bloc suivant (contigu), donc rien à émettre.
+    // End of region: implicit jump to the next (contiguous) block, so nothing to emit.
     const nextB = blocks[b.id + 1];
     if (!nextB || regionStart.has(nextB.id)) flush();
     const l = ins[b.end - 1];
@@ -451,17 +456,17 @@ export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: Class
   };
   for (const b of blocks) emit(b, false);
   flush();
-  // ---------- Table des exceptions ----------
+  // ---------- Exception table ----------
   type Ex = { start: number; end: number; type: string | null; addr: number; rank: number };
   const live = code.tries.map((t) => ({ ...t, handlers: t.handlers.filter((h) => blocks[bl(h.addr)].reach) })).filter((t) => t.handlers.length).sort((p, q) => p.start - q.start);
-  // DEX aplatit les try imbriqués ; on rétablit l'imbrication quand elle ne change rien au comportement :
-  // l'intervalle entre deux plages d'un même gestionnaire ne lève rien, ou tout y est déjà intercepté.
+  // DEX flattens nested try blocks; the nesting is restored when it changes nothing in the behavior:
+  // the interval between two ranges of the same handler throws nothing, or everything there is already caught.
   const quiet = (p: number, q: number) => { for (let k = 0; k < ins.length; k++) { const i = ins[k]; if (i.pc < p) continue; if (i.pc >= q) break; if (THROWS(i.op) && !live.some((t) => i.pc >= t.start && i.pc < t.end && t.handlers.some((h) => h.type === null || h.type === 'Ljava/lang/Throwable;'))) return false; } return true; };
   const nest = (): Ex[] => {
     const r: Ex[] = [];
     for (const t of live) t.handlers.forEach((h, rank) => {
       const p = r.findLast((q) => q.addr === h.addr && q.type === h.type);
-      // Ne jamais englober le gestionnaire lui-même ni une plage située de l'autre côté de celui-ci
+      // Never enclose the handler itself nor a range located on the other side of it
       if (p && (p.end === t.start || (p.end < t.start && !(h.addr >= p.end && h.addr < t.start) && quiet(p.end, t.start)))) { p.end = t.end; p.rank = Math.max(p.rank, rank); } else r.push({ start: t.start, end: t.end, type: h.type, addr: h.addr, rank });
     });
     for (const e of r) {
@@ -478,13 +483,13 @@ export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: Class
     return r.sort((p, q) => (p.end - p.start) - (q.end - q.start) || p.rank - q.rank || p.start - q.start);
   };
   const flat = (): Ex[] => { const r: Ex[] = []; for (const t of live) t.handlers.forEach((h, rank) => { const p = r.find((q) => q.addr === h.addr && q.type === h.type && q.end === t.start); if (p) p.end = t.end; else r.push({ start: t.start, end: t.end, type: h.type, addr: h.addr, rank }); }); return r.sort((p, q) => p.rank - q.rank || p.start - q.start); };
-  /** Suite effective des gestionnaires pour une instruction. */
+  /** Effective sequence of handlers for an instruction. */
   const eff = (l: { type: string | null; addr: number }[]) => { const o: string[] = [], seen = new Set<string>(); for (const h of l) { const k = h.type ?? '*'; if (seen.has(k)) continue; seen.add(k); o.push(k + '@' + h.addr); if (h.type === null || h.type === 'Ljava/lang/Throwable;') break; } return o.join(); };
   const same = (l: Ex[]) => ins.every((i) => !THROWS(i.op) || i.op === 0x1e || !regionOf.has(at.get(i.pc)!) || eff(live.find((t) => i.pc >= t.start && i.pc < t.end)?.handlers ?? []) === eff(l.filter((e) => i.pc >= e.start && i.pc < e.end)));
   let exs = variant.nest ? nest() : flat();
   if (variant.nest && !same(exs)) exs = flat();
   const unlockAt = (pc: number) => { const k = at.get(pc); return k !== undefined && ins[k].op === 0x0d && ins[k + 1]?.op === 0x1e && ins[k + 2]?.op === 0x27 && ins[k + 2].regs[0] === ins[k].regs[0] ? ins[k + 2].pc : -1; };
-  // Le déverrouillage d'un bloc synchronized se protège lui-même : sans intérêt pour la lecture
+  // The unlock of a synchronized block protects itself: of no interest for reading
   exs = exs.filter((e) => { const u = unlockAt(e.addr); return !(u >= 0 && e.start >= e.addr && e.end <= u + 1); });
   const cloneOf = new Map<Ex, number>();
   if (variant.clone !== 'none') {
@@ -498,7 +503,7 @@ export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: Class
       for (let b: Block | undefined = hb; b && b.reach && (b === hb || !regionStart.has(b.id)); b = blocks[b.id + 1]) { list.push(b); n += b.end - b.start; const l = ins[b.end - 1]; if ((l.op >= 0x27 && l.op <= 0x2c) || (l.op >= 0x0e && l.op <= 0x11) || (l.op >= 0x32 && l.op <= 0x3d)) break; }
       const lst = list[list.length - 1], l = ins[lst.end - 1];
       if (n > 24 || nc > 100 || (l.op >= 0x2b && l.op <= 0x2c)) continue;
-      // L'exception doit être reprise telle quelle, hors d'une plage qui la couvrirait autrement
+      // The exception must be rethrown as is, outside a range that would otherwise cover it
       if (list.some((b) => b.hs.length)) continue;
       const id = -2_000_000 - nc++;
       flush();
@@ -512,14 +517,14 @@ export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: Class
   const tgt = exs.map((h) => (cloneOf.has(h) ? 0 : entryOf(h.addr)));
   for (const s of stubs) { out.push({ k: 'l', pc: -1_000_000 - s.pc }, B(OP.pop), { k: 'j', op: OP.goto, to: s.pc }); }
   out.push({ k: 'l', pc: code.size });
-  // ---------- Assemblage ----------
+  // ---------- Assembly ----------
   let long = false, off = new Map<number, number>(), total = 0;
   const order = [...new Set(starts)].sort((a, b) => a - b);
   const layout = () => { off = new Map(); let p = 0; for (const it of out) { if (it.k === 'l') off.set(it.pc, p); else if (it.k === 'b') p += it.b.length; else if (it.k === 'j') p += long ? (it.op === OP.goto ? 5 : 8) : 3; else { p++; p = (p + 3) & ~3; const dense = isDense(it.keys); p += dense ? 12 + 4 * it.keys.length : 8 + 8 * it.keys.length; } } total = p; };
   const isDense = (k: number[]) => k.length > 0 && k.every((v, i) => !i || v === k[i - 1] + 1);
   layout();
   if (total > 32000) { long = true; layout(); }
-  if (total > 65535) throw new ConvertError('méthode trop longue pour une classe Java');
+  if (total > 65535) throw new ConvertError('method too long for a Java class');
   const offOf = (pc: number): number => { let o = off.get(pc); if (o !== undefined) return o; const n = order.find((q) => q >= pc && off.has(q)); o = n !== undefined ? off.get(n) : total; return o!; };
   const buf = new Out();
   for (const it of out) {
@@ -546,7 +551,7 @@ export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: Class
   return { code: Buffer.from(buf.buf), maxStack: Math.min(65535, maxStack + 4), maxLocals: Math.max(nslot, slot, 1), ex, lines: lines.sort((a, b) => a[0] - b[0]).slice(0, 20000), locals, warnings: [...new Set(warnings)] };
 }
 
-// ---------- Classe ----------
+// ---------- Class ----------
 const sys = (l: Ann[], t: string) => l.find((a) => a.type === `Ldalvik/annotation/${t};`);
 const annVal = (a: Ann | undefined, k: string) => a?.values.find(([n]) => n === k)?.[1];
 function annBody(w: ClassWriter, a: { type: string; values: [string, any][] }, types?: (n: string) => string | undefined): Buffer { const o = new Out().u2(w.utf(a.type)).u2(a.values.length); for (const [k, v] of a.values) o.u2(w.utf(k)).raw(elem(w, v, types?.(k))); return Buffer.from(o.buf); }
@@ -562,7 +567,7 @@ function elem(w: ClassWriter, v: any, hint?: string): Buffer {
 const SKIP_ANN = new Set(['Lkotlin/Metadata;', 'Lkotlin/coroutines/jvm/internal/DebugMetadata;']);
 function visAttr(w: ClassWriter, l: Ann[]): Buffer[] { const r: Buffer[] = []; for (const [vis, name] of [[1, 'RuntimeVisibleAnnotations'], [0, 'RuntimeInvisibleAnnotations']] as const) { const s = l.filter((a) => a.vis === vis && !SKIP_ANN.has(a.type)); if (!s.length) continue; const o = new Out().u2(s.length); for (const a of s) o.raw(annBody(w, a)); r.push(w.attr(name, o.buf)); } return r; }
 
-/** Convertit une classe DEX en fichier .class. `failed` reçoit les méthodes non converties. */
+/** Converts a DEX class into a .class file. `failed` receives the unconverted methods. */
 export function dexToClass(c: DClass, env: Env, variants?: Map<DMethod, number>): { bytes: Buffer; failed: { m: DMethod; why: string }[]; warnings: string[] } {
   const x = c.dex, w = new ClassWriter(), A = x.annotations(c), failed: { m: DMethod; why: string }[] = [], warnings: string[] = [];
   const sig = (l: Ann[]) => { const v = annVal(sys(l, 'Signature'), 'value'); return Array.isArray(v) ? v.join('') : undefined; };
@@ -582,11 +587,11 @@ export function dexToClass(c: DClass, env: Env, variants?: Map<DMethod, number>)
       let r: MethodCode;
       try { r = convertCode(x, c, m, code, w, env, VARIANTS[variants?.get(m) ?? 0]); } catch (e: any) {
         failed.push({ m, why: e.message });
-        const cw = new Out().u1(OP.new).u2(w.cls('java/lang/UnsupportedOperationException')).u1(OP.dup).u1(OP.ldc_w).u2(w.str(`Revelix : méthode non convertie (${e.message}) ; voir le smali`)).u1(OP.invokespecial).u2(w.method('java/lang/UnsupportedOperationException', '<init>', '(Ljava/lang/String;)V', false)).u1(OP.athrow);
+        const cw = new Out().u1(OP.new).u2(w.cls('java/lang/UnsupportedOperationException')).u1(OP.dup).u1(OP.ldc_w).u2(w.str(`Revelix: method not converted (${e.message}); see the smali`)).u1(OP.invokespecial).u2(w.method('java/lang/UnsupportedOperationException', '<init>', '(Ljava/lang/String;)V', false)).u1(OP.athrow);
         let ps = m.flags & 8 ? 0 : 1; for (const p of m.params) ps += p === 'J' || p === 'D' ? 2 : 1;
         r = { code: Buffer.from(cw.buf), maxStack: 3, maxLocals: Math.max(1, ps), ex: [], lines: [], locals: [], warnings: [] };
       }
-      warnings.push(...r.warnings.map((q) => `${m.name} : ${q}`));
+      warnings.push(...r.warnings.map((q) => `${m.name}: ${q}`));
       const ca: Buffer[] = [];
       if (r.lines.length) { const l = new Out().u2(r.lines.length); for (const [a, b] of r.lines) l.u2(a).u2(b); ca.push(w.attr('LineNumberTable', l.buf)); }
       if (r.locals.length) { const l = new Out().u2(r.locals.length); for (const v of r.locals) l.u2(0).u2(r.code.length).u2(w.utf(v.name)).u2(w.utf(v.desc)).u2(v.slot); ca.push(w.attr('LocalVariableTable', l.buf)); }
@@ -608,7 +613,7 @@ export function dexToClass(c: DClass, env: Env, variants?: Map<DMethod, number>)
   if (s) attrs.push(w.attr('Signature', new Out().u2(w.utf(s)).buf));
   if (c.source) attrs.push(w.attr('SourceFile', new Out().u2(w.utf(c.source)).buf));
   attrs.push(...visAttr(w, A.cls));
-  // Classes internes
+  // Inner classes
   const inner: { i: string; o: string; n: string; f: number }[] = [];
   const addInner = (k: DClass) => { const a = k.dex.annotations(k).cls, ic = sys(a, 'InnerClass'); if (!ic || inner.some((q) => q.i === intern(k.name))) return; const ec = annVal(sys(a, 'EnclosingClass'), 'value'); inner.push({ i: intern(k.name), o: ec?.type ? intern(ec.type) : '', n: annVal(ic, 'name') ?? '', f: annVal(ic, 'accessFlags') ?? 0 }); };
   for (let k: DClass | undefined = c, g = 0; k && g < 12; g++) { addInner(k); const a: Ann[] = k.dex.annotations(k).cls, up: any = annVal(sys(a, 'EnclosingClass'), 'value')?.type ?? annVal(sys(a, 'EnclosingMethod'), 'value')?.method?.cls; k = up ? env.find(up) : undefined; }
@@ -622,6 +627,6 @@ export function dexToClass(c: DClass, env: Env, variants?: Map<DMethod, number>)
 export function makeEnv(list: Dex[]): Env & { all: Map<string, DClass> } {
   const all = new Map<string, DClass>(), inners = new Map<string, DClass[]>();
   for (const d of list) for (const c of d.classes) if (!all.has(c.name)) all.set(c.name, c);
-  for (const c of all.values()) { if (!c.annOff || !c.name.includes('$')) continue; try { const a = c.dex.annotations(c).cls, up = annVal(sys(a, 'EnclosingClass'), 'value')?.type ?? annVal(sys(a, 'EnclosingMethod'), 'value')?.method?.cls; if (up) { const l = inners.get(up); if (l) l.push(c); else inners.set(up, [c]); } } catch { /* annotation illisible */ } }
+  for (const c of all.values()) { if (!c.annOff || !c.name.includes('$')) continue; try { const a = c.dex.annotations(c).cls, up = annVal(sys(a, 'EnclosingClass'), 'value')?.type ?? annVal(sys(a, 'EnclosingMethod'), 'value')?.method?.cls; if (up) { const l = inners.get(up); if (l) l.push(c); else inners.set(up, [c]); } } catch { /* unreadable annotation */ } }
   return { all, isInterface: (d) => { const c = all.get(d); return c ? !!(c.flags & 0x200) : undefined; }, find: (d) => all.get(d), innersOf: (d) => inners.get(d) ?? [] };
 }

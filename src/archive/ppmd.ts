@@ -1,4 +1,4 @@
-// PPMd variante H (7z, RAR 3) : modèle de contexte et décodage arithmétique.
+// PPMd variant H (7z, RAR 3): context model and arithmetic decoding.
 import { CodecError } from './codecs.ts';
 
 const UNIT = 12, NIDX = 38, MAXF = 124, BIN = 1 << 14;
@@ -13,12 +13,12 @@ const I2U = new Uint8Array(NIDX), U2I = new Uint8Array(128), NS2I = new Uint8Arr
   for (let i = 3; i < 256; i++) { NS2I[i] = m; if (--q === 0) q = ++m - 2; }
   HB2.fill(8, 0x40);
 }
-/** Décodeur arithmétique : variante 7z ou RAR. */
+/** Arithmetic decoder: 7z or RAR variant. */
 export interface Range { threshold(total: number): number; decode(start: number, size: number): void; bit(size0: number): number }
 export class Range7z implements Range {
   code = 0; range = 0xffffffff; readonly #b: Uint8Array; p: number;
-  constructor(b: Uint8Array, p = 0) { this.#b = b; if (b[p] !== 0) throw new CodecError('PPMd : en-tête invalide'); this.p = p + 1; for (let i = 0; i < 4; i++) this.code = ((this.code << 8) | (b[this.p++] ?? 0)) >>> 0; }
-  #norm() { while (this.range < 0x1000000) { this.code = ((this.code << 8) | (this.#b[this.p++] ?? 0)) >>> 0; this.range = (this.range << 8) >>> 0; if (this.p > this.#b.length + 64) throw new CodecError('PPMd : données épuisées'); if (!this.range) throw new CodecError('PPMd : données invalides'); } }
+  constructor(b: Uint8Array, p = 0) { this.#b = b; if (b[p] !== 0) throw new CodecError('PPMd: invalid header'); this.p = p + 1; for (let i = 0; i < 4; i++) this.code = ((this.code << 8) | (b[this.p++] ?? 0)) >>> 0; }
+  #norm() { while (this.range < 0x1000000) { this.code = ((this.code << 8) | (this.#b[this.p++] ?? 0)) >>> 0; this.range = (this.range << 8) >>> 0; if (this.p > this.#b.length + 64) throw new CodecError('PPMd: data exhausted'); if (!this.range) throw new CodecError('PPMd: invalid data'); } }
   threshold(total: number) { this.range = Math.floor(this.range / total); return Math.floor(this.code / this.range); }
   decode(start: number, size: number) { this.code = (this.code - Math.imul(start, this.range)) >>> 0; this.range = Math.imul(this.range, size) >>> 0; this.#norm(); }
   bit(size0: number) { const nb = Math.imul(this.range >>> 14, size0) >>> 0; let s = 0; if (this.code < nb) this.range = nb; else { s = 1; this.code = (this.code - nb) >>> 0; this.range = (this.range - nb) >>> 0; } this.#norm(); return s; }
@@ -37,12 +37,12 @@ export class Ppmd7 {
   readonly #free = new Uint32Array(NIDX); readonly #bin = new Uint16Array(128 * 64);
   readonly #sSum = new Uint16Array(25 * 16 + 1); readonly #sShift = new Uint8Array(25 * 16 + 1); readonly #sCount = new Uint8Array(25 * 16 + 1);
   readonly #mask = new Uint8Array(256); readonly #ps = new Uint32Array(256);
-  constructor(size: number) { if (size < 2048 || size > 0x7fffff00) throw new CodecError('PPMd : taille de mémoire'); this.#size = size; this.#align = 4 - (size & 3); this.#m = new Uint8Array(this.#align + size + UNIT * 2); }
+  constructor(size: number) { if (size < 2048 || size > 0x7fffff00) throw new CodecError('PPMd: memory size'); this.#size = size; this.#align = 4 - (size & 3); this.#m = new Uint8Array(this.#align + size + UNIT * 2); }
   #u16(p: number) { return this.#m[p] | (this.#m[p + 1] << 8); }
   #w16(p: number, v: number) { this.#m[p] = v; this.#m[p + 1] = v >> 8; }
   #u32(p: number) { const m = this.#m; return (m[p] | (m[p + 1] << 8) | (m[p + 2] << 16) | (m[p + 3] << 24)) >>> 0; }
   #w32(p: number, v: number) { const m = this.#m; m[p] = v; m[p + 1] = v >>> 8; m[p + 2] = v >>> 16; m[p + 3] = v >>> 24; }
-  // État : symbole (0), fréquence (1), successeur (2..5). Contexte : nombre (0), somme (2), états (4), suffixe (8) ; un seul état est rangé en 2.
+  // State: symbol (0), frequency (1), successor (2..5). Context: count (0), sum (2), states (4), suffix (8); a single state is stored at 2.
   #insert(n: number, i: number) { this.#w32(n, this.#free[i]); this.#free[i] = n; }
   #remove(i: number) { const n = this.#free[i]; this.#free[i] = this.#u32(n); return n; }
   #split(p: number, o: number, n: number) { const nu = I2U[o] - I2U[n]; p += I2U[n] * UNIT; let i = U2I[nu - 1]; if (I2U[i] !== nu) { const k = I2U[--i]; this.#insert(p + k * UNIT, nu - k - 1); } this.#insert(p, i); }
@@ -185,7 +185,7 @@ export class Ppmd7 {
     this.#found = this.#u32(this.#min + 4);
   }
   #next() { const c = this.#u32(this.#found + 2); if (!this.#fall && c > this.#text) this.#min = this.#max = c; else this.#update(); }
-  /** Symbole suivant ; -1 : fin ; -2 : données invalides. */
+  /** Next symbol; -1: end; -2: invalid data. */
   symbol(rc: Range): number {
     const m = this.#m;
     let c = this.#min, n = this.#u16(c);
@@ -278,10 +278,10 @@ export class Ppmd7 {
     }
   }
 }
-/** Flux PPMd d'une archive 7z. */
+/** PPMd stream of a 7z archive. */
 export function ppmd7z(b: Uint8Array, props: Uint8Array, size: number): Buffer {
   const order = props[0], mem = props[1] | (props[2] << 8) | (props[3] << 16) | (props[4] << 24), m = new Ppmd7(mem >>> 0), out = Buffer.alloc(size), rc = new Range7z(b);
   m.init(order);
-  for (let i = 0; i < size; i++) { const c = m.symbol(rc); if (c < 0) throw new CodecError('PPMd : données invalides'); out[i] = c; }
+  for (let i = 0; i < size; i++) { const c = m.symbol(rc); if (c < 0) throw new CodecError('PPMd: invalid data'); out[i] = c; }
   return out;
 }

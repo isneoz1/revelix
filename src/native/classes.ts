@@ -1,11 +1,11 @@
-// Classes retrouvées dans un binaire : RTTI C++ (MSVC, Itanium), métadonnées Swift, Objective-C.
+// Classes recovered from a binary: C++ RTTI (MSVC, Itanium), Swift metadata, Objective-C.
 import type { Program } from './program.ts';
 import { demangle } from './demangle.ts';
 
 export interface CppClass { name: string; typeinfo: number; bases: { name: string; offset: number; virtual: boolean }[]; vtables: { addr: number; offset: number; methods: number[] }[]; abi: 'msvc' | 'itanium' }
 export interface SwiftType { name: string; kind: string; addr: number; parent: string; fields: { name: string; type: string; mutable: boolean }[]; superclass: string; conforms: string[]; access: number }
 
-/** Pointeurs de données : cible → emplacements. */
+/** Data pointers: target → locations. */
 function reverse(p: Program): Map<number, number[]> {
   const m = new Map<number, number[]>(), put = (t: number, a: number) => { const l = m.get(t); if (l) l.push(a); else m.set(t, [a]); };
   if (p.ptrs.size) for (const [a, t] of p.ptrs) put(t, a);
@@ -14,7 +14,7 @@ function reverse(p: Program): Map<number, number[]> {
 }
 const vtable = (p: Program, a: number, stop: Set<number>): number[] => { const out: number[] = []; for (let i = 0; i < 2000; i++) { const x = a + i * p.psize; if (i && stop.has(x)) break; const t = p.ptr(x), im = p.importAt.get(x); if (im) { out.push(x); continue; } const c = p.arch.cpu === 'arm' ? t - (t % 2) : t; if (!p.isExec(c)) { if (t === 0 && i && p.isExec(p.ptr(x + p.psize)) && out.length) { out.push(0); continue; } break; } out.push(c); } while (out.length && out[out.length - 1] === 0) out.pop(); return out; };
 
-/** « .?AVbad_alloc@std@@ » → « std::bad_alloc ». */
+/** “.?AVbad_alloc@std@@” → “std::bad_alloc”. */
 export function tdName(n: string): string { const d = demangle(`??_R0${n.slice(1)}@8`) ?? ''; const m = d.match(/\((?:class |struct |union |enum )?([\s\S]*)\)$/); return (m ? m[1] : d.replace(/\s*`RTTI Type Descriptor'\s*/, '').replace(/^(class|struct|union|enum) /, '')) || n; }
 export function msvcClasses(p: Program): CppClass[] {
   const ps = p.psize, base = p.imageBase, x64 = ps === 8, td = new Map<number, string>();
@@ -42,7 +42,7 @@ export function itaniumClasses(p: Program): CppClass[] {
   for (const m of p.imports) { const k = K(m.name); if (k && m.addr) kind.set(m.addr, k as any); }
   for (const b of p.macho?.binds ?? []) { const k = K((b as any).name ?? ''); if (k) kind.set((b as any).addr, k as any); }
   const rev = reverse(p);
-  // Bibliothèque C++ liée statiquement : on part des noms des trois types internes
+  // Statically linked C++ library: start from the names of the three internal types
   for (const [nm, k] of [['N10__cxxabiv117__class_type_infoE', 'class'], ['N10__cxxabiv120__si_class_type_infoE', 'si'], ['N10__cxxabiv121__vmi_class_type_infoE', 'vmi']] as const) {
     let vts: number[] = [];
     for (const n of [`_ZTV${nm}`, `__ZTV${nm}`]) { const a = p.byName.get(n); if (a) vts.push(a + ps * 2); }
@@ -67,11 +67,11 @@ export function itaniumClasses(p: Program): CppClass[] {
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Métadonnées Swift 5 (ELF et Mach-O). */
+/** Swift 5 metadata (ELF and Mach-O). */
 export function swiftTypes(p: Program): { types: SwiftType[]; protocols: string[] } {
   const sect = (re: RegExp): { a: number; n: number } | null => { const s = p.macho?.sections.find((x) => re.test(x.name)) ?? p.elf?.sections.find((x) => re.test(x.name)); return s && s.size ? { a: s.addr, n: s.size } : null; };
   const rel = (a: number): number => { const v = p.i32(a); return v ? a + v : 0; };
-  // Référence relative indirecte : bit 0 = pointeur à déréférencer
+  // Indirect relative reference: bit 0 = pointer to dereference
   const reli = (a: number): number => { const v = p.i32(a); if (!v) return 0; const t = a + (v & ~1); return v & 1 ? p.ptr(t) : t; };
   const ctxName = (a: number, depth = 0): string => {
     if (!a || !p.mapped(a) || depth > 12) return '';

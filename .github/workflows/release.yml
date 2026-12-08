@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 jobs:
-  # Toute la suite d'essais, sur les trois systèmes, avant de publier
+  # The whole test suite, on the three operating systems, before publishing
   ci:
     name: Tests
     uses: ./.github/workflows/ci.yml
@@ -40,7 +40,7 @@ jobs:
         run: |
           npm pack
           sha256sum "revelix-$VERSION.tgz" | tee "revelix-$VERSION.tgz.sha256"
-      # Provenance de construction signée (Sigstore) : gh attestation verify revelix-<version>.tgz --repo isneoz1/revelix
+      # Signed build provenance (Sigstore): gh attestation verify revelix-<version>.tgz --repo isneoz1/revelix
       - name: Build provenance
         id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -52,8 +52,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
-        # Le même ensemble Sigstore sous ses deux noms d'usage : .sigstore.json (cosign) et .intoto.jsonl (provenance
-        # SLSA, une attestation par ligne, comme « gh attestation download »)
+        # The same Sigstore bundle under its two customary names: .sigstore.json (cosign) and .intoto.jsonl (SLSA
+        # provenance, one attestation per line, like “gh attestation download”)
         run: |
           cp "$BUNDLE" "revelix-$VERSION.tgz.sigstore.json"
           jq -c . "$BUNDLE" > "revelix-$VERSION.tgz.intoto.jsonl"

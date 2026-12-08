@@ -29,29 +29,31 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/MCP.md">Use with AI</a> ·
   <a href="docs/REFERENCE.md">All 136 tools</a> ·
-  <a href="README.fr.md">🇫🇷 Version française</a>
+  <a href="CHANGELOG.md">What's new</a>
 </p>
 
-<!-- langues -->
+<!-- languages -->
 <p align="center">🌐 <a href="README.md">English</a> · <a href="README.fr.md">Français</a> · <a href="docs/i18n/README.es.md">Español</a> · <a href="docs/i18n/README.pt-BR.md">Português</a> · <a href="docs/i18n/README.de.md">Deutsch</a> · <a href="docs/i18n/README.it.md">Italiano</a> · <a href="docs/i18n/README.nl.md">Nederlands</a> · <a href="docs/i18n/README.pl.md">Polski</a> · <a href="docs/i18n/README.uk.md">Українська</a> · <a href="docs/i18n/README.ru.md">Русский</a> · <a href="docs/i18n/README.tr.md">Türkçe</a> · <a href="docs/i18n/README.ar.md">العربية</a> · <a href="docs/i18n/README.fa.md">فارسی</a> · <a href="docs/i18n/README.ur.md">اردو</a> · <a href="docs/i18n/README.hi.md">हिन्दी</a> · <a href="docs/i18n/README.bn.md">বাংলা</a> · <a href="docs/i18n/README.ta.md">தமிழ்</a> · <a href="docs/i18n/README.id.md">Bahasa Indonesia</a> · <a href="docs/i18n/README.vi.md">Tiếng Việt</a> · <a href="docs/i18n/README.th.md">ไทย</a> · <a href="docs/i18n/README.zh-CN.md">简体中文</a> · <a href="docs/i18n/README.zh-TW.md">繁體中文</a> · <a href="docs/i18n/README.ja.md">日本語</a> · <a href="docs/i18n/README.ko.md">한국어</a> · <a href="docs/i18n/README.sw.md">Kiswahili</a></p>
-<!-- /langues -->
+<!-- /languages -->
 
 <p align="center">
-  <img src="docs/media/demo.png" alt="Revelix in action: decompiled C with exact JNI types, Android manifest, Rust decompilation, control-flow graph, call arguments, tool catalogue" width="92%">
+  <img src="docs/media/demo.png" alt="Revelix in action: decompiled C with exact JNI types, Android manifest, Rust decompilation, control-flow graph, call arguments, tool catalog" width="92%">
 </p>
 
 > **Real software, real output.** Every image on this page — and the demo video, a real recorded session with the mouse, the keyboard and the tools at work — was produced by Revelix itself on open-source programs (the Termux Android app, GPL-3.0; Rollup's Rust native module, MIT; esbuild, MIT) and on a harmless obfuscated PowerShell script written for the demo, by [`scripts/media.ts`](scripts/media.ts). Nothing is mocked.
+
+> **New in 3.0.0** — Everything is in English: tool output, JSON keys, messages, the web interface and the documentation (renamed keys are listed in the [changelog](CHANGELOG.md)). Also new: offline **Sigma** hunting through Windows, Linux, cloud and web logs, and **packed applications** unpacked — Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (decompiled to source), AutoHotkey, PS2EXE, Inno Setup and WiX Burn.
 
 ---
 
 ## Why Revelix?
 
-- **One engine, three faces.** Every capability is a single tool definition served identically to an AI (MCP), to your terminal (`revelix …`) and to a local web UI. 136 tools, one behaviour.
-- **Real decompilers, zero heavy dependencies.** The Ghidra decompiler runs compiled to WebAssembly with 180 SLEIGH processor variants; a C#, Java, Python, Hermes, BEAM, WebAssembly, ActionScript and **Rust** decompiler sit beside it. No Java, no Python, no IDA licence: `npm install` and go.
+- **One engine, three faces.** Every capability is a single tool definition served identically to an AI (MCP), to your terminal (`revelix …`) and to a local web UI. 136 tools, one behavior.
+- **Real decompilers, zero heavy dependencies.** The Ghidra decompiler runs compiled to WebAssembly with 180 SLEIGH processor variants; a C#, Java, Python, Hermes, BEAM, WebAssembly, ActionScript and **Rust** decompiler sit beside it. No Java, no Python, no IDA license: `npm install` and go.
 - **Made for AI agents.** A compact default profile (50 tools + `find_tools` / `call_tool` to reach the rest), every result stamped with an evidence id (`ev_…`) the model can re-read, content from targets flagged as untrusted, progress and cancellation over MCP.
-- **Rust decompilation that checks itself.** Panics rebuilt with `file:line`, `&str` literals, `match`, labelled loops, inferred structs — and each function is verified against the binary (calls, literals, positions, flow) and labelled *complete*, *partial* or *fallback*.
+- **Rust decompilation that checks itself.** Panics rebuilt with `file:line`, `&str` literals, `match`, labeled loops, inferred structs — and each function is verified against the binary (calls, literals, positions, flow) and labeled *complete*, *partial* or *fallback*.
 - **Safe by default.** Samples are parsed, never executed. Network, execution, device access and writes are off until you allow them (`revelix policy`). Everything stays on your machine.
-- **Fluid.** Starts in about 0.1 s, analyses a 6 MB library in about 2 s, decompiles in parallel workers, and opens nested files straight from archives, APKs and firmware.
+- **Fluid.** Starts in about 0.1 s, analyzes a 6 MB library in about 2 s, decompiles in parallel workers, and opens nested files straight from archives, APKs and firmware.
 
 ## Quick start
 
@@ -112,11 +114,11 @@ Details, profiles, the HTTP transport and the security model: **[docs/MCP.md](do
     <td><img src="docs/media/15-cli-transform.png" alt="transform"><br><b>CyberChef-style chains.</b> <code>transform</code>: Base64, XOR, AES, ChaCha20, zlib…</td>
   </tr>
   <tr>
-    <td><img src="docs/media/17-cli-verify-signature.png" alt="verify_signature"><br><b>Signed — and still intact?</b> <code>verify_signature</code>: APK v1–v3.1 with verity, Authenticode, Windows catalogues, Apple, JAR, kernel modules.</td>
+    <td><img src="docs/media/17-cli-verify-signature.png" alt="verify_signature"><br><b>Signed — and still intact?</b> <code>verify_signature</code>: APK v1–v3.1 with verity, Authenticode, Windows catalogs, Apple, JAR, kernel modules.</td>
     <td><img src="docs/media/18-cli-sbom.png" alt="sbom"><br><b>What is inside?</b> <code>sbom</code> → CycloneDX 1.5, SPDX 2.3, known vulnerabilities from OSV.dev.</td>
   </tr>
   <tr>
-    <td><img src="docs/media/22-cli-sbom-system.png" alt="sbom of a container image"><br><b>A whole system, exploited flaws first.</b> Debian 12.1 image: 209 distinct CVEs, CVE-2023-4911 flagged by the CISA KEV catalogue, EPSS for each.</td>
+    <td><img src="docs/media/22-cli-sbom-system.png" alt="sbom of a container image"><br><b>A whole system, exploited flaws first.</b> Debian 12.1 image: 207 distinct CVEs, CVE-2023-4911 flagged by the CISA KEV catalog, EPSS for each.</td>
     <td><img src="docs/media/23-cli-pcap-tls.png" alt="TLS fingerprints"><br><b>Who is talking?</b> <code>pcap view=tls</code>: JA4, JA3, JA3S — QUIC Initial packets decrypted. Edge, curl and Node.js recorded locally.</td>
   </tr>
   <tr>
@@ -129,7 +131,7 @@ Details, profiles, the HTTP transport and the security model: **[docs/MCP.md](do
   </tr>
   <tr>
     <td><img src="docs/media/24-cli-uefi-secure-boot.png" alt="uefi Secure Boot"><br><b>Secure Boot keys, read from the firmware.</b> <code>uefi</code>: PK, KEK, db and dbx of Debian's OVMF, certificates named.</td>
-    <td><img src="docs/media/25-cli-macos-pkg.png" alt="macOS package"><br><b>What will this installer do?</b> <code>package</code>: macOS .pkg scripts and their gestures, payload, RSA signature verified (Munki).</td>
+    <td><img src="docs/media/25-cli-macos-pkg.png" alt="macOS package"><br><b>What will this installer do?</b> <code>package</code>: macOS .pkg scripts and what they do, payload, RSA signature verified (Munki).</td>
   </tr>
   <tr>
     <td><img src="docs/media/26-cli-autoit.png" alt="AutoIt script decompiled"><br><b>A compiled AutoIt script, decompiled.</b> <code>decode</code> and <code>unpack</code>: EA05, EA06 and .a3x turned back into readable source, FileInstall files extracted (WhyNotWin11).</td>
@@ -152,26 +154,26 @@ Details, profiles, the HTTP transport and the security model: **[docs/MCP.md](do
 | **iOS & macOS** | IPA/app bundles, entitlements, provisioning, Objective-C classes, compiled NIBs, Assets.car. |
 | **Bytecode** | Python 2.7–3.14 (source rebuilt), WebAssembly (MVP→GC/exceptions), Hermes, BEAM/Erlang, Lua 5.1–5.4 & LuaJIT, LLVM bitcode, Flash/ActionScript 3, EVM, IL2CPP metadata, Dart and V8 snapshots, OCaml bytecode (disassembly). |
 | **Go** | Version, build settings, modules, functions by package, types. |
-| **Firmware & file systems** | Recursive extraction: UEFI, vendor headers, squashfs, ext2/3/4, XFS, F2FS, exFAT, APFS, HFS+, UBI/UBIFS, JFFS2, YAFFS, CPIO, Android sparse/super/boot images, UPX unpacking… `firmware` reads ARM Cortex-M and RISC-V vector tables (interrupts named from CMSIS-SVD), ESP32 NVS partitions (CRCs checked, blobs rebuilt), Qualcomm MBN (every segment hash recomputed), Apple Image4 and bFLT; `uefi` reads EDK2 variable stores and summarises **Secure Boot** (PK, KEK, db, dbx with certificates and revoked hashes). |
+| **Firmware & file systems** | Recursive extraction: UEFI, vendor headers, squashfs, ext2/3/4, XFS, F2FS, exFAT, APFS, HFS+, UBI/UBIFS, JFFS2, YAFFS, CPIO, Android sparse/super/boot images, UPX unpacking… `firmware` reads ARM Cortex-M and RISC-V vector tables (interrupts named from CMSIS-SVD), ESP32 NVS partitions (CRCs checked, blobs rebuilt), Qualcomm MBN (every segment hash recomputed), Apple Image4 and bFLT; `uefi` reads EDK2 variable stores and summarizes **Secure Boot** (PK, KEK, db, dbx with certificates and revoked hashes). |
 | **Games & consoles** | Mega Drive/Genesis (SMD dumps de-interleaved, checksum recomputed), Nintendo 64 (any byte order, CIC from the boot code, cartridge CRC recomputed), Nintendo DS (overlays, file tree), Game Boy, Switch, 3DS, PSX, Xbox; Unity, Unreal, Godot, Wwise, FMOD; textures and media **DDS, KTX, KTX2, glTF/GLB, Bink 1/2, XMA/XMA2, Opus**, Vulkan pipeline caches — header facts, embedded regions extractable. |
 | **Installers & packages** | macOS `.pkg` (install scripts and what they do, payload, xar checksum and RSA signature verified), `.deb` (every file checked against `md5sums`), VS Code `.vsix`, container images (OCI, docker save, every blob verified), npm, PyPI, NuGet, crates, gems, conda; LabVIEW VIs and LabVIEW-built programs; `deno compile` executables (sources and permissions recovered). |
 | **Packed applications** | What a single executable carries, unpacked and checked: **Bun `--compile`** (all seven layouts, Bun 1.0 → 1.4), **pkg** and yao-pkg, **nexe**, **Node.js SEA**, **.NET single-file** bundles, **AutoIt** scripts (EA05, EA06, `.a3x` — decrypted and **decompiled** to readable source, `FileInstall` files extracted), **AutoHotkey**, **PS2EXE**, **Delphi** forms, .NET resources; installers **Inno Setup** 5 → 7 (metadata, entry counts, compiled `[Code]` script with its calls and URLs) and **WiX Burn** (every payload under its real name). |
 | **Archives & documents** | ZIP, 7z, RAR, TAR, CAB, ISO, WIM, DMG, VHD(X)/VMDK/QCOW2, PDF objects and scripts, Office/OLE macros, MSI. |
-| **Data & forensics** | Parquet, Avro, ORC, Arrow, HDF5, SQLite, LevelDB, ESE; EVTX, registry hives, Prefetch, LNK, USN, minidumps, browser and macOS artefacts, plists, protobuf without schema… **Audit logs**: Linux auditd (commands run, logins, failures, SELinux denials) and Kubernetes (exec into pods, secret access, privileged pods, RBAC changes — native, AKS and GKE). `diff` compares two whole folders (tree digests, modified, added, removed and moved files). |
+| **Data & forensics** | Parquet, Avro, ORC, Arrow, HDF5, SQLite, LevelDB, ESE; EVTX, registry hives, Prefetch, LNK, USN, minidumps, browser and macOS artifacts, plists, protobuf without schema… **Audit logs**: Linux auditd (commands run, logins, failures, SELinux denials) and Kubernetes (exec into pods, secret access, privileged pods, RBAC changes — native, AKS and GKE). `diff` compares two whole folders (tree digests, modified, added, removed and moved files). |
 | **Network & web** | pcap/pcapng (flows, DNS, HTTP, reassembled streams) with **TLS fingerprints**: **JA4**, **JA3** and **JA3S**, handshakes reassembled across segments, STARTTLS, and **QUIC** Initial packets decrypted (RFC 9001/9369) for JA4 “q”; HAR, mitmproxy, Fiddler, QUIC qlog, OpenAPI; JavaScript beautify/deobfuscate/debundle (webpack, Metro, Browserify) and routes (Expo Router, React Router, Vue, Angular, Next.js, Express). GPU code: SPIR-V, DXBC/DXIL, Metal, CUDA fatbins (PTX kernels, compressed entries decoded), AMD code objects (gfx target, kernels and registers), HIP bundles. |
 | **Hunting & triage** | YARA-X, crypto constants, secrets, stack strings, XOR/ADD-hidden text, CPU guessing for raw code, protections (ASLR, NX, RELRO, CFG, CET…), capabilities mapped to **MITRE ATT&CK** techniques (only when the API really implies them: reading another process is not injection), `api_hashes` for Windows APIs resolved by hash (ROR13, Metasploit `block_api`, CRC32, DJB2, FNV… over 20,600 APIs). **`explain`** tells anyone, in plain words, what a file is, what it can do, who it talks to and how much attention it deserves. |
-| **Trust & supply chain** | `verify_signature` checks code signatures for real: **Authenticode** (file hash recomputed, CMS signature, certificate chain, RFC 3161 timestamp, nested signatures), **Apple code signing** (every page against the CodeDirectory, then the CMS), Linux kernel modules, **APK v2/v3/v3.1** (chunked SHA-256 and verity digests) and **JAR/APK v1** (like jarsigner, section by section) — and **Windows catalogue signatures** (the system's 5,000 `.cat` files) — and says whether the file was modified after signing, for one file or a whole folder. `sbom` inventories what is embedded (Rust crates incl. cargo-auditable, Go modules even when the build-info header is gone, .NET references, Maven/AndroidX/Kotlin, npm, PyPI, NuGet, native libraries recognised by their version strings, dynamic dependencies, build tools) — and **whole systems**: container images (docker save, OCI), `.deb`/`.rpm`/`.apk` packages, root file systems, with the installed packages of Debian, Ubuntu, Alpine, RHEL-family and OpenWrt. Exports **CycloneDX 1.5** or **SPDX 2.3**; `vulns=true` asks **OSV.dev** per distribution and source package, merges the advisories of one flaw, and puts first what the **CISA KEV** catalogue says is exploited and what **FIRST EPSS** says is likely to be. Nothing is counted twice: a file installed by a package is that package. |
+| **Trust & supply chain** | `verify_signature` checks code signatures for real: **Authenticode** (file hash recomputed, CMS signature, certificate chain, RFC 3161 timestamp, nested signatures), **Apple code signing** (every page against the CodeDirectory, then the CMS), Linux kernel modules, **APK v2/v3/v3.1** (chunked SHA-256 and verity digests) and **JAR/APK v1** (like jarsigner, section by section) — and **Windows catalog signatures** (the system's 5,000 `.cat` files) — and says whether the file was modified after signing, for one file or a whole folder. `sbom` inventories what is embedded (Rust crates incl. cargo-auditable, Go modules even when the build-info header is gone, .NET references, Maven/AndroidX/Kotlin, npm, PyPI, NuGet, native libraries recognized by their version strings, dynamic dependencies, build tools) — and **whole systems**: container images (docker save, OCI), `.deb`/`.rpm`/`.apk` packages, root file systems, with the installed packages of Debian, Ubuntu, Alpine, RHEL-family and OpenWrt. Exports **CycloneDX 1.5** or **SPDX 2.3**; `vulns=true` asks **OSV.dev** per distribution and source package, merges the advisories of one flaw, and puts first what the **CISA KEV** catalog says is exploited and what **FIRST EPSS** says is likely to be. Nothing is counted twice: a file installed by a package is that package. |
 | **Detection engineering** | `yara_gen` writes YARA rules (distinctive strings + wildcarded code, compiled and checked by YARA-X, false positives removed against a goodware folder); `signature` builds the shortest unique byte pattern (IDA, x64dbg, C, YARA) and finds it in another version; `iocs` extracts URLs, domains, IPs, registry keys, mutexes, pipes, wallets (checksums verified), hashes and CVEs — exported to CSV, JSON, **STIX 2.1**, **MISP** and **Suricata** rules; `hashes` gives MD5/SHA/CRC, **ssdeep** and **TLSH**, imphash, authentihash, Rich hash, build IDs, and clusters similar files; **`sigma`** hunts offline through logs with **Sigma** rules — the whole SigmaHQ repository at once, optional **pySigma pipelines** (field mapping, added conditions) — on Windows EVTX and its XML/JSON exports (evtx_dump, Velociraptor, Winlogbeat, NXLog, Splunk), Sysmon for Linux, syslog, auditd, Kubernetes audit, AWS CloudTrail (and OCSF), Google Cloud, Azure, Okta, Microsoft 365, GitHub, Zeek, web servers (Apache, Nginx, IIS), proxies (Squid, W3C) and FortiGate; every rule that does not apply, every correlation or modifier it cannot evaluate, every log source or field the log lacks is counted and said. |
 | **Decoding & recovery** | `transform` chains CyberChef-style operations (Base64/32/58/85, XOR, RC4, AES, DES/3DES, ChaCha20, Salsa20, TEA/XTEA, 20 decompressors, `auto` layer detection) and opens the result as a new target; `deobfuscate` unwraps PowerShell, VBScript/VBA macros and batch without running them; `find_keys` recovers AES key schedules, RSA/EC/Ed25519 private keys, certificates and wallet keys from memory dumps; `infer_struct` rebuilds C structures from pointer accesses and applies them to the pseudo-C. |
 | **Dynamic analysis, prepared** | `hooks` writes ready-to-run **Frida** (native code and Java methods of an APK), **GDB** and **LLDB** scripts that print the arguments and return value of the functions you choose, with argument types taken from known prototypes; `coverage` imports the execution traces you record (drcov from DynamoRIO, Frida or Lighthouse) and shows what ran; `emulate` runs a single function in an isolated emulator, without launching the program. |
 | **Interop** | Import PDB, DWARF, dSYM and linker `.map` files (MSVC, IDA, GNU ld, lld, ld64); export names and comments to **IDA, Ghidra, Binary Ninja, rizin/radare2, x64dbg** or CSV. Federate other MCP servers. |
 
-The complete list, with every parameter: **[docs/REFERENCE.md](docs/REFERENCE.md)** · one line per tool: **[docs/OUTILS.md](docs/OUTILS.md)**.
+The complete list, with every parameter: **[docs/REFERENCE.md](docs/REFERENCE.md)** · one line per tool: **[docs/TOOLS.md](docs/TOOLS.md)**.
 
 ## Command line
 
 ```sh
-revelix app.exe                                   # open & summarise (any format)
+revelix app.exe                                   # open & summarize (any format)
 revelix explain suspicious.exe                    # in plain words: what it is, what it can do, attention level
 revelix decompile app.exe main                    # pseudo-C
 revelix call_args app.exe GetProcAddress          # arguments at every call site
@@ -192,7 +194,7 @@ revelix infer_struct app.exe sub_401000 --apply   # rebuild the struct, get para
 revelix find_keys memory.dmp                      # AES schedules, private keys, certificates
 revelix hashes sample.exe --with variant.exe      # ssdeep + TLSH similarity
 revelix verify_signature setup.exe                # Authenticode: intact? who signed? when?
-revelix verify_signature C:\Windows\System32\cmd.exe   # system file: found in a signed catalogue?
+revelix verify_signature C:\Windows\System32\cmd.exe   # system file: found in a signed catalog?
 revelix sbom app.apk --vulns                      # embedded components + known vulnerabilities
 revelix sbom app --format cyclonedx --out app.cdx.json   # CycloneDX 1.5 (or --format spdx)
 revelix api_hashes shellcode.bin                  # APIs resolved by ROR13 / CRC32 / DJB2 hashes
@@ -204,16 +206,16 @@ revelix pcap capture.pcapng --view tls --group    # JA4 / JA3 / JA3S, QUIC inclu
 revelix iocs sample.exe --format misp --out event.json   # indicators as a MISP event
 revelix firmware stm32.bin                        # Cortex-M vector table, interrupts named with --svd
 revelix package installer.pkg                     # macOS installer: scripts, payload, signature verified
-revelix decode audit.log                          # auditd or Kubernetes audit log, summarised
+revelix decode audit.log                          # auditd or Kubernetes audit log, summarized
 revelix sigma Security.evtx --file sigma/rules --level high   # every SigmaHQ rule over a Windows log, offline
 revelix decode game.z64                           # N64 ROM: CIC, CRC recomputed (also Mega Drive, DS)
 revelix unpack model.glb                          # glTF binary: JSON, buffers, embedded images
-revelix diff --path v1/ --other_path v2/          # two folders: what changed, moved, appeared
+revelix diff --path v1/ --other_path v2/          # two folders: what changed, moved, was added or removed
 revelix js bundle.js --view routes                # Expo Router / React Router / Next.js routes
 revelix help <tool>                               # help for any tool
 ```
 
-Add `--json` for machine-readable output. The interface and tool output are in French; an English localisation is welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+Add `--json` for machine-readable output. Tool output, messages and the web interface are in English; this README also exists in 24 other languages (see the bar at the top).
 
 ## Security and privacy
 
@@ -227,8 +229,8 @@ Add `--json` for machine-readable output. The interface and tool output are in F
 
 | Check | Result |
 |---|---|
-| Automated tests | 161 tests (`npm test`) on Linux, macOS and Windows in CI — none skipped: CI fetches the real files they need (Rust standard library, Newtonsoft.Json) from their official archives |
-| End-to-end scenario | 384 tool calls on real files: 378 results, 6 expected refusals checked word for word, 0 failure |
+| Automated tests | 222 tests (`npm test`) on Linux, macOS and Windows in CI — none skipped: CI fetches the real files they need (Rust standard library, Newtonsoft.Json) from their official archives |
+| End-to-end scenario | 451 tool calls on real files: 441 results, 10 expected refusals checked word for word, 0 failure |
 | C# decompiler | 0 lost calls/fields/strings on 41,653 methods |
 | Hermes / BEAM / WebAssembly | 0 losses on 72,116 / 13,983 / 2,432 functions |
 | Python | 4 imperfect functions out of 51,147 |
@@ -236,20 +238,21 @@ Add `--json` for machine-readable output. The interface and tool output are in F
 | CPU guessing | 49 / 49 real binaries, 0 false positive on random data |
 | Fuzzy hashes | TLSH: 80 / 80 hashes and 3,160 / 3,160 distances identical to Trend Micro's reference test set; ssdeep: published vectors, two independent formulations agreeing on 1,200 inputs |
 | Crypto & decoding | FIPS-197 (AES-128/192/256), RFC 8439 (ChaCha20), eSTREAM (Salsa20), RC4, TEA, XTEA, DES vectors |
-| Code signatures | Authenticode valid on Newtonsoft.Json, node.exe and msedge.exe, one flipped byte detected; Windows catalogues: cmd.exe, notepad.exe, kernel32.dll, ntoskrnl.exe, tcpip.sys and powershell.exe found and verified among the 5,055 system catalogues, an altered copy flagged; Apple ad hoc signatures: 2,305 / 2,305 pages checked; three F-Droid APKs: schemes v1, v2 and v3 intact, verity digests included (735, 1,248 and 1,610 files); reference signatures made with OpenSSL for kernel modules and JAR files (intact, altered, manifest completed or forged) |
-| Whole systems | Alpine 3.20.3, Debian 12.1 and Rocky Linux 9.3 images (docker save and OCI): 15, 89 and 119 components; on 2026-11-30, 30, 209 and 249 distinct CVEs from the distributions' own advisories, CVE-2023-4911 (glibc) flagged as exploited by the CISA KEV catalogue; no component counted twice |
+| Code signatures | Authenticode valid on Newtonsoft.Json, node.exe and msedge.exe, one flipped byte detected; Windows catalogs: cmd.exe, notepad.exe, kernel32.dll, ntoskrnl.exe, tcpip.sys and powershell.exe found and verified among the 5,055 system catalogs, an altered copy flagged; Apple ad hoc signatures: 2,305 / 2,305 pages checked; three F-Droid APKs: schemes v1, v2 and v3 intact, verity digests included (735, 1,248 and 1,610 files); reference signatures made with OpenSSL for kernel modules and JAR files (intact, altered, manifest completed or forged) |
+| Whole systems | Alpine 3.20.3, Debian 12.1 and Rocky Linux 9.3 images (docker save and OCI): 15, 89 and 119 components; on 2026-11-30, 30, 209 and 249 distinct CVEs from the distributions' own advisories, CVE-2023-4911 (glibc) flagged as exploited by the CISA KEV catalog; no component counted twice |
+| Sigma rules | the 3,724 rules of SigmaHQ loaded; 341 regression checks with 0 deviation; 169 / 169 EVTX and JSON exports of the same events giving identical matches; 14 rewritten Windows log formats identical |
 | TLS fingerprints | JA4: the specification's full example and its eight ALPN cases reproduced; JA3: the README example (`ada70206…`); Chrome's published JA4 found in real captures over TCP and QUIC; QUIC: RFC 9001 Appendix A keys and client Initial decrypted byte for byte, an altered packet refused |
-| System calls | esbuild for 8 Linux processors: 32 to 45 direct calls each, 79 % to 93 % named (the rest have their number computed at run time, and say so); its macOS build: none, correctly (Go goes through libSystem there) |
+| System calls | esbuild for 8 Linux processors: 32 to 45 direct calls each, 79% to 93% named (the rest have their number computed at run time, and say so); its macOS build: none, correctly (Go goes through libSystem there) |
 | New formats on real files | Khronos Duck.glb (two chunks, its 16,302-byte PNG extracted), a 7-layer BC3 KTX and BasisLZ KTX2 files, FFmpeg's Bink 1, Bink 2 and Xbox 360 XMA2 samples (block count equal to the seek table), National Instruments VIs (LabVIEW 20.0, sections named), a homebrew N64 ROM whose recomputed CRC pair matches the header, devkitPro DS homebrew (logo and header CRCs), a deno-compiled release (its source recovered), Debian's OVMF (PK, KEK, db, dbx named), a signed macOS package (RSA signature valid up to Apple Root CA), MicroPython ESP32, ESP32-C3 and ESP8266 images (checksums and SHA-256 match), Elastic's auditd and Kubernetes test logs |
 | Packed applications | Tailwind CSS standalone builds over eight Bun versions (1.1.26 → 1.4.3) and opencode 1.4.4 for Windows, Linux and macOS (1,357 modules, every size exact); Tailwind 3, pnpm 8 and 9 (V8 bytecode, original source length), JSPaint and gitlab-ci-local (pkg); Bicep (.NET single-file, 337 files); WhyNotWin11 and MSEdgeRedirect (AutoIt: 3,361 and 3,619 lines decompiled — every declared line); Git for Windows 2.20.1 and Inno Setup 6.7.4 and 7.1.1 installers; the Visual C++ redistributable (Burn, 47 files); Steam Commander (PS2EXE) |
 | SBOM & API hashes | CycloneDX 1.5 and SPDX 2.3 exports structurally valid (required fields, identifiers, references) on Rust, Go, Android and .NET targets; published ROR13 and Metasploit hash values reproduced; no confident API-hash match on cmd.exe |
-| Robustness | ≈ 150,000 fuzzed inputs, 0 internal error; 2.2 tools: 543 more calls; 2.3 tools: 4,660 calls on corrupted copies of real PE, ELF, Mach-O, APK and Go/Rust binaries and of the reference signatures — 0 internal error, 0 call over 4 s, once the Mach-O cases they revealed were fixed; 2.4 tools: 11,180 calls on corrupted copies of container images, packages, captures, binaries, catalogues, glTF/KTX/DDS/Bink/XMA/Opus files, VIs, ROMs, a Deno executable, audit logs, macOS packages, UEFI stores and ESP32 images — 0 internal error, 0 call over 4 s once the DDS case it revealed was fixed; 2.5 readers: 1,095 calls on corrupted copies of the packed applications and installers (Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt, AutoHotkey, Inno Setup, Burn, Delphi, .NET resources, OneNote, PS2EXE) — 0 internal error, 0 call over 4 s once the case it revealed was fixed (a damaged PE relocation directory read entry by entry) |
+| Robustness | ≈ 150,000 fuzzed inputs, 0 internal error; 2.2 tools: 543 more calls; 2.3 tools: 4,660 calls on corrupted copies of real PE, ELF, Mach-O, APK and Go/Rust binaries and of the reference signatures — 0 internal error, 0 call over 4 s, once the Mach-O cases they revealed were fixed; 2.4 tools: 11,180 calls on corrupted copies of container images, packages, captures, binaries, catalogs, glTF/KTX/DDS/Bink/XMA/Opus files, VIs, ROMs, a Deno executable, audit logs, macOS packages, UEFI stores and ESP32 images — 0 internal error, 0 call over 4 s once the DDS case it revealed was fixed; 3.0 readers: 1,095 calls on corrupted copies of the packed applications and installers (Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt, AutoHotkey, Inno Setup, Burn, Delphi, .NET resources, OneNote, PS2EXE) — 0 internal error, 0 call over 4 s once the case it revealed was fixed (a damaged PE relocation directory read entry by entry) |
 
 How each number is measured: [CONTRIBUTING.md](CONTRIBUTING.md#quality-checks).
 
 ## Honest limits
 
-A decompiler cannot give back the original source: names, comments and types erased by the compiler stay lost unless debug information exists. Revelix does not open StuffIt 5, ACE, cromfs, Pack200, mruby, YARV, GDScript or the PHP opcache yet; s390x code is identified but not disassembled; GUI observation is Windows-only. Signature checks are offline: certificate revocation is not queried. Old RPM databases in Berkeley DB format (RHEL/CentOS 7 and 8) are reported but not read, and distribution advisories are queried for Debian, Ubuntu, Alpine, Rocky Linux and AlmaLinux (other systems are inventoried without them). KEV and EPSS need the `network` permission, like OSV. `hooks` writes scripts but never runs them; QUIC fingerprints come from the Initial packets, the only ones a third party can read by design. The program tree of LabVIEW-built executables (`LVzp`, XOR-coded) is listed but not decoded; `deno compile` executables older than Deno 2.0 (eszip trailer) are recognised but their files are not listed; Inno Setup installers are described (metadata, `[Code]` script, counts) but their installed files are not extracted (innoextract does), and Nuitka onefile executables are not read yet; Bun 1.0–1.1.21, nexe 4 and AutoIt EA05/JB01 were checked on fixtures built from the sources only; N64 boot codes outside the five classic CIC variants leave the CRC unchecked (said, never guessed). Binaries protected by commercial virtualisation stay hard to read.
+A decompiler cannot give back the original source: names, comments and types erased by the compiler stay lost unless debug information exists. Revelix does not open StuffIt 5, ACE, cromfs, Pack200, mruby, YARV, GDScript or the PHP opcache yet; s390x code is identified but not disassembled; GUI observation is Windows-only. Signature checks are offline: certificate revocation is not queried. Old RPM databases in Berkeley DB format (RHEL/CentOS 7 and 8) are reported but not read, and distribution advisories are queried for Debian, Ubuntu, Alpine, Rocky Linux and AlmaLinux (other systems are inventoried without them). KEV and EPSS need the `network` permission, like OSV. `hooks` writes scripts but never runs them; QUIC fingerprints come from the Initial packets, the only ones a third party can read by design. The program tree of LabVIEW-built executables (`LVzp`, XOR-coded) is listed but not decoded; `deno compile` executables older than Deno 2.0 (eszip trailer) are recognized but their files are not listed; Inno Setup installers are described (metadata, `[Code]` script, counts) but their installed files are not extracted (innoextract does), and Nuitka onefile executables are not read yet; Bun 1.0–1.1.21, nexe 4 and AutoIt EA05/JB01 were checked on fixtures built from the sources only; N64 boot codes outside the five classic CIC variants leave the CRC unchecked (said, never guessed). Sigma correlation rules, aggregations and the `expand` modifier are named and counted, not evaluated. Binaries protected by commercial virtualization stay hard to read.
 
 ## Documentation
 
@@ -258,13 +261,13 @@ A decompiler cannot give back the original source: names, comments and types era
 | [docs/REFERENCE.md](docs/REFERENCE.md) | every tool and parameter |
 | [docs/MCP.md](docs/MCP.md) | AI clients, profiles, HTTP transport, evidence |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | how it works inside |
-| [docs/PARITE.md](docs/PARITE.md) | mapping with the 274 tools of the original REA (6.10.1 and 7.0.0) |
+| [docs/PARITY.md](docs/PARITY.md) | mapping with the 274 tools of the original REA (6.10.1 and 7.0.0) |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | development, tests, adding a tool |
 | [CHANGELOG.md](CHANGELOG.md) | versions |
-| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | embedded engines and licences |
+| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | embedded engines and licenses |
 
 ## Credits
 
 Revelix is created and maintained by [isneoz1](https://github.com/isneoz1). It is an independent MIT-licensed rewrite inspired by [REA — Reverse Engineer Anything](https://github.com/morluto/rea). It embeds the [Ghidra](https://github.com/NationalSecurityAgency/ghidra) decompiler and SLEIGH specifications (Apache-2.0), [Vineflower](https://github.com/Vineflower/vineflower), [YARA-X](https://github.com/VirusTotal/yara-x), [Z3](https://github.com/Z3Prover/z3), [iced](https://github.com/icedland/iced) and a port of [TLSH](https://github.com/trendmicro/tlsh) (Apache-2.0); ssdeep-compatible hashing is an independent implementation. Full list: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-**License:** [MIT](LICENSE). Use it only on software you are allowed to analyse.
+**License:** [MIT](LICENSE). Use it only on software you are allowed to analyze.

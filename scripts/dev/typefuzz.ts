@@ -1,5 +1,5 @@
-// Données hostiles pour chaque type reconnu : ni blocage, ni explosion mémoire, ni erreur interne.
-// node --max-old-space-size=900 scripts/dev/typefuzz.ts <graine> <tours> [journal] [types à sauter]
+// Hostile data for each recognized type: no hang, no memory explosion, no internal error.
+// node --max-old-space-size=900 scripts/dev/typefuzz.ts <seed> <rounds> [log] [types to skip]
 import { readFileSync, writeFileSync } from 'node:fs';
 const P = new URL('../../src/', import.meta.url).href, [, , seed0, rounds, LOG = '', skipArg = ''] = process.argv;
 const { structured } = await import(P + 'formats/decode.ts'), { openArchive } = await import(P + 'archive/archive.ts'), { identify } = await import(P + 'formats/identify.ts');
@@ -15,12 +15,12 @@ for (const g of sigs) {
     for (let i = 0; i < size; i++) b[i] = k === 0 ? rnd() * 256 : k === 1 ? (rnd() < 0.8 ? 0 : rnd() * 8) : k === 2 ? (rnd() < 0.9 ? 0 : 255) : k === 3 ? (i & 3 ? 0 : rnd() * 40) : rnd() < 0.5 ? 0x20 + rnd() * 90 : rnd() * 4;
     g.bytes.copy(b, g.off);
     if (LOG) writeFileSync(LOG, `${g.type} ${r}`);
-    for (const [what, f] of [['identification', () => identify(b, 'x')], ['décodage', () => structured(b, g.type, 'x')], ['ouverture', () => { const a = openArchive(b, g.type, 'x'); for (const e of (a?.entries ?? []).slice(0, 12)) if (!e.dir && e.size < 1 << 22) { try { e.read(); } catch (x: any) { if (x instanceof TypeError || x instanceof ReferenceError) throw x; } } }]] as [string, () => any][]) {
+    for (const [what, f] of [['identification', () => identify(b, 'x')], ['decoding', () => structured(b, g.type, 'x')], ['aperture', () => { const a = openArchive(b, g.type, 'x'); for (const e of (a?.entries ?? []).slice(0, 12)) if (!e.dir && e.size < 1 << 22) { try { e.read(); } catch (x: any) { if (x instanceof TypeError || x instanceof ReferenceError) throw x; } } }]] as [string, () => any][]) {
       n++; const t0 = performance.now();
-      try { f(); } catch (e: any) { if (e instanceof TypeError || e instanceof ReferenceError || e instanceof SyntaxError || (e instanceof RangeError && !/hors limites/.test(e.message))) bad.add(`${what} ${g.type} : ${e.message} ${(e.stack ?? '').split('\n')[1]?.replace(/.*src\//, '')}`); }
-      const ms = performance.now() - t0; if (ms > 1500) { slow++; console.log('LENT', g.type, what, Math.round(ms)); }
+      try { f(); } catch (e: any) { if (e instanceof TypeError || e instanceof ReferenceError || e instanceof SyntaxError || (e instanceof RangeError && !/beyond the limits/.test(e.message))) bad.add(`${what} ${g.type}: ${e.message} ${(e.stack ?? '').split('\n')[1]?.replace(/.*src\//, '')}`); }
+      const ms = performance.now() - t0; if (ms > 1500) { slow++; console.log('SLOW', g.type, what, Math.round(ms)); }
     }
   }
 }
 if (LOG) writeFileSync(LOG, 'fini');
-console.log(`${n} essais, ${slow} lents, ${bad.size} erreurs internes`); for (const x of [...bad].slice(0, 30)) console.log('✗', x);
+console.log(`${n} runs, ${slow} slow, ${bad.size} internal errors`); for (const x of [...bad].slice(0, 30)) console.log('✗', x);

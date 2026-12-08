@@ -1,5 +1,6 @@
-// Système de types C : modèle, analyseur de déclarations, mise en mémoire, affichage.
-// Sert aux prototypes d'API, aux types de l'utilisateur, au DWARF et aux PDB.
+import { plural } from '../util/cut.ts';
+// C type system: model, declaration parser, memory layout, display.
+// Used for API prototypes, the user's types, DWARF and PDB.
 
 export interface Field { name: string; off: number; type: CType; bits?: number; bitOff?: number }
 export interface Param { name: string; type: CType }
@@ -34,8 +35,10 @@ export class TypeDb {
   enums = new Map<string, EnumType>();
   typedefs = new Map<string, Extract<CType, { k: 'typedef' }>>();
   funcs = new Map<string, FuncType>();
+  /** Types shortened for the engine (name → what was kept), reported with the decompiled code. */
+  simplified = new Map<string, string>();
   defines = new Map<string, bigint>();
-  /** Résolution paresseuse d'un type ou d'une fonction externe (base Win32, libc…). */
+  /** Lazy resolution of an external type or function (Win32 database, libc…). */
   lazy?: (kind: 'type' | 'func', name: string) => boolean;
 
   constructor(abi: Abi) {
@@ -93,7 +96,7 @@ export class TypeDb {
     if (!s) { s = { k: 'struct', name, union, size: 0, align: 1, fields: [], complete: false }; this.structs.set(name, s); }
     return s;
   }
-  /** Calcule décalages et taille d'une structure. */
+  /** Computes the offsets and size of a structure. */
   layout(s: StructType, members: { name: string; type: CType; bits?: number }[], pack = 0) {
     let off = 0, align = 1, bitPos = 0, unit = 0, unitOff = 0;
     s.fields = [];
@@ -118,15 +121,15 @@ export class TypeDb {
     s.size = Math.ceil((s.union ? s.size : off) / align) * align;
     s.complete = true;
   }
-  /** Analyse du texte C et enregistre les déclarations. Renvoie les noms ajoutés. */
+  /** Parses C text and records the declarations. Returns the added names. */
   parse(src: string): string[] { return new CParser(this, src).run(); }
-  /** Analyse un nom de type isolé, ex. « const char * » ou « struct foo[4] ». */
+  /** Parses a standalone type name, e.g. “const char *” or “struct foo[4]”. */
   parseType(src: string): CType { return new CParser(this, src).typeName(); }
   parseProto(src: string): { name: string; type: FuncType } {
     const p = new CParser(this, src.trim().endsWith(';') ? src : src + ';');
     const names = p.run();
     const n = names[names.length - 1], f = this.funcs.get(n);
-    if (!f) throw new Error(`Prototype C non reconnu : ${src}`);
+    if (!f) throw new Error(`Unrecognized C prototype: ${src}`);
     return { name: n, type: f };
   }
 
@@ -153,9 +156,9 @@ export class TypeDb {
     return p.join(', ') || 'void';
   }
   fmtStruct(s: StructType): string {
-    return `${s.union ? 'union' : 'struct'} ${s.name} { // ${s.size} octets\n${s.fields.map((f) => `  /* 0x${f.off.toString(16).padStart(2, '0')} */ ${this.fmt(f.type, f.name)}${f.bits ? ` : ${f.bits}` : ''};`).join('\n')}\n};`;
+    return `${s.union ? 'union' : 'struct'} ${s.name} { // ${plural(s.size, 'byte')}\n${s.fields.map((f) => `  /* 0x${f.off.toString(16).padStart(2, '0')} */ ${this.fmt(f.type, f.name)}${f.bits ? ` : ${f.bits}` : ''};`).join('\n')}\n};`;
   }
-  fmtEnum(e: EnumType): string { return `enum ${e.name} { // ${e.size} octets\n${e.values.map(([n, v]) => `  ${n} = ${v},`).join('\n')}\n};`; }
+  fmtEnum(e: EnumType): string { return `enum ${e.name} { // ${plural(e.size, 'byte')}\n${e.values.map(([n, v]) => `  ${n} = ${v},`).join('\n')}\n};`; }
 }
 
 const QUAL = new Set(['const', 'volatile', 'restrict', '__restrict', '__restrict__', 'register', 'extern', 'static', 'inline', '__inline', '__forceinline', '__extension__', '_Noreturn', '__declspec', 'near', 'far', '__unaligned', '__ptr32', '__ptr64', 'IN', 'OUT', 'OPTIONAL', 'NTSYSAPI', 'WINBASEAPI', 'WINUSERAPI', 'DECLSPEC_IMPORT', 'signed']);
@@ -183,7 +186,7 @@ class CParser {
   peek(o = 0) { return this.t[this.i + o]; }
   next() { return this.t[this.i++]; }
   eat(s: string) { if (this.t[this.i] === s) { this.i++; return true; } return false; }
-  need(s: string) { if (!this.eat(s)) throw new Error(`Déclaration C invalide : « ${s} » attendu, « ${this.peek() ?? 'fin'} » trouvé près de « ${this.t.slice(Math.max(0, this.i - 6), this.i + 4).join(' ')} »`); }
+  need(s: string) { if (!this.eat(s)) throw new Error(`Invalid C declaration: “${s}” expected, “${this.peek() ?? 'end'}” found near “${this.t.slice(Math.max(0, this.i - 6), this.i + 4).join(' ')}”`); }
   skipParens() { if (!this.eat('(')) return; let d = 1; while (d && this.i < this.t.length) { const x = this.next(); if (x === '(') d++; else if (x === ')') d--; } }
   attrs(): string | undefined {
     let cc: string | undefined;
@@ -230,7 +233,7 @@ class CParser {
       return;
     }
   }
-  /** Spécificateurs de type. */
+  /** Type specifiers. */
   spec(): { type: CType; cc?: string } {
     let cc = this.attrs();
     let sign = '', longs = 0, short = false, word = '';
@@ -248,7 +251,7 @@ class CParser {
       else if (p === 'enum' && !type && !word) type = this.enumSpec();
       else if (!type && !word && !sign && !longs && !short && /^[A-Za-z_$]/.test(p)) {
         const t = this.db.get(p);
-        if (!t) throw new Error(`Type C inconnu : « ${p} »`);
+        if (!t) throw new Error(`Unknown C type: “${p}”`);
         type = t;
         this.i++;
       } else break;
@@ -266,7 +269,7 @@ class CParser {
       else if (longs >= 2) type = b(sign === 'u' ? 'ulonglong' : 'longlong');
       else if (longs === 1) type = b(sign === 'u' ? 'ulong' : 'long');
       else if (word === 'int' || word === '__int32' || sign) type = b(sign === 'u' ? 'uint' : 'int');
-      else throw new Error(`Déclaration C invalide près de « ${this.t.slice(this.i, this.i + 5).join(' ')} »`);
+      else throw new Error(`Invalid C declaration near “${this.t.slice(this.i, this.i + 5).join(' ')}”`);
     }
     return { type, cc };
   }
@@ -338,7 +341,7 @@ class CParser {
       if (this.eat('*') || this.eat('&')) type = { k: 'ptr', to: type };
       else break;
     }
-    // Déclarateur imbriqué : (*nom)(…) ou (nom)
+    // Nested declarator: (*name)(…) or (name)
     if (this.peek() === '(' && (this.peek(1) === '*' || this.peek(1) === '^' || CC[this.peek(1) ?? ''] || (this.peek(1) === '(' ))) {
       this.i++;
       const start = this.i;
@@ -349,7 +352,7 @@ class CParser {
       const after = this.i;
       this.i = start;
       const inner = this.declarator(outer, undefined);
-      if (this.i !== end - 1 && this.t[this.i] !== ')') throw new Error('Déclarateur C trop complexe');
+      if (this.i !== end - 1 && this.t[this.i] !== ')') throw new Error('C declarator too complex');
       this.i = after;
       return inner;
     }
@@ -398,7 +401,7 @@ class CParser {
       if (x?.startsWith("'")) { const c = x.slice(1, -1); return BigInt(c.startsWith('\\') ? (c[1] === 'x' ? parseInt(c.slice(2), 16) : c[1] === '0' ? 0 : c[1] === 'n' ? 10 : c.charCodeAt(1)) : c.charCodeAt(0)); }
       const d = this.db.defines.get(x ?? '');
       if (d !== undefined) return d;
-      throw new Error(`Constante C inconnue : « ${x} »`);
+      throw new Error(`Unknown C constant: “${x}”`);
     };
     const PREC: Record<string, number> = { '|': 1, '^': 2, '&': 3, '<<': 4, '>>': 4, '+': 5, '-': 5, '*': 6, '/': 6, '%': 6 };
     const expr = (min: number): bigint => {

@@ -1,17 +1,16 @@
-name: Bug report / Signaler un défaut
-description: Something does not work as expected / Quelque chose ne fonctionne pas comme prévu
+name: Bug report
+description: Something does not work as expected
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
         Thanks for reporting! For a **security** problem, please use the private form instead: https://github.com/isneoz1/revelix/security/advisories/new
-        Merci ! Pour un problème de **sécurité**, utilisez plutôt le formulaire privé ci-dessus.
   - type: input
     id: version
     attributes:
       label: Revelix version (`revelix --version`)
-      placeholder: "Revelix 2.2.0 (sortie de : revelix --version)"
+      placeholder: "Revelix 3.0.0 (output of: revelix --version)"
     validations:
       required: true
   - type: input
@@ -24,7 +23,7 @@ body:
   - type: textarea
     id: what
     attributes:
-      label: What happened? / Que s'est-il passé ?
+      label: What happened?
       description: The command or MCP call, what you expected, what you got (paste the output).
       render: text
     validations:
@@ -32,7 +31,7 @@ body:
   - type: textarea
     id: file
     attributes:
-      label: Sample / Fichier
+      label: Sample
       description: A public link to the file (or its type, size and SHA-256 if it cannot be shared). Never attach malware without warning, private keys or personal data.
   - type: textarea
     id: doctor

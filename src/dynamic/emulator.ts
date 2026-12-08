@@ -1,4 +1,4 @@
-// Émulateur de p-code : exécute du code de n'importe quel processeur pris en charge, sans jamais lancer le binaire.
+// P-code emulator: runs code of any supported processor, without ever launching the binary.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Sleigh, type Lifted, type Varnode } from '../engines/sleigh/sleigh.ts';
@@ -9,6 +9,7 @@ import { enginesDir } from '../util/paths.ts';
 import { parseXml, child, childrenOf, type XNode } from '../util/xml.ts';
 import type { Program } from '../native/program.ts';
 import { demangle } from '../native/demangle.ts';
+import { plural } from '../util/cut.ts';
 
 const M = (n: number) => (1n << BigInt(n * 8)) - 1n;
 const sx = (v: bigint, n: number) => BigInt.asIntN(n * 8, v);
@@ -16,7 +17,7 @@ const fb = new DataView(new ArrayBuffer(8));
 const toF = (v: bigint, n: number): number => { if (n === 4) { fb.setUint32(0, Number(v & 0xffffffffn)); return fb.getFloat32(0); } if (n === 8) { fb.setBigUint64(0, v & M(8)); return fb.getFloat64(0); } if (n === 2) { const h = Number(v), s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, f = h & 1023; return e === 0 ? s * f * 2 ** -24 : e === 31 ? (f ? NaN : s * Infinity) : s * (1 + f / 1024) * 2 ** (e - 15); } if (n === 10) { const m = v & M(8), se = Number((v >> 64n) & 0xffffn), e = se & 0x7fff; if (!e && !m) return 0; if (e === 0x7fff) return m << 1n & M(8) ? NaN : se & 0x8000 ? -Infinity : Infinity; return (se & 0x8000 ? -1 : 1) * Number(m) * 2 ** (e - 16383 - 63); } return NaN; };
 const fromF = (x: number, n: number): bigint => { if (n === 4) { fb.setFloat32(0, x); return BigInt(fb.getUint32(0)); } if (n === 8) { fb.setFloat64(0, x); return fb.getBigUint64(0); } if (n === 10) { if (x === 0) return 0n; if (!Number.isFinite(x)) return Number.isNaN(x) ? 0x7fffc000000000000000n : (x < 0 ? 0xffffn : 0x7fffn) << 64n | 0x8000000000000000n; const s = x < 0 ? 0x8000n : 0n; let a = Math.abs(x), e = Math.floor(Math.log2(a)); let m = BigInt(Math.round((a / 2 ** e) * 2 ** 52)) << 11n; if (m >= 1n << 64n) { m >>= 1n; e++; } a = 0; return (s | BigInt(e + 16383)) << 64n | m; } if (n === 2) { const s = x < 0 ? 0x8000 : 0, a = Math.abs(x); if (!a) return BigInt(s); const e = Math.floor(Math.log2(a)); return BigInt(e > 15 ? s | 0x7c00 : e < -14 ? s | Math.round(a * 2 ** 24) : s | ((e + 15) << 10) | Math.round((a / 2 ** e - 1) * 1024)); } return 0n; };
 
-/** Convention d'appel lue dans la spécification du compilateur. */
+/** Calling convention read from the compiler specification. */
 export interface Conv { sp: string; ints: string[]; stackArg: number; align: number; ret: string; ra: { reg?: string; stack?: number } }
 const convCache = new Map<string, Conv>();
 export function convention(langId: string, compiler: string): Conv {
@@ -60,11 +61,11 @@ export class Emulator {
     this.heap = p.arch.bits >= 64 ? 0x6000_0000_0000 / 4 : p.arch.bits === 32 ? 0x70000000 : 0x8000;
     for (const t of this.s.tracked) this.setReg(t.reg, t.val);
     this.setReg(this.conv.sp, BigInt(top));
-    // Zone locale du fil (canari, TEB) : pages à zéro
+    // Thread-local area (canary, TEB): zeroed pages
     const tls = this.alloc(0x4000);
     for (const r of ['FS_OFFSET', 'GS_OFFSET', 'tpidr_el0', 'tls', 'tp']) if (this.s.registers.has(r)) this.setReg(r, BigInt(tls + 0x1000));
   }
-  // ---------- Mémoire ----------
+  // ---------- Memory ----------
   #page(n: number, write: boolean): Uint8Array | null {
     let g = this.#pages.get(n);
     if (g) return g;
@@ -74,22 +75,22 @@ export class Emulator {
     if (!any && !write) { if (!this.p.segs.some((s) => s.start < a + 4096 && s.end > a)) return null; any = true; }
     g = new Uint8Array(4096);
     if (any) for (const s of this.p.segs) { const lo = Math.max(a, s.start), hi = Math.min(a + 4096, s.end); if (hi <= lo) continue; const d = s.data.subarray(lo - s.start, hi - s.start); g.set(d, lo - a); }
-    // Pointeurs relogés par le chargeur
+    // Pointers relocated by the loader
     if (any && this.p.ptrs.size) for (let o = 0; o < 4096; o += this.p.psize >= 8 ? 4 : 2) { const t = this.p.ptrs.get(a + o); if (t !== undefined && o + this.p.psize <= 4096) { let v = this.p.va(t); for (let i = 0; i < this.p.psize; i++) { g[o + (this.p.arch.le ? i : this.p.psize - 1 - i)] = Number(v & 255n); v >>= 8n; } } }
     this.#pages.set(n, g);
     return g;
   }
-  /** Rend une zone accessible. */
+  /** Makes an area accessible. */
   map(a: number, n: number) { for (let q = Math.floor(a / 4096); q <= Math.floor((a + n - 1) / 4096); q++) this.#page(q, true); }
   alloc(n: number): number { const a = this.heap; n = Math.max(1, n); this.heap += (n + 4095 + 32) & ~15; this.heap = Math.ceil(this.heap / 16) * 16; this.map(a, n); this.#sizes.set(a, n); return a; }
-  readBytes(a: number, n: number): Uint8Array { const r = new Uint8Array(n); for (let i = 0; i < n;) { const q = Math.floor((a + i) / 4096), o = (a + i) - q * 4096, k = Math.min(n - i, 4096 - o), g = this.#page(q, false); if (!g) { if (Math.abs(a - this.#stackTop) < 0x200000) { this.map(a + i, k); i += k; continue; } throw new Stop(`lecture à l'adresse non mappée ${this.p.fmt(a + i)}`); } r.set(g.subarray(o, o + k), i); i += k; } return r; }
-  writeBytes(a: number, b: Uint8Array) { for (let i = 0; i < b.length;) { const q = Math.floor((a + i) / 4096), o = (a + i) - q * 4096, k = Math.min(b.length - i, 4096 - o); let g = this.#page(q, false); if (!g) { if (a > 0xffff && (Math.abs(a - this.#stackTop) < 0x200000)) g = this.#page(q, true)!; else throw new Stop(`écriture à l'adresse non mappée ${this.p.fmt(a + i)}`); } g.set(b.subarray(i, i + k), o); i += k; } this.writes++; }
+  readBytes(a: number, n: number): Uint8Array { const r = new Uint8Array(n); for (let i = 0; i < n;) { const q = Math.floor((a + i) / 4096), o = (a + i) - q * 4096, k = Math.min(n - i, 4096 - o), g = this.#page(q, false); if (!g) { if (Math.abs(a - this.#stackTop) < 0x200000) { this.map(a + i, k); i += k; continue; } throw new Stop(`read at unmapped address ${this.p.fmt(a + i)}`); } r.set(g.subarray(o, o + k), i); i += k; } return r; }
+  writeBytes(a: number, b: Uint8Array) { for (let i = 0; i < b.length;) { const q = Math.floor((a + i) / 4096), o = (a + i) - q * 4096, k = Math.min(b.length - i, 4096 - o); let g = this.#page(q, false); if (!g) { if (a > 0xffff && (Math.abs(a - this.#stackTop) < 0x200000)) g = this.#page(q, true)!; else throw new Stop(`write at unmapped address ${this.p.fmt(a + i)}`); } g.set(b.subarray(i, i + k), o); i += k; } this.writes++; }
   load(a: number, n: number): bigint { const b = this.readBytes(a, n); let v = 0n; if (this.#be) for (let i = 0; i < n; i++) v = (v << 8n) | BigInt(b[i]); else for (let i = n - 1; i >= 0; i--) v = (v << 8n) | BigInt(b[i]); return v; }
   store(a: number, n: number, v: bigint) { const b = new Uint8Array(n); for (let i = 0; i < n; i++) { b[this.#be ? n - 1 - i : i] = Number(v & 255n); v >>= 8n; } this.writeBytes(a, b); }
   cstr(a: number, max = 65536): string { let o = ''; const l: number[] = []; for (let i = 0; i < max; i++) { const c = this.readBytes(a + i, 1)[0]; if (!c) break; l.push(c); } o = Buffer.from(l).toString('utf8'); return o; }
-  // ---------- Registres ----------
-  setReg(name: string, v: bigint) { const r = this.s.registers.get(name) ?? [...this.s.registers.entries()].find(([k]) => k.toLowerCase() === name.toLowerCase())?.[1]; if (!r) throw new Error(`Registre inconnu : ${name}`); this.#put(this.regs, this.rdv, r.off, r.size, v); }
-  reg(name: string): bigint { const r = this.s.registers.get(name) ?? [...this.s.registers.entries()].find(([k]) => k.toLowerCase() === name.toLowerCase())?.[1]; if (!r) throw new Error(`Registre inconnu : ${name}`); return this.#fetch(this.regs, this.rdv, r.off, r.size); }
+  // ---------- Registers ----------
+  setReg(name: string, v: bigint) { const r = this.s.registers.get(name) ?? [...this.s.registers.entries()].find(([k]) => k.toLowerCase() === name.toLowerCase())?.[1]; if (!r) throw new Error(`Unknown register: ${name}`); this.#put(this.regs, this.rdv, r.off, r.size, v); }
+  reg(name: string): bigint { const r = this.s.registers.get(name) ?? [...this.s.registers.entries()].find(([k]) => k.toLowerCase() === name.toLowerCase())?.[1]; if (!r) throw new Error(`Unknown register: ${name}`); return this.#fetch(this.regs, this.rdv, r.off, r.size); }
   #fetch(b: Uint8Array, d: DataView, o: number, n: number): bigint { const le = !this.#be; switch (n) { case 1: return BigInt(b[o]); case 2: return BigInt(d.getUint16(o, le)); case 4: return BigInt(d.getUint32(o, le)); case 8: return d.getBigUint64(o, le); } let v = 0n; if (le) for (let i = n - 1; i >= 0; i--) v = (v << 8n) | BigInt(b[o + i]); else for (let i = 0; i < n; i++) v = (v << 8n) | BigInt(b[o + i]); return v; }
   #put(b: Uint8Array, d: DataView, o: number, n: number, v: bigint) { const le = !this.#be; switch (n) { case 1: b[o] = Number(v & 255n); return; case 2: d.setUint16(o, Number(v & 0xffffn), le); return; case 4: d.setUint32(o, Number(v & 0xffffffffn), le); return; case 8: d.setBigUint64(o, v & 0xffffffffffffffffn, le); return; } for (let i = 0; i < n; i++) { b[o + (le ? i : n - 1 - i)] = Number(v & 255n); v >>= 8n; } }
   #get(v: Varnode): bigint {
@@ -107,11 +108,11 @@ export class Emulator {
     else if (v.space !== 0) { this.map(this.#addr(v.off) + v.space * 0x10000000, v.size); this.store(this.#addr(v.off) + v.space * 0x10000000, v.size, x); }
   }
   #addr(v: bigint): number { const a = this.p.toOff(v); if (a < 0) { const n = Number(v); return Number.isSafeInteger(n) ? n : Number(BigInt.asUintN(47, v)); } return this.#wrap ? a % this.#wrap : a; }
-  // ---------- Exécution ----------
+  // ---------- Execution ----------
   #lift(a: number): Lifted {
     const k = this.#thumb ? a + 0.5 : a, c = this.#cache.get(k);
     if (c) return c;
-    const fetch = (x: bigint, n: number) => { const o = this.p.toOff(x); if (o < 0) return null; try { return this.readBytes(o, n); } catch { for (let m = n - 1; m > 0; m--) { try { const b = new Uint8Array(n); b.set(this.readBytes(o, m)); return b; } catch { /* plus court */ } } return null; } };
+    const fetch = (x: bigint, n: number) => { const o = this.p.toOff(x); if (o < 0) return null; try { return this.readBytes(o, n); } catch { for (let m = n - 1; m > 0; m--) { try { const b = new Uint8Array(n); b.set(this.readBytes(o, m)); return b; } catch { /* shorter */ } } return null; } };
     const base = this.#thumb && this.#ctxT ? this.#ctxT : this.#ctx;
     const l = this.s.lift(this.p.va(a), fetch, this.#cx.get(a, base), true);
     if (l.commits.length || this.#cx.has(a)) for (const t of this.#cx.note(a, l.len, l.commits, base, (x) => this.p.toOff(x))) { this.#cache.delete(t); this.#cache.delete(t + 0.5); }
@@ -120,14 +121,14 @@ export class Emulator {
     return l;
   }
   #goto(v: bigint) { let a = this.#addr(v); if (this.p.arch.cpu === 'arm') { if (a % 2) { this.#thumb = true; a--; } } this.pc = a; }
-  /** Exécute une instruction ; renvoie la cible d'un appel, le cas échéant. */
+  /** Executes an instruction; returns the target of a call, if any. */
   step(): { insn: Lifted; call?: number; ret?: boolean } {
     const at = this.pc, l = this.#lift(at), next = at + l.len, ops = l.ops;
     this.steps++;
     let call: number | undefined, ret = false;
     this.pc = next;
     for (let i = 0, guard = 0; i < ops.length; i++) {
-      if (++guard > 100_000) throw new Stop('boucle interne sans fin');
+      if (++guard > 100_000) throw new Stop('endless internal loop');
       const o = ops[i], I = o.in, n = o.out?.size ?? 0;
       const jump = (): boolean => { if (I[0].space === 0) { i += Number(sx(I[0].off, 8 >= I[0].size ? I[0].size : 8)) - 1; return false; } return true; };
       switch (o.op) {
@@ -141,7 +142,7 @@ export class Emulator {
         case OP.CALLIND: this.#goto(this.#get(I[0])); call = this.pc; i = ops.length; break;
         case OP.RETURN: this.#goto(this.#get(I[0])); ret = true; i = ops.length; break;
         case OP.CALLOTHER: this.#other(this.s.userops[Number(I[0].off)] ?? '?', I.slice(1), o.out); break;
-        default: if (o.out) this.#set(o.out, this.#eval(o.op, I, n)); else if (o.op !== OP.SEGMENTOP) throw new Stop(`opération p-code ${o.op} non prise en charge`);
+        default: if (o.out) this.#set(o.out, this.#eval(o.op, I, n)); else if (o.op !== OP.SEGMENTOP) throw new Stop(`p-code operation ${o.op} not supported`);
       }
     }
     for (const c of l.commits) if (this.#ctxT) { const m = this.#cx.mode(c); if (m !== null && this.#addr(c.addr) === this.pc) this.#thumb = m === 1; }
@@ -158,8 +159,8 @@ export class Emulator {
       case OP.INT_CARRY: return B(a + b > M(s)); case OP.INT_SCARRY: { const r = sx(a, s) + sx(b, s); return B(r !== sx(r, s)); } case OP.INT_SBORROW: { const r = sx(a, s) - sx(b, s); return B(r !== sx(r, s)); }
       case OP.INT_2COMP: return -a; case OP.INT_NEGATE: return ~a; case OP.BOOL_NEGATE: return a ? 0n : 1n;
       case OP.INT_LEFT: return b >= BigInt(s * 8) ? 0n : a << b; case OP.INT_RIGHT: return b >= BigInt(s * 8) ? 0n : a >> b; case OP.INT_SRIGHT: { const x = sx(a, s); return b >= BigInt(s * 8) ? (x < 0n ? -1n : 0n) : x >> b; }
-      case OP.INT_DIV: if (!b) throw new Stop('division par zéro'); return a / b; case OP.INT_REM: if (!b) throw new Stop('division par zéro'); return a % b;
-      case OP.INT_SDIV: if (!b) throw new Stop('division par zéro'); return sx(a, s) / sx(b, s); case OP.INT_SREM: if (!b) throw new Stop('division par zéro'); return sx(a, s) % sx(b, s);
+      case OP.INT_DIV: if (!b) throw new Stop('division by zero'); return a / b; case OP.INT_REM: if (!b) throw new Stop('division by zero'); return a % b;
+      case OP.INT_SDIV: if (!b) throw new Stop('division by zero'); return sx(a, s) / sx(b, s); case OP.INT_SREM: if (!b) throw new Stop('division by zero'); return sx(a, s) % sx(b, s);
       case OP.PIECE: return (a << BigInt(I[1].size * 8)) | b; case OP.SUBPIECE: return a >> (b * 8n);
       case OP.POPCOUNT: { let c = 0n; for (let v = a; v; v &= v - 1n) c++; return c; } case OP.LZCOUNT: { let c = 0; for (let k = s * 8 - 1; k >= 0 && !((a >> BigInt(k)) & 1n); k--) c++; return BigInt(c); }
       case OP.FLOAT_EQUAL: return B(toF(a, s) === toF(b, s)); case OP.FLOAT_NOTEQUAL: return B(toF(a, s) !== toF(b, s)); case OP.FLOAT_LESS: return B(toF(a, s) < toF(b, s)); case OP.FLOAT_LESSEQUAL: return B(toF(a, s) <= toF(b, s)); case OP.FLOAT_NAN: return B(Number.isNaN(toF(a, s)));
@@ -168,10 +169,10 @@ export class Emulator {
       case OP.INT2FLOAT: return fromF(Number(sx(a, s)), n); case OP.FLOAT2FLOAT: return fromF(toF(a, s), n); case OP.TRUNC: { const x = toF(a, s); return Number.isFinite(x) ? BigInt(Math.trunc(x)) : 1n << BigInt(n * 8 - 1); }
       case OP.CEIL: return fromF(Math.ceil(toF(a, s)), n); case OP.FLOOR: return fromF(Math.floor(toF(a, s)), n); case OP.ROUND: return fromF(Math.round(toF(a, s)), n);
       case OP.SEGMENTOP: return a * 16n + b; case OP.CAST: return a;
-      default: throw new Stop(`opération p-code ${op} non prise en charge`);
+      default: throw new Stop(`p-code operation ${op} not supported`);
     }
   }
-  /** Opérations propres au processeur, décrites par un nom dans SLEIGH. */
+  /** Processor-specific operations, described by a name in SLEIGH. */
   #other(name: string, I: Varnode[], out?: Varnode) {
     const set = (v: bigint) => { if (out) this.#set(out, v); }, v = (k: number) => (I[k] ? this.#get(I[k]) : 0n);
     const lanes = (w: number, f: (x: bigint, y: bigint, i: number) => bigint) => { const n = out!.size, a = v(0), b = v(1), bits = BigInt(w * 8), m = M(w); let r = 0n; for (let i = 0; i < n / w; i++) { const sh = BigInt(i) * bits; r |= (f((a >> sh) & m, (b >> sh) & m, i) & m) << sh; } set(r); };
@@ -188,12 +189,12 @@ export class Emulator {
     if (/hasexclusiveaccess|exclusivemonitorpass|exclusivemonitorsstatus/.test(q)) return set(/status/.test(q) ? 0n : 1n);
     if (/^rdtsc|^gettimebase|^rdcycle/.test(q)) return set(BigInt(this.steps));
     if (/^cpuid/.test(q)) return set(0n);
-    if (/^(swi|syscall|software_interrupt|callsupervisor|ecall|trap|sysenter)/.test(q)) throw new Stop(`appel système (${name})`);
-    if (/breakpoint|invalidinstruction|undefinedinstruction|software_udf|software_bkpt|illegal/.test(q)) throw new Stop(`instruction de piège (${name})`);
+    if (/^(swi|syscall|software_interrupt|callsupervisor|ecall|trap|sysenter)/.test(q)) throw new Stop(`system call (${name})`);
+    if (/breakpoint|invalidinstruction|undefinedinstruction|software_udf|software_bkpt|illegal/.test(q)) throw new Stop(`trap instruction (${name})`);
     this.unknown.add(name);
     set(0n);
   }
-  /** Retour immédiat d'une fonction remplacée. */
+  /** Immediate return from a replaced function. */
   #leave(v: bigint | null) {
     if (v !== null && this.conv.ret) this.setReg(this.conv.ret, v);
     if (this.conv.ra.reg) { const r = this.conv.ra.reg; this.#goto(this.reg(r)); } else { const sp = this.reg(this.conv.sp), ps = this.p.psize; this.#goto(this.load(this.#addr(sp), ps)); this.setReg(this.conv.sp, sp + BigInt(ps)); }
@@ -240,13 +241,13 @@ export class Emulator {
       case 'rand': return BigInt((this.steps * 1103515245 + 12345) & 0x7fff); case 'srand': case 'Sleep': case 'fflush': case 'setlocale': case 'InitializeCriticalSection': case 'EnterCriticalSection': case 'LeaveCriticalSection': case 'SetLastError': return 0n;
       case 'GetLastError': return 0n; case 'IsDebuggerPresent': return 0n;
       case 'errno_location': case 'error': { return BigInt(this.alloc(16)); }
-      case 'abort': case 'exit': case 'ExitProcess': case 'stack_chk_fail': case 'fastfail': case 'assert_fail': throw new Stop(`fin demandée par ${n}`);
+      case 'abort': case 'exit': case 'ExitProcess': case 'stack_chk_fail': case 'fastfail': case 'assert_fail': throw new Stop(`stop requested by ${n}`);
     }
     return undefined;
   }
   #len(a: number): number { let k = 0; while (this.readBytes(a + k, 1)[0]) { if (++k > 1 << 20) break; } return k; }
   #fmt(f: string, first: number): string { let k = first; return f.replace(/%[-+ #0]*(\d+|\*)?(?:\.(\d+|\*))?(hh|h|ll|l|z|j|t|I64)?([diouxXcspn%])/g, (_m, _w, _p, ln, c) => { if (c === '%') return '%'; const v = this.arg(k++); switch (c) { case 's': return this.cstr(this.#addr(v)); case 'c': return String.fromCharCode(Number(v & 255n)); case 'd': case 'i': return String(/ll|l|z|j|I64/.test(ln ?? '') && this.p.psize === 8 ? BigInt.asIntN(64, v) : BigInt.asIntN(32, v)); case 'u': return String(BigInt.asUintN(/ll|l|z|j|I64/.test(ln ?? '') && this.p.psize === 8 ? 64 : 32, v)); case 'x': case 'p': return v.toString(16); case 'X': return v.toString(16).toUpperCase(); case 'o': return v.toString(8); default: return ''; } }); }
-  /** Appelle une fonction avec la convention du compilateur et attend son retour. */
+  /** Calls a function with the compiler's convention and waits for its return. */
   call(addr: number, args: bigint[], o: EmuOptions = {}): EmuResult {
     const c = this.conv, ps = this.p.psize, sent = this.p.arch.bits >= 64 ? SENT : this.p.arch.bits === 32 ? 0xfffffff0 : 0xfff0;
     let sp = (this.#stackTop - 0x4000) & ~15;
@@ -270,30 +271,30 @@ export class Emulator {
     const wrapSent = this.#wrap ? sent % this.#wrap : sent;
     try {
       for (;;) {
-        if (this.pc === sent || this.pc === wrapSent || (sent > 0 && this.pc === sent - 1)) { stop = 'retour de la fonction'; break; }
-        if (o.until !== undefined && this.pc === o.until && this.steps > start) { stop = 'adresse d’arrêt atteinte'; break; }
-        if (this.steps - start >= max) { stop = `limite de ${max} instructions`; break; }
-        if ((this.steps & 0x3fff) === 0 && o.signal?.aborted) { stop = 'annulé'; break; }
-        // Import ou talon : remplacé
+        if (this.pc === sent || this.pc === wrapSent || (sent > 0 && this.pc === sent - 1)) { stop = 'function return'; break; }
+        if (o.until !== undefined && this.pc === o.until && this.steps > start) { stop = 'stop address reached'; break; }
+        if (this.steps - start >= max) { stop = `limit of ${plural(max, 'instruction')}`; break; }
+        if ((this.steps & 0x3fff) === 0 && o.signal?.aborted) { stop = 'cancelled'; break; }
+        // Import or stub: replaced
         const im = this.p.importAt.get(this.pc), sy = this.p.symsAt.get(this.pc);
         const name = im?.name ?? (sy && (sy.kind === 'import' || /^(malloc|calloc|free|memcpy|memset|memmove|strlen|strcmp|printf|puts)$/.test(sy.name)) ? sy.name : '');
         if (name || (!this.p.mapped(this.pc) && this.pc !== sent)) {
-          if (!name) { const slot = [...this.p.importAt.entries()].find(([a]) => { try { return this.#addr(this.load(a, this.p.psize)) === this.pc && this.pc; } catch { return false; } }); if (!slot && this.pc < 0x10000) { stop = `saut vers ${this.p.fmt(this.pc)} (import non résolu ou pointeur nul)`; break; } if (!slot) { stop = `exécution hors du programme : ${this.p.fmt(this.pc)}`; break; } }
+          if (!name) { const slot = [...this.p.importAt.entries()].find(([a]) => { try { return this.#addr(this.load(a, this.p.psize)) === this.pc && this.pc; } catch { return false; } }); if (!slot && this.pc < 0x10000) { stop = `jump to ${this.p.fmt(this.pc)} (unresolved import or null pointer)`; break; } if (!slot) { stop = `execution outside the program: ${this.p.fmt(this.pc)}`; break; } }
           const r = o.onCall?.(this, this.pc, name) ? null : this.#stub(demangle(name) && /operator new/.test(demangle(name)!) ? 'operator new' : name);
-          if (this.calls.length < 2000) this.calls.push(`${name}(${[0, 1, 2, 3].map((i) => { try { return '0x' + this.arg(i).toString(16); } catch { return '?'; } }).join(', ')})${r === undefined ? ' → simulé par 0' : r === null ? '' : ` → 0x${r.toString(16)}`}`);
+          if (this.calls.length < 2000) this.calls.push(`${name}(${[0, 1, 2, 3].map((i) => { try { return '0x' + this.arg(i).toString(16); } catch { return '?'; } }).join(', ')})${r === undefined ? ' → simulated as 0' : r === null ? '' : ` → 0x${r.toString(16)}`}`);
           if (r === undefined) this.unknown.add(name);
           this.#leave(r === undefined ? 0n : r);
           continue;
         }
         const at = this.pc, { insn, call } = this.step();
         if (o.trace && trace.length < o.trace) trace.push(`${this.p.fmt(at)}  ${insn.mnemonic} ${insn.body}`);
-        // Appel par une case d'import (call [IAT]) : la cible est la case elle-même
-        if (call !== undefined && !this.p.mapped(call)) { const l = insn.ops.flatMap((q) => q.in).map((z) => (z.space === this.s.codeSpace.index || z.space === 0 ? this.p.toOff(z.off) : -1)).find((z) => this.p.importAt.has(z)); const im2 = l !== undefined ? this.p.importAt.get(l) : undefined; if (im2) { const r = this.#stub(im2.name); if (this.calls.length < 2000) this.calls.push(`${im2.name}(${[0, 1, 2, 3].map((i) => { try { return '0x' + this.arg(i).toString(16); } catch { return '?'; } }).join(', ')})${r === undefined ? ' → simulé par 0' : r === null ? '' : ` → 0x${r.toString(16)}`}`); if (r === undefined) this.unknown.add(im2.name); this.#leave(r === undefined ? 0n : r); } }
-        else if (call !== undefined && this.calls.length < 2000 && o.trace) this.calls.push(`appel ${this.p.displayName(call) ?? this.p.fmt(call)}`);
+        // Call through an import slot (call [IAT]): the target is the slot itself
+        if (call !== undefined && !this.p.mapped(call)) { const l = insn.ops.flatMap((q) => q.in).map((z) => (z.space === this.s.codeSpace.index || z.space === 0 ? this.p.toOff(z.off) : -1)).find((z) => this.p.importAt.has(z)); const im2 = l !== undefined ? this.p.importAt.get(l) : undefined; if (im2) { const r = this.#stub(im2.name); if (this.calls.length < 2000) this.calls.push(`${im2.name}(${[0, 1, 2, 3].map((i) => { try { return '0x' + this.arg(i).toString(16); } catch { return '?'; } }).join(', ')})${r === undefined ? ' → simulated as 0' : r === null ? '' : ` → 0x${r.toString(16)}`}`); if (r === undefined) this.unknown.add(im2.name); this.#leave(r === undefined ? 0n : r); } }
+        else if (call !== undefined && this.calls.length < 2000 && o.trace) this.calls.push(`call ${this.p.displayName(call) ?? this.p.fmt(call)}`);
       }
-    } catch (e: any) { stop = e instanceof Stop ? e.message : `erreur : ${e.message}`; stop += ` (à ${this.p.fmt(this.pc)})`; }
+    } catch (e: any) { stop = e instanceof Stop ? e.message : `error: ${e.message}`; stop += ` (at ${this.p.fmt(this.pc)})`; }
     let ret = 0n;
-    try { if (this.conv.ret) ret = this.reg(this.conv.ret); } catch { /* sans registre de retour */ }
+    try { if (this.conv.ret) ret = this.reg(this.conv.ret); } catch { /* no return register */ }
     return { stop, steps: this.steps - start, ret, pc: this.pc, trace, calls: this.calls, writes: this.writes, out: this.out, unknown: [...this.unknown] };
   }
 }

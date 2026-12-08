@@ -1,4 +1,4 @@
-// Lecture binaire bornée et outils communs (hachage, entropie, hexadécimal).
+// Bounded binary reading and common tools (hashing, entropy, hexadecimal).
 import { createHash } from 'node:crypto';
 
 export class Bin {
@@ -21,13 +21,13 @@ export class Bin {
   i32(o: number, le = this.le) { return this.dv.getInt32(o, le); }
   u64(o: number, le = this.le) { return this.dv.getBigUint64(o, le); }
   i64(o: number, le = this.le) { return this.dv.getBigInt64(o, le); }
-  /** u64 en nombre (précision perdue au-delà de 2^53). */
+  /** u64 as a number (precision lost above 2^53). */
   n64(o: number, le = this.le) { const lo = this.u32(le ? o : o + 4, le), hi = this.u32(le ? o + 4 : o, le); return hi * 4294967296 + lo; }
   f32(o: number) { return this.dv.getFloat32(o, this.le); }
   f64(o: number) { return this.dv.getFloat64(o, this.le); }
   ptr(o: number, size: number) { return size === 8 ? this.n64(o) : size === 4 ? this.u32(o) : this.u16(o); }
-  bytes(o: number, n: number): Buffer { if (!this.has(o, n)) throw new RangeError(`Lecture hors limites (0x${o.toString(16)}+${n} sur ${this.buf.length})`); return this.buf.subarray(o, o + n); }
-  /** Tranche tronquée aux limites, jamais d'exception. */
+  bytes(o: number, n: number): Buffer { if (!this.has(o, n)) throw new RangeError(`Read beyond the limits (0x${o.toString(16)}+${n} of ${this.buf.length})`); return this.buf.subarray(o, o + n); }
+  /** Slice clamped to the bounds, never an exception. */
   slice(o: number, n: number): Buffer { return this.buf.subarray(Math.max(0, o), Math.max(0, Math.min(this.buf.length, o + n))); }
   cstr(o: number, max = 4096, enc: BufferEncoding = 'latin1'): string {
     if (o < 0 || o >= this.buf.length) return '';
@@ -61,7 +61,7 @@ export class Bin {
   sub(o: number, n = this.buf.length - o): Bin { return new Bin(this.slice(o, n), this.le); }
 }
 
-/** Curseur séquentiel. */
+/** Sequential cursor. */
 export class Cursor extends Bin {
   pos = 0;
   constructor(b: Uint8Array, le = true, pos = 0) { super(b, le); this.pos = pos; }
@@ -96,7 +96,7 @@ export function entropy(b: Uint8Array): number {
   return e;
 }
 
-/** Vue hexadécimale classique. */
+/** Classic hexadecimal view. */
 export function hexdump(b: Uint8Array, base: number | bigint = 0, width = 16): string {
   const out: string[] = [], start = BigInt(base), w = (start + BigInt(b.length)).toString(16).length;
   for (let i = 0; i < b.length; i += width) {
@@ -112,12 +112,12 @@ export function hexdump(b: Uint8Array, base: number | bigint = 0, width = 16): s
   return out.join('\n');
 }
 
-/** Masque « 48 8b ?? ?5 » → octets + masques. */
+/** Mask “48 8b ?? ?5” → bytes + masks. */
 export function parsePattern(p: string): { bytes: Uint8Array; mask: Uint8Array } {
   const t = p.trim().replace(/^0x/i, '').split(/[\s,]+/).flatMap((x) => (x.length > 2 && !x.includes('?') ? x.match(/../g) ?? [] : x === '?' ? ['??'] : x.length > 2 ? x.match(/../g) ?? [] : [x]));
   const bytes = new Uint8Array(t.length), mask = new Uint8Array(t.length);
   t.forEach((x, i) => {
-    if (!/^[0-9a-fA-F?]{2}$/.test(x)) throw new Error(`Motif hexadécimal invalide : « ${x} »`);
+    if (!/^[0-9a-fA-F?]{2}$/.test(x)) throw new Error(`Invalid hexadecimal pattern: “${x}”`);
     const hi = x[0] === '?' ? null : parseInt(x[0], 16), lo = x[1] === '?' ? null : parseInt(x[1], 16);
     bytes[i] = ((hi ?? 0) << 4) | (lo ?? 0);
     mask[i] = (hi === null ? 0 : 0xf0) | (lo === null ? 0 : 0x0f);
@@ -136,15 +136,17 @@ export function findPattern(b: Uint8Array, p: { bytes: Uint8Array; mask: Uint8Ar
   }
   return -1;
 }
-export const human = (n: number) => (n < 1024 ? `${n} o` : n < 1048576 ? `${(n / 1024).toFixed(1)} Ko` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} Mo` : `${(n / 1073741824).toFixed(2)} Go`);
+export const human = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KiB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MiB` : `${(n / 1073741824).toFixed(2)} GiB`);
+/** Exact size, with the readable form only when it adds something: "64 bytes", "8928 bytes (8.7 KiB)". */
+export const sizeText = (n: number) => `${n} ${n === 1 ? 'byte' : 'bytes'}${n >= 1024 ? ` (${human(n)})` : ''}`;
 
-/** Décode un nombre « 0x… », décimal, ou avec suffixe h. */
+/** Decodes a number “0x…”, decimal, or with an h suffix. */
 export function parseNum(s: string | number): number {
   if (typeof s === 'number') return s;
   const t = s.trim().replace(/_/g, '');
   const v = /^-?0x[0-9a-f]+$/i.test(t) ? Number(BigInt(t.startsWith('-') ? t.slice(1) : t)) * (t.startsWith('-') ? -1 : 1) : /^[0-9a-f]+h$/i.test(t) ? parseInt(t, 16) : /^-?\d+$/.test(t) ? Number(t) : /^[0-9a-f]{5,16}$/i.test(t) ? parseInt(t, 16) : NaN;
-  if (Number.isNaN(v)) throw new Error(`Nombre invalide : « ${s} »`);
+  if (Number.isNaN(v)) throw new Error(`Invalid number: “${s}”`);
   return v;
 }
-/** Texte littéral à insérer dans une expression régulière : tous ses métacaractères sont échappés. */
+/** Literal text to insert into a regular expression: all its metacharacters are escaped. */
 export const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

@@ -30,7 +30,7 @@ jobs:
           languages: javascript-typescript
           build-mode: none
           queries: security-extended
-          # Le code du projet ; les moteurs tiers embarqués (engines/) ont leurs propres projets en amont
+          # The project's own code; the embedded third-party engines (engines/) have their own upstream projects
           config: |
             paths:
               - src

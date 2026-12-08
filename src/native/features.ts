@@ -1,4 +1,4 @@
-// Empreintes de fonctions : comparaison de binaires, recherche de similitudes, identification de bibliothèques.
+// Function fingerprints: binary comparison, similarity search, library identification.
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import type { Analysis, Func } from './analyze.ts';
@@ -77,43 +77,43 @@ export function similarity(a: Feat, b: Feat): number {
 const share = (a: string, b: string): number => { const A = new Set(a.split('\u0000').filter(Boolean)), B = new Set(b.split('\u0000').filter(Boolean)); if (!A.size && !B.size) return 1; let n = 0; for (const x of A) if (B.has(x)) n++; return n / (A.size + B.size - n); };
 export interface Match { a: Feat; b: Feat; score: number; how: string }
 export interface Diff { matches: Match[]; onlyA: Feat[]; onlyB: Feat[] }
-/** Apparie les fonctions de deux programmes. */
+/** Matches the functions of two programs. */
 export function match(A: Feat[], B: Feat[]): Diff {
   const ma = new Map<number, Match>(), mb = new Map<number, Match>(), m: Match[] = [];
   const fa = new Map(A.map((x) => [x.f.addr, x])), fb = new Map(B.map((x) => [x.f.addr, x]));
   const add = (a: Feat, b: Feat, how: string, score = similarity(a, b)) => { if (ma.has(a.f.addr) || mb.has(b.f.addr)) return false; const q = { a, b, score, how }; ma.set(a.f.addr, q); mb.set(b.f.addr, q); m.push(q); return true; };
   const uniq = (key: (x: Feat) => string | null, how: string, min = 0) => { const ia = new Map<string, Feat[]>(), ib = new Map<string, Feat[]>(); for (const x of A) if (!ma.has(x.f.addr)) { const k = key(x); if (k) (ia.get(k) ?? ia.set(k, []).get(k)!).push(x); } for (const x of B) if (!mb.has(x.f.addr)) { const k = key(x); if (k) (ib.get(k) ?? ib.set(k, []).get(k)!).push(x); } for (const [k, l] of ia) { const r = ib.get(k); if (l.length === 1 && r?.length === 1) { const s = similarity(l[0], r[0]); if (s >= min) add(l[0], r[0], how, s); } } };
-  uniq((x) => (x.named ? x.name : null), 'nom');
-  uniq((x) => (x.insns >= 4 ? x.exact : null), 'code identique');
-  uniq((x) => (x.nstr >= 1 && x.strs.length >= 6 ? x.strs + '|' + x.imps : null), 'chaînes et imports', 0.3);
-  uniq((x) => (x.insns >= 8 ? x.fuzzy : null), 'forme', 0.5);
-  // Propagation par le graphe d'appels
-  const prop = () => { let n = 0; for (const q of m.slice()) { const ca = q.a.calls.filter((c) => fa.has(c)), cb = q.b.calls.filter((c) => fb.has(c)); if (ca.length !== cb.length) continue; for (let i = 0; i < ca.length; i++) { const x = fa.get(ca[i])!, y = fb.get(cb[i])!; if (ma.has(x.f.addr) || mb.has(y.f.addr)) continue; const s = similarity(x, y); if (s >= 0.55 || (s >= 0.3 && q.score > 0.9)) { if (add(x, y, 'graphe d’appels', s)) n++; } } } return n; };
+  uniq((x) => (x.named ? x.name : null), 'name');
+  uniq((x) => (x.insns >= 4 ? x.exact : null), 'identical code');
+  uniq((x) => (x.nstr >= 1 && x.strs.length >= 6 ? x.strs + '|' + x.imps : null), 'strings and imports', 0.3);
+  uniq((x) => (x.insns >= 8 ? x.fuzzy : null), 'shape', 0.5);
+  // Propagation through the call graph
+  const prop = () => { let n = 0; for (const q of m.slice()) { const ca = q.a.calls.filter((c) => fa.has(c)), cb = q.b.calls.filter((c) => fb.has(c)); if (ca.length !== cb.length) continue; for (let i = 0; i < ca.length; i++) { const x = fa.get(ca[i])!, y = fb.get(cb[i])!; if (ma.has(x.f.addr) || mb.has(y.f.addr)) continue; const s = similarity(x, y); if (s >= 0.55 || (s >= 0.3 && q.score > 0.9)) { if (add(x, y, 'call graph', s)) n++; } } } return n; };
   for (let g = 0; g < 12 && prop(); g++);
-  uniq((x) => (x.nstr >= 1 && x.strs.length >= 6 ? x.strs : null), 'chaînes', 0.3);
-  // Rapprochement restant : taille proche et vecteur voisin
+  uniq((x) => (x.nstr >= 1 && x.strs.length >= 6 ? x.strs : null), 'strings', 0.3);
+  // Remaining matching: close size and neighboring vector
   const restB = B.filter((x) => !mb.has(x.f.addr)).sort((x, y) => x.insns - y.insns);
   const cand: Match[] = [];
   for (const a of A) {
     if (ma.has(a.f.addr) || a.insns < 6) continue;
     let lo = 0, hi = restB.length;
     while (lo < hi) { const k = (lo + hi) >> 1; if (restB[k].insns < a.insns * 0.6) lo = k + 1; else hi = k; }
-    for (let k = lo, n = 0; k < restB.length && restB[k].insns <= a.insns * 1.7 + 4 && n < 600; k++, n++) { const b = restB[k]; let dot = 0; for (let z = 0; z < 32; z++) dot += a.vec[z] * b.vec[z]; if (dot < 0.9) continue; const s = similarity(a, b); if (s >= 0.62) cand.push({ a, b, score: s, how: 'similarité' }); }
+    for (let k = lo, n = 0; k < restB.length && restB[k].insns <= a.insns * 1.7 + 4 && n < 600; k++, n++) { const b = restB[k]; let dot = 0; for (let z = 0; z < 32; z++) dot += a.vec[z] * b.vec[z]; if (dot < 0.9) continue; const s = similarity(a, b); if (s >= 0.62) cand.push({ a, b, score: s, how: 'similarity' }); }
   }
   cand.sort((x, y) => y.score - x.score);
   for (const c of cand) add(c.a, c.b, c.how, c.score);
   for (let g = 0; g < 4 && prop(); g++);
-  // Fonctions identiques non uniques : par ordre d'adresse
+  // Identical non-unique functions: by address order
   const ea = new Map<string, Feat[]>(), eb = new Map<string, Feat[]>();
   for (const x of A) if (!ma.has(x.f.addr)) (ea.get(x.exact) ?? ea.set(x.exact, []).get(x.exact)!).push(x);
   for (const x of B) if (!mb.has(x.f.addr)) (eb.get(x.exact) ?? eb.set(x.exact, []).get(x.exact)!).push(x);
-  for (const [k, l] of ea) { const r = eb.get(k) ?? []; for (let i = 0; i < Math.min(l.length, r.length); i++) add(l[i], r[i], 'code identique (ordre)', 1); }
+  for (const [k, l] of ea) { const r = eb.get(k) ?? []; for (let i = 0; i < Math.min(l.length, r.length); i++) add(l[i], r[i], 'identical code (order)', 1); }
   return { matches: m, onlyA: A.filter((x) => !ma.has(x.f.addr)), onlyB: B.filter((x) => !mb.has(x.f.addr)) };
 }
-/** Différences ligne à ligne (Myers). */
+/** Line-by-line differences (Myers). */
 export function textDiff(a: string[], b: string[], ctx = 3): string {
   const n = a.length, m = b.length;
-  if (n * m > 60_000_000) return '(textes trop longs pour un diff ligne à ligne)';
+  if (n * m > 60_000_000) return '(texts too long for a line-by-line diff)';
   const max = n + m, v = new Int32Array(2 * max + 2), trace: Int32Array[] = [];
   let found = -1;
   for (let d = 0; d <= max; d++) {
@@ -125,7 +125,7 @@ export function textDiff(a: string[], b: string[], ctx = 3): string {
       if (x >= n && y >= m) { found = d; break; }
     }
     if (found >= 0) break;
-    if (d > 4000) return '(différences trop nombreuses)';
+    if (d > 4000) return '(too many differences)';
   }
   const ops: { t: ' ' | '-' | '+'; s: string; ia: number; ib: number }[] = [];
   let x = n, y = m;
@@ -136,5 +136,5 @@ export function textDiff(a: string[], b: string[], ctx = 3): string {
   ops.forEach((o, i) => { if (o.t !== ' ') for (let k = Math.max(0, i - ctx); k <= Math.min(ops.length - 1, i + ctx); k++) keep[k] = true; });
   const out: string[] = [];
   ops.forEach((o, i) => { if (!keep[i]) return; if (i && !keep[i - 1]) out.push(`@@ -${o.ia + 1} +${o.ib + 1} @@`); out.push(o.t + o.s); });
-  return out.join('\n') || '(identiques)';
+  return out.join('\n') || '(identical)';
 }

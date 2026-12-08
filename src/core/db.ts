@@ -1,12 +1,13 @@
-// Base de connaissances persistante (SQLite intégré à Node) : cibles, annotations, preuves, questions, cache.
+// Persistent knowledge base (SQLite built into Node): targets, annotations, evidence, questions, cache.
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { dataDir } from '../util/paths.ts';
+import { cutText } from '../util/cut.ts';
 
-/** Base du dossier de données ; celle de l'ancien nom (rea2.db) est reprise si elle est seule. */
+/** Database in the data folder; the one with the old name (rea2.db) is taken over if it is the only one. */
 function defaultDb(): string { const d = dataDir(), f = join(d, 'revelix.db'), old = join(d, 'rea2.db'); return !existsSync(f) && existsSync(old) ? old : f; }
 
 export type NoteKind = 'name' | 'comment' | 'proto' | 'var' | 'dtype' | 'type' | 'bookmark' | 'tag' | 'noreturn' | 'goto' | 'indirect' | 'function';
@@ -39,6 +40,9 @@ export class Db {
       CREATE TABLE IF NOT EXISTS feats(sha TEXT, addr INTEGER, name TEXT, exact TEXT, fuzzy TEXT, vec BLOB, size INTEGER, PRIMARY KEY(sha, addr));
       CREATE INDEX IF NOT EXISTS feats_e ON feats(exact); CREATE INDEX IF NOT EXISTS feats_f ON feats(fuzzy);
       CREATE VIRTUAL TABLE IF NOT EXISTS journal USING fts5(sha UNINDEXED, kind UNINDEXED, ref UNINDEXED, body);`);
+    // Knowledge bases written by Revelix 2.x stored the question states in French: converted once, in place.
+    this.#d.exec(`UPDATE unknowns SET status = CASE status WHEN 'ouverte' THEN 'open' WHEN 'résolue' THEN 'resolved' WHEN 'abandonnée' THEN 'abandoned' END
+      WHERE status IN ('ouverte', 'résolue', 'abandonnée');`);
   }
   close() { this.#d.close(); }
   get raw() { return this.#d; }
@@ -62,7 +66,7 @@ export class Db {
     if (addr !== undefined) { q += ' AND addr=?'; a.push(addr); }
     return this.#d.prepare(q + ' ORDER BY addr').all(...a) as any;
   }
-  /** Annule les n dernières modifications. */
+  /** Undoes the last n changes. */
   undo(sha: string, n = 1): any[] {
     const rows = this.#d.prepare('SELECT * FROM history WHERE sha=? ORDER BY id DESC LIMIT ?').all(sha, n) as any[];
     for (const r of rows) {
@@ -77,7 +81,7 @@ export class Db {
   addEvidence(sha: string, tool: string, args: any, result: any, summary: string): string {
     const body = canon({ tool, args, sha, result });
     const id = 'ev_' + createHash('sha256').update(body).digest('hex').slice(0, 20);
-    this.#d.prepare('INSERT OR IGNORE INTO evidence VALUES(?,?,?,?,?,?,?,?)').run(id, sha, tool, JSON.stringify(args), summary.slice(0, 400), deflateSync(body), body.length, Date.now());
+    this.#d.prepare('INSERT OR IGNORE INTO evidence VALUES(?,?,?,?,?,?,?,?)').run(id, sha, tool, JSON.stringify(args), cutText(summary, 400), deflateSync(body), body.length, Date.now());
     return id;
   }
   evidence(id: string): any | undefined {
@@ -92,7 +96,7 @@ export class Db {
   }
   deleteEvidence(sha: string): number { return Number(this.#d.prepare('DELETE FROM evidence WHERE sha=?').run(sha).changes); }
 
-  addUnknown(sha: string, question: string): number { return Number(this.#d.prepare("INSERT INTO unknowns(sha,question,status,ts) VALUES(?,?,'ouverte',?)").run(sha, question, Date.now()).lastInsertRowid); }
+  addUnknown(sha: string, question: string): number { return Number(this.#d.prepare("INSERT INTO unknowns(sha,question,status,ts) VALUES(?,?,'open',?)").run(sha, question, Date.now()).lastInsertRowid); }
   updateUnknown(id: number, status: string, resolution?: string, evidence?: string): boolean { return this.#d.prepare('UPDATE unknowns SET status=?, resolution=coalesce(?,resolution), evidence=coalesce(?,evidence), rev=rev+1, ts=? WHERE id=?').run(status, resolution ?? null, evidence ?? null, Date.now(), id).changes > 0; }
   unknowns(sha?: string): any[] { return (sha ? this.#d.prepare('SELECT * FROM unknowns WHERE sha=? ORDER BY id').all(sha) : this.#d.prepare('SELECT * FROM unknowns ORDER BY id DESC LIMIT 200').all()) as any[]; }
 
@@ -113,6 +117,6 @@ export class Db {
   featTargets(): any[] { return this.#d.prepare('SELECT f.sha, t.name, t.path, count(*) AS n FROM feats f LEFT JOIN targets t ON t.sha=f.sha GROUP BY f.sha').all() as any[]; }
 
   log(sha: string, kind: string, ref: string, body: string) { this.#d.prepare('INSERT INTO journal(sha,kind,ref,body) VALUES(?,?,?,?)').run(sha, kind, ref, body); }
-  searchLog(q: string, sha?: string, limit = 30): any[] { return this.#d.prepare(`SELECT sha,kind,ref,snippet(journal,3,'«','»','…',24) AS extrait FROM journal WHERE journal MATCH ? ${sha ? 'AND sha=?' : ''} ORDER BY rank LIMIT ?`).all(...([q, ...(sha ? [sha] : []), limit] as any[])) as any[]; }
-  stats() { const n = (t: string) => (this.#d.prepare(`SELECT count(*) AS n FROM ${t}`).get() as any).n; return { cibles: n('targets'), annotations: n('notes'), preuves: n('evidence'), questions: n('unknowns'), signatures: n('feats') }; }
+  searchLog(q: string, sha?: string, limit = 30): any[] { return this.#d.prepare(`SELECT sha,kind,ref,snippet(journal,3,'“','”','…',24) AS excerpt FROM journal WHERE journal MATCH ? ${sha ? 'AND sha=?' : ''} ORDER BY rank LIMIT ?`).all(...([q, ...(sha ? [sha] : []), limit] as any[])) as any[]; }
+  stats() { const n = (t: string) => (this.#d.prepare(`SELECT count(*) AS n FROM ${t}`).get() as any).n; return { targets: n('targets'), annotations: n('notes'), evidence: n('evidence'), questions: n('unknowns'), signatures: n('feats') }; }
 }

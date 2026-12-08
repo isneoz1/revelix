@@ -1,11 +1,12 @@
-// ASN.1 DER, X.509 et PKCS#7 : lecture seule, sans vérification cryptographique de confiance.
+// ASN.1 DER, X.509 and PKCS#7: read only, without cryptographic trust verification.
 import { X509Certificate, createHash, verify as cverify, type KeyObject } from 'node:crypto';
 import { sha1, sha256 } from '../util/bin.ts';
+import { plural } from '../util/cut.ts';
 
 export interface Asn1 { tag: number; cls: number; cons: boolean; off: number; hdr: number; len: number; buf: Buffer; kids: Asn1[] }
 
 export function parseAsn1(buf: Buffer, off = 0, end = buf.length, depth = 0): Asn1 {
-  if (depth > 40 || off + 2 > end) throw new Error('ASN.1 invalide');
+  if (depth > 40 || off + 2 > end) throw new Error('invalid ASN.1');
   let p = off;
   const t = buf[p++];
   let tag = t & 0x1f;
@@ -14,7 +15,7 @@ export function parseAsn1(buf: Buffer, off = 0, end = buf.length, depth = 0): As
   let indef = false;
   if (len === 0x80) { indef = true; len = end - p; }
   else if (len & 0x80) { let n = len & 0x7f; len = 0; while (n--) len = len * 256 + buf[p++]; }
-  if (p + len > end) throw new Error('ASN.1 tronqué');
+  if (p + len > end) throw new Error('truncated ASN.1');
   const node: Asn1 = { tag, cls: t >> 6, cons: !!(t & 0x20), off, hdr: p - off, len, buf, kids: [] };
   if (node.cons) {
     let q = p;
@@ -60,7 +61,7 @@ export function certInfo(der: Uint8Array): Record<string, any> {
   };
 }
 
-/** Résumé d'un PKCS#7 SignedData (Authenticode, META-INF/*.RSA, CMS Apple). */
+/** Summary of a PKCS#7 SignedData (Authenticode, META-INF/*.RSA, Apple CMS). */
 export function pkcs7Summary(body: Buffer): Record<string, any> {
   try {
     const root = parseAsn1(body);
@@ -68,9 +69,9 @@ export function pkcs7Summary(body: Buffer): Record<string, any> {
     const out: Record<string, any> = { digestAlgorithms: sd.kids[1].kids.map((k) => oidName(oid(k.kids[0]))), certificates: [], signers: [] };
     const eci = sd.kids[2];
     out.contentType = oid(eci.kids[0]);
-    // Empreinte Authenticode embarquée (SpcIndirectDataContent)
+    // Embedded Authenticode digest (SpcIndirectDataContent)
     if (out.contentType === '1.3.6.1.4.1.311.2.1.4') {
-      try { const spc = eci.kids[1].kids[0]; const dig = spc.kids[1]; out.authenticode = { algorithm: oidName(oid(dig.kids[0].kids[0])), digest: val(dig.kids[1]).toString('hex') }; } catch { /* facultatif */ }
+      try { const spc = eci.kids[1].kids[0]; const dig = spc.kids[1]; out.authenticode = { algorithm: oidName(oid(dig.kids[0].kids[0])), digest: val(dig.kids[1]).toString('hex') }; } catch { /* optional */ }
     }
     for (const k of sd.kids.slice(3)) {
       if (k.cls === 2 && k.tag === 0) for (const c of k.kids) { try { out.certificates.push(certInfo(raw(c))); } catch (e: any) { out.certificates.push({ error: e.message }); } }
@@ -87,7 +88,7 @@ export function pkcs7Summary(body: Buffer): Record<string, any> {
               if (o === '1.2.840.113549.1.9.5') s.signingTime = time(at.kids[1].kids[0]);
               if (o === '1.3.6.1.4.1.311.2.1.12') { const m = raw(at).toString('latin1').match(/[\x20-\x7e]{6,}/); if (m) s.programName = m[0]; }
               if (o === '1.3.6.1.4.1.311.3.3.1') s.timestamp = 'RFC 3161';
-              if (o === '1.2.840.113549.1.9.6') s.timestamp = 'contre-signature';
+              if (o === '1.2.840.113549.1.9.6') s.timestamp = 'countersignature';
               if (o === '1.3.6.1.4.1.311.2.4.1') s.nestedSignature = true;
             }
           }
@@ -95,23 +96,23 @@ export function pkcs7Summary(body: Buffer): Record<string, any> {
         }
       }
     }
-    // Chaîne : du signataire vers la racine
+    // Chain: from the signer to the root
     const leaf = out.certificates.find((c: any) => out.signers.some((s: any) => s.serial && c.serial && c.serial.replace(/^0+/, '') === s.serial.replace(/^0+/, '')));
     if (leaf) out.signer = leaf.subject;
     return out;
-  } catch (e: any) { return { error: `PKCS#7 illisible : ${e.message}` }; }
+  } catch (e: any) { return { error: `Unreadable PKCS#7: ${e.message}` }; }
 }
 
 const HASH: Record<string, string> = { '1.3.14.3.2.26': 'sha1', '2.16.840.1.101.3.4.2.1': 'sha256', '2.16.840.1.101.3.4.2.2': 'sha384', '2.16.840.1.101.3.4.2.3': 'sha512', '1.2.840.113549.2.5': 'md5' };
-/** Vérifie mathématiquement un CMS SignedData (sans juger de la confiance accordée au certificat). */
+/** Verifies a CMS SignedData mathematically (without judging the trust given to the certificate). */
 export function cmsVerify(der: Buffer, detached?: Buffer): { ok: boolean; why: string; certs: X509Certificate[]; signer?: X509Certificate; content?: Buffer }[] {
   const root = parseAsn1(der), sd = root.kids[1].kids[0], eci = sd.kids[2];
   const inner = eci.kids[1]?.kids[0];
-  // Le contenu signé exclut l'en-tête de l'OCTET STRING (ou de la SEQUENCE pour Authenticode)
+  // The signed content excludes the header of the OCTET STRING (or of the SEQUENCE for Authenticode)
   const content = detached ?? (inner ? (inner.cons && inner.tag === 4 ? Buffer.concat(inner.kids.map(val)) : val(inner)) : Buffer.alloc(0));
   const certs: X509Certificate[] = [];
   const out: ReturnType<typeof cmsVerify> = [];
-  for (const k of sd.kids.slice(3)) if (k.cls === 2 && k.tag === 0) for (const c of k.kids) { try { certs.push(new X509Certificate(raw(c))); } catch { /* certificat illisible */ } }
+  for (const k of sd.kids.slice(3)) if (k.cls === 2 && k.tag === 0) for (const c of k.kids) { try { certs.push(new X509Certificate(raw(c))); } catch { /* unreadable certificate */ } }
   for (const k of sd.kids.slice(3)) {
     if (k.cls !== 0 || k.tag !== 17) continue;
     for (const si of k.kids) {
@@ -119,7 +120,7 @@ export function cmsVerify(der: Buffer, detached?: Buffer): { ok: boolean; why: s
         const sid = si.kids[1], dalg = HASH[oid(si.kids[2].kids[0])] ?? 'sha256';
         const serial = sid.cls === 0 ? val(sid.kids[1]).toString('hex').replace(/^0+/, '').toUpperCase() : '';
         const signer = sid.cls === 0 ? certs.find((c) => c.serialNumber.replace(/^0+/, '').toUpperCase() === serial) : certs[0];
-        if (!signer) { out.push({ ok: false, why: 'certificat du signataire absent', certs, content }); continue; }
+        if (!signer) { out.push({ ok: false, why: 'signer certificate missing', certs, content }); continue; }
         let i = 3, attrs: Asn1 | undefined;
         if (si.kids[i].cls === 2 && si.kids[i].tag === 0) attrs = si.kids[i++];
         const salg = oid(si.kids[i].kids[0]), sig = val(si.kids[i + 1]);
@@ -128,23 +129,23 @@ export function cmsVerify(der: Buffer, detached?: Buffer): { ok: boolean; why: s
           let md: Buffer | undefined;
           for (const a of attrs.kids) if (oid(a.kids[0]) === '1.2.840.113549.1.9.4') md = val(a.kids[1].kids[0]);
           const h = createHash(dalg).update(content).digest();
-          if (!md || !md.equals(h)) { out.push({ ok: false, why: 'empreinte du contenu différente', certs, signer, content }); continue; }
+          if (!md || !md.equals(h)) { out.push({ ok: false, why: 'content digest differs', certs, signer, content }); continue; }
           signed = Buffer.from(raw(attrs));
           signed[0] = 0x31;
         }
         const key = signer.publicKey;
         const alg = key.asymmetricKeyType === 'ed25519' || key.asymmetricKeyType === 'ed448' ? null : (HASH[salg] ?? dalg);
         const ok = cverify(alg, signed, salg === '1.2.840.113549.1.1.10' ? ({ key, padding: 6, saltLength: -2 } as any) : key, sig);
-        out.push({ ok, why: ok ? 'signature valide' : 'signature invalide', certs, signer, content });
+        out.push({ ok, why: ok ? 'valid signature' : 'invalid signature', certs, signer, content });
       } catch (e: any) { out.push({ ok: false, why: e.message, certs, content }); }
     }
   }
   return out;
 }
-/** Vérifie que chaque certificat est signé par le suivant de la liste. */
+/** Checks that each certificate is signed by the next one in the list. */
 export function chainOk(certs: X509Certificate[], leaf: X509Certificate): { chain: string[]; complete: boolean } { const chain = [leaf]; for (let g = 0; g < 10; g++) { const c = chain[chain.length - 1]; if (c.subject === c.issuer) break; const up = certs.find((x) => x.subject === c.issuer && c.checkIssued(x) && (() => { try { return c.verify(x.publicKey); } catch { return false; } })()); if (!up) break; chain.push(up); } const last = chain[chain.length - 1]; return { chain: chain.map((c) => c.subject.replace(/\n/g, ', ')), complete: last.subject === last.issuer }; }
 export type { KeyObject };
-/** Arbre ASN.1 lisible. */
+/** Readable ASN.1 tree. */
 export function asn1Text(n: Asn1, d = 0, max = 2000): string {
   const U: Record<number, string> = { 1: 'BOOLEAN', 2: 'INTEGER', 3: 'BIT STRING', 4: 'OCTET STRING', 5: 'NULL', 6: 'OID', 10: 'ENUMERATED', 12: 'UTF8String', 16: 'SEQUENCE', 17: 'SET', 19: 'PrintableString', 20: 'T61String', 22: 'IA5String', 23: 'UTCTime', 24: 'GeneralizedTime', 26: 'VisibleString', 30: 'BMPString' };
   const out: string[] = [];
@@ -152,11 +153,11 @@ export function asn1Text(n: Asn1, d = 0, max = 2000): string {
     if (out.length > max) return;
     const v = val(x), nm = x.cls === 0 ? U[x.tag] ?? `[UNIVERSAL ${x.tag}]` : x.cls === 2 ? `[${x.tag}]` : x.cls === 1 ? `[APPLICATION ${x.tag}]` : `[PRIVATE ${x.tag}]`;
     let t = '';
-    if (!x.cons) { if (x.cls === 0) { if (x.tag === 6) t = `${oid(x)} ${oidName(oid(x)) !== oid(x) ? oidName(oid(x)) : ''}`; else if (x.tag === 2) t = v.length <= 8 ? BigInt('0x' + (v.toString('hex') || '0')).toString() : `(${v.length * 8} bits) ${v.toString('hex').slice(0, 80)}`; else if (x.tag === 1) t = v[0] ? 'TRUE' : 'FALSE'; else if ([12, 19, 20, 22, 26, 30].includes(x.tag)) t = JSON.stringify(text(x)); else if (x.tag === 23 || x.tag === 24) t = time(x); else if (x.tag === 5) t = ''; else t = `(${v.length}) ${v.toString('hex').slice(0, 80)}`; } else t = /^[\x20-\x7e]+$/.test(v.toString('latin1')) ? JSON.stringify(v.toString('latin1')) : `(${v.length}) ${v.toString('hex').slice(0, 80)}`; }
+    if (!x.cons) { if (x.cls === 0) { if (x.tag === 6) t = `${oid(x)} ${oidName(oid(x)) !== oid(x) ? oidName(oid(x)) : ''}`; else if (x.tag === 2) t = v.length <= 8 ? BigInt('0x' + (v.toString('hex') || '0')).toString() : `(${plural(v.length * 8, 'bit')}) ${v.toString('hex', 0, 40)}${v.length > 40 ? '…' : ''}`; else if (x.tag === 1) t = v[0] ? 'TRUE' : 'FALSE'; else if ([12, 19, 20, 22, 26, 30].includes(x.tag)) t = JSON.stringify(text(x)); else if (x.tag === 23 || x.tag === 24) t = time(x); else if (x.tag === 5) t = ''; else t = `(${v.length}) ${v.toString('hex', 0, 40)}${v.length > 40 ? '…' : ''}`; } else t = /^[\x20-\x7e]+$/.test(v.toString('latin1')) ? JSON.stringify(v.toString('latin1')) : `(${v.length}) ${v.toString('hex', 0, 40)}${v.length > 40 ? '…' : ''}`; }
     out.push(`${String(x.off).padStart(6)} ${'  '.repeat(q)}${nm}${t ? ' ' + t : ''}`);
     for (const k of x.kids) walk(k, q + 1);
-    // DER imbriqué dans une chaîne d'octets
-    if (!x.cons && x.cls === 0 && (x.tag === 4 || x.tag === 3) && v.length > 4) { const b = x.tag === 3 ? v.subarray(1) : v; if (b[0] === 0x30 || b[0] === 0x31 || b[0] === 0x04 || b[0] === 0x02) { try { const k = parseAsn1(b); if (k.hdr + k.len === b.length) walk(k, q + 1); } catch { /* pas du DER */ } } }
+    // DER nested in an octet string
+    if (!x.cons && x.cls === 0 && (x.tag === 4 || x.tag === 3) && v.length > 4) { const b = x.tag === 3 ? v.subarray(1) : v; if (b[0] === 0x30 || b[0] === 0x31 || b[0] === 0x04 || b[0] === 0x02) { try { const k = parseAsn1(b); if (k.hdr + k.len === b.length) walk(k, q + 1); } catch { /* not DER */ } } }
   };
   walk(n, d);
   if (out.length > max) out.push('…');

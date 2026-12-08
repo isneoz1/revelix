@@ -1,4 +1,4 @@
-// Contenus enfouis : signatures, validation de chaque candidat et taille exacte quand le format la donne.
+// Embedded contents: signatures, validation of each candidate and exact size when the format gives it.
 import zlib from 'node:zlib';
 import * as C from './codecs.ts';
 import { isSquash } from './squash.ts';
@@ -8,7 +8,7 @@ import { crc32, jffs2Head } from './crc.ts';
 import { unlzw } from './lz.ts';
 
 export interface Found { offset: number; type: string; size?: number }
-/** Longueur du contenu commençant au début de « b » ; null : faux positif ; 0 : taille inconnue. */
+/** Length of the content starting at the start of “b”; null: false positive; 0: unknown size. */
 type Extent = (b: Buffer) => number | null;
 const pad = (n: number, k: number) => Math.ceil(n / k) * k, asc = (b: Buffer, o: number, n: number) => b.toString('latin1', o, o + n);
 const vli = (b: Buffer, p: number): [number, number] => { let v = 0, m = 1; for (let i = 0; i < 9; i++) { const c = b[p++]; if (c === undefined) return [-1, p]; v += (c & 127) * m; if (!(c & 128)) return [v, p]; m *= 128; } return [-1, p]; };
@@ -17,7 +17,7 @@ const vli = (b: Buffer, p: number): [number, number] => { let v = 0, m = 1; for 
 const gzip: Extent = (b) => {
   if (b.length < 20 || b[2] !== 8 || b[3] & 0xe0) return null;
   try { const r: any = zlib.gunzipSync(b, { info: true, finishFlush: zlib.constants.Z_SYNC_FLUSH, maxOutputLength: 1 << 30 } as any); return r.buffer.length ? Math.min(b.length, r.engine.bytesWritten) : null; } catch (e: any) {
-    // Données étrangères après la fin : Node les refuse, on mesure le seul premier membre
+    // Foreign data after the end: Node refuses it, only the first member is measured
     let p = 10;
     if (b[3] & 4) p += 2 + b.readUInt16LE(p);
     if (b[3] & 8) { p = b.indexOf(0, p) + 1; if (!p) return null; }
@@ -29,7 +29,7 @@ const gzip: Extent = (b) => {
     return n + 8;
   }
 };
-/** Position de fin d'un flux deflate nu. */
+/** End position of a bare deflate stream. */
 function deflateEnd(b: Buffer, p: number): number | null { try { const r: any = zlib.inflateRawSync(b.subarray(p), { info: true, maxOutputLength: 1 << 30 } as any); return p + r.engine.bytesWritten; } catch { return null; } }
 const zlibX: Extent = (b) => { try { const r: any = zlib.inflateSync(b, { info: true, maxOutputLength: 1 << 28 } as any); return r.buffer.length >= 64 ? r.engine.bytesWritten : null; } catch { return null; } };
 const xz: Extent = (b) => {
@@ -82,7 +82,7 @@ const lzfse: Extent = (b) => { let p = 0; for (let g = 0; g < 1e6; g++) { if (p 
 // ---------- Archives ----------
 const zip: Extent = (b) => {
   if (b.length < 30 || b[4] > 63 || b.readUInt16LE(26) > 1024 || b.readUInt16LE(26) === 0) return null;
-  // Fin de répertoire central cohérente avec ce début
+  // End of central directory consistent with this start
   for (let e = b.indexOf('PK\x05\x06', 0, 'latin1'), g = 0; e >= 0 && e + 22 <= b.length && g < 2000; e = b.indexOf('PK\x05\x06', e + 4, 'latin1'), g++) { const size = b.readUInt32LE(e + 12), off = b.readUInt32LE(e + 16), n = b.readUInt16LE(e + 10); if (n === 0xffff || off === 0xffffffff) return e + 22 + b.readUInt16LE(e + 20); if (n && off + size <= e && off + size >= e - 200 && b.readUInt32LE(off) === 0x02014b50) return e + 22 + b.readUInt16LE(e + 20); }
   return null;
 };
@@ -104,16 +104,16 @@ const lhaX: Extent = (b) => { let p = 0, n = 0; while (p + 24 <= b.length && b[p
 const arjX: Extent = (b) => { let p = 0, n = 0; for (; p + 4 <= b.length && b.readUInt16LE(p) === 0xea60; n++) { const s = b.readUInt16LE(p + 2); if (!s) return n > 1 ? p + 4 : null; if (s > 2600 || p + 8 + s > b.length || crc32(b.subarray(p + 4, p + 4 + s)) !== b.readUInt32LE(p + 4 + s)) return null; let q = p + 8 + s; for (let k = 0; k < 16; k++) { const x = b.readUInt16LE(q); q += 2; if (!x) break; q += x + 4; } p = q + (n ? b.readUInt32LE(p + 16) : 0); } return null; };
 const xarX: Extent = (b) => { const h = b.readUInt16BE(4), v = b.readUInt16BE(6), c = Number(b.readBigUInt64BE(8)), u = Number(b.readBigUInt64BE(16)); if (h < 28 || h > 64 || v !== 1 || c > b.length || u > 1 << 28) return null; try { const t = C.inflateTolerant(b.subarray(h, h + c), 'zlib').toString('utf8'); let e = 0; for (const m of t.matchAll(/<data>[\s\S]*?<\/data>/g)) { const o = Number(m[0].match(/<offset>(\d+)/)?.[1] ?? 0), l = Number(m[0].match(/<length>(\d+)/)?.[1] ?? 0); e = Math.max(e, o + l); } return Math.min(b.length, h + c + e); } catch { return null; } };
 const ole: Extent = (b) => { const sh = b.readUInt16LE(30), nf = b.readUInt32LE(44); if (b.readUInt16LE(28) !== 0xfffe || (sh !== 9 && sh !== 12) || nf > 1 << 20) return null; const ss = 1 << sh; let max = 0; for (let i = 0; i < Math.min(nf, 109); i++) { const s = b.readUInt32LE(76 + i * 4); if (s >= 0xfffffff0) break; const at = (s + 1) * ss; for (let k = 0; k < ss / 4; k++) { if (at + k * 4 + 4 > b.length) return 0; if (b.readUInt32LE(at + k * 4) !== 0xffffffff) max = Math.max(max, i * (ss / 4) + k); } } return Math.min(b.length, (max + 2) * ss); };
-// ---------- Systèmes de fichiers ----------
+// ---------- File systems ----------
 const squash: Extent = (b) => { if (!isSquash(b)) return null; const l = b.readUInt16LE(28), le = l >= 1 && l <= 4, mj = le ? l : b.readUInt16BE(28), n = mj === 4 ? Number(le ? b.readBigUInt64LE(40) : b.readBigUInt64BE(40)) : mj === 3 ? Number(le ? b.readBigUInt64LE(63) : b.readBigUInt64BE(63)) : le ? b.readUInt32LE(8) : b.readUInt32BE(8), bl = mj === 4 ? (le ? b.readUInt32LE(12) : b.readUInt32BE(12)) : mj === 1 ? (le ? b.readUInt16LE(32) : b.readUInt16BE(32)) : le ? b.readUInt32LE(51) : b.readUInt32BE(51); return n > 96 && n <= b.length + 4096 && bl >= 512 && bl <= 1 << 24 ? Math.min(b.length, n) : null; };
 const cramfs: Extent = (b) => { const le = b.readUInt32LE(0) === 0x28cd3d45, u = (o: number) => (le ? b.readUInt32LE(o) : b.readUInt32BE(o)); if (asc(b, 16, 16) !== 'Compressed ROMFS') return null; const n = u(4); return u(8) & 1 && n >= 76 && n <= b.length ? n : n > 76 && n <= b.length ? n : 0; };
 const romfs: Extent = (b) => { const n = b.readUInt32BE(8); if (n < 32 || n > b.length + 1024) return null; const e = pad(n, 1024); return e <= b.length && b.subarray(n, e).every((x) => !x) ? e : Math.min(n, b.length); };
 const ext: Extent = (b) => { const s = 1024; if (b.length < 2048 || b.readUInt16LE(s + 56) !== 0xef53) return null; const n = b.readUInt32LE(s + 4), lg = b.readUInt32LE(s + 24), ipg = b.readUInt32LE(s + 40), bpg = b.readUInt32LE(s + 32); if (!n || lg > 6 || !ipg || !bpg || b.readUInt32LE(s + 76) > 1 || b.readUInt32LE(s) === 0 || b.readUInt16LE(s + 58) > 7) return null; const z = n * (1024 << lg); return z <= b.length ? z : 0; };
 const ubi: Extent = (b) => { if (b.length < 1024 || b[4] !== 1 || crc32x(b.subarray(0, 60)) !== b.readUInt32BE(60)) return null; let peb = 0; for (let p = b.indexOf('UBI#', 64, 'latin1'); p > 0 && p < 8 << 20; p = b.indexOf('UBI#', p + 4, 'latin1')) if (p % 512 === 0) { peb = p; break; } if (!peb) return b.length; let n = 1; while ((n + 1) * peb <= b.length && (asc(b, n * peb, 4) === 'UBI#' || b.subarray(n * peb, n * peb + 64).every((x) => x === 0xff))) n++; return n * peb; };
-/** CRC32 sans inversion finale (UBI, UBIFS, JFFS2). */
+/** CRC32 without the final inversion (UBI, UBIFS, JFFS2). */
 const crc32x = (b: Uint8Array) => (crc32(b) ^ 0xffffffff) >>> 0;
 const ubifs: Extent = (b) => { if (b.length < 4096 || b[20] !== 6 || b.readUInt32LE(16) !== 4096) return null; const leb = b.readUInt32LE(36), cnt = b.readUInt32LE(40); return leb >= 4096 && leb <= 8 << 20 && cnt > 0 && cnt < 1 << 20 ? Math.min(b.length, leb * cnt) : null; };
-const jffs2: Extent = (b) => { if (!jffs2Head(b, 0)) return null; const le = b[0] === 0x85 || b[0] === 0x84, u32 = (o: number) => (le ? b.readUInt32LE(o) : b.readUInt32BE(o)); let p = 0, end = 0, n = 0; while (p + 12 <= b.length) { if (jffs2Head(b, p)) { p = pad(p + u32(p + 4), 4); end = p; n++; continue; } // espace libre : jusqu'au prochain bloc d'effacement
+const jffs2: Extent = (b) => { if (!jffs2Head(b, 0)) return null; const le = b[0] === 0x85 || b[0] === 0x84, u32 = (o: number) => (le ? b.readUInt32LE(o) : b.readUInt32BE(o)); let p = 0, end = 0, n = 0; while (p + 12 <= b.length) { if (jffs2Head(b, p)) { p = pad(p + u32(p + 4), 4); end = p; n++; continue; } // free space: up to the next erase block
     const q = pad(p + 1, 4); let z = q; while (z + 4 <= b.length && (b.readUInt32LE(z) === 0xffffffff || b.readUInt32LE(z) === 0) && z - p < 1 << 21) z += 4; if (z + 12 <= b.length && jffs2Head(b, z)) { p = z; continue; } break; } return n > 1 ? Math.min(b.length, end) : null; };
 const erofs: Extent = (b) => { if (b.length < 1152 || b.readUInt32LE(1024) !== 0xe0f5e1e2) return null; const bits = b[1036], n = b.readUInt32LE(1060); return bits >= 9 && bits <= 16 && n > 0 ? Math.min(b.length, n * 2 ** bits) : null; };
 const minixX: Extent = (b) => { const m = minixVersion(b); if (!m) return null; const u16 = (o: number) => (m.le ? b.readUInt16LE(o) : b.readUInt16BE(o)), u32 = (o: number) => (m.le ? b.readUInt32LE(o) : b.readUInt32BE(o)), z = m.v === 1 ? u16(1026) : m.v === 2 ? u32(1044) : u32(1044), n = z * ((m.v === 3 ? u16(1052) : 1024) << u16(m.v === 3 ? 1036 : 1034)); return n > 4096 ? (n <= b.length ? n : 0) : null; };
@@ -125,7 +125,7 @@ const lvmX: Extent = (b) => { const l = lvmAt(b); if (l < 0) return null; const 
 const btrfs: Extent = (b) => { let p = 17, n = 0; const v = b.readUInt32LE(13); if (v < 1 || v > 3) return null; while (p + 10 <= b.length) { const l = b.readUInt32LE(p), c = b.readUInt16LE(p + 4); if (c < 1 || c > 26 || p + 10 + l > b.length) break; p += 10 + l; n++; if (c === 21) break; } return n ? p : null; };
 const uzipX: Extent = (b) => { const n = b.readUInt32BE(132); if (!n || n > 1 << 22 || 144 + n * 8 > b.length) return null; const e = Number(b.readBigUInt64BE(136 + n * 8)); return e <= b.length ? e : null; };
 const partcloneX: Extent = (b) => { const le = b.readUInt16LE(34) === 0xc0de; if (!le && b.readUInt16BE(34) !== 0xc0de) return null; const u32 = (o: number) => (le ? b.readUInt32LE(o) : b.readUInt32BE(o)), n64 = (o: number) => Number(le ? b.readBigUInt64LE(o) : b.readBigUInt64BE(o)), u16 = (o: number) => (le ? b.readUInt16LE(o) : b.readUInt16BE(o)), total = n64(60), used = n64(76), bs = u32(84), cm = u16(96), cs = u16(98), per = u32(100), n = 110 + cs + Math.ceil(total / 8) + (cm && per ? Math.ceil(used / per) * cs : 0) + used * bs; return n <= b.length ? n : 0; };
-// ---------- Exécutables, documents, images ----------
+// ---------- Executables, documents, images ----------
 const elf: Extent = (b) => { const is64 = b[4] === 2, le = b[5] === 1; if ((b[4] !== 1 && !is64) || (b[5] !== 1 && b[5] !== 2) || b[6] !== 1 || b.length < 64) return null; const u16 = (o: number) => (le ? b.readUInt16LE(o) : b.readUInt16BE(o)), u32 = (o: number) => (le ? b.readUInt32LE(o) : b.readUInt32BE(o)), p = (o: number) => (is64 ? Number(le ? b.readBigUInt64LE(o) : b.readBigUInt64BE(o)) : u32(o)), ph = p(is64 ? 32 : 28), sh = p(is64 ? 40 : 32), phn = u16(is64 ? 56 : 44), shn = u16(is64 ? 60 : 48), phs = u16(is64 ? 54 : 42), shs = u16(is64 ? 58 : 46); if (u16(16) > 4 && u16(16) < 0xfe00) return null; let e = Math.max(is64 ? 64 : 52, ph + phn * phs, sh + shn * shs); for (let i = 0; i < phn && ph + (i + 1) * phs <= b.length; i++) { const o = ph + i * phs; e = Math.max(e, p(o + (is64 ? 8 : 4)) + p(o + (is64 ? 32 : 16))); } for (let i = 0; i < shn && sh + (i + 1) * shs <= b.length; i++) { const o = sh + i * shs; if (u32(o + 4) !== 8) e = Math.max(e, p(o + (is64 ? 24 : 16)) + p(o + (is64 ? 32 : 20))); } return e <= b.length ? e : 0; };
 const pe: Extent = (b) => { if (b.length < 256) return null; const o = b.readUInt32LE(60); if (o < 64 || o > 4096 || o + 264 > b.length || asc(b, o, 4) !== 'PE\0\0') return null; const n = b.readUInt16LE(o + 6), os = b.readUInt16LE(o + 20), is64 = b.readUInt16LE(o + 24) === 0x20b; if (!n || n > 96) return null; let e = 0; for (let i = 0; i < n; i++) { const s = o + 24 + os + i * 40; if (s + 40 > b.length) return null; e = Math.max(e, b.readUInt32LE(s + 16) + b.readUInt32LE(s + 20)); } const cd = o + 24 + (is64 ? 112 : 96) + 32; if (cd + 8 <= o + 24 + os) { const a = b.readUInt32LE(cd), z = b.readUInt32LE(cd + 4); if (a >= e && a + z <= b.length) e = a + z; } return e <= b.length ? e : 0; };
 const macho: Extent = (b) => { const m = b.readUInt32LE(0), be = b.readUInt32BE(0), le = m === 0xfeedface || m === 0xfeedfacf, is64 = m === 0xfeedfacf || be === 0xfeedfacf, u = (o: number) => (le ? b.readUInt32LE(o) : b.readUInt32BE(o)), n = u(16), cs = u(20); if (n < 1 || n > 4096 || cs > 1 << 20 || b.length < cs + 32) return null; let p = is64 ? 32 : 28, e = 0; for (let i = 0; i < n; i++) { const c = u(p), s = u(p + 4); if (s < 8 || s > cs) return null; if (c === 0x19) e = Math.max(e, Number(le ? b.readBigUInt64LE(p + 40) : b.readBigUInt64BE(p + 40)) + Number(le ? b.readBigUInt64LE(p + 48) : b.readBigUInt64BE(p + 48))); else if (c === 1) e = Math.max(e, u(p + 32) + u(p + 36)); p += s; } return e > 0 && e <= b.length ? e : 0; };
@@ -146,7 +146,7 @@ const wasm: Extent = (b) => { let p = 8; while (p + 2 <= b.length) { const id = 
 const vendor: Extent = (b) => { const k = vendorKind(b); if (!k) return null; const le = (o: number) => b.readUInt32LE(o), be = (o: number) => b.readUInt32BE(o); switch (k.type) { case 'fw-chk': return be(4) + be(24) + be(28); case 'fw-bneg': return 20 + le(12) + le(16); case 'fw-xiaomi': return le(4) + 272; case 'fw-moxa': return le(8); case 'fw-engenius': return be(32); case 'fw-qcalzma': return 16 + le(8); case 'fw-sbfh': return le(4) + le(15); case 'fw-airoha': return le(0x106) + le(0x10a); case 'fw-shrs': return 0x6dc + be(4); case 'fw-encrpted': return 16 + be(12); case 'partclone': return partcloneX(b); case 'btrfsstream': return btrfs(b); case 'uzip': return uzipX(b); case 'fw-bdl': { let e = 0; for (let i = 0, at = le(8); i < le(16) && i < 4096; i++) e = Math.max(e, Number(b.readBigUInt64LE(at + i * 16)) + Number(b.readBigUInt64LE(at + i * 16 + 8))); return e; } case 'fw-deafbead': { let p = 4; while (p + 3 <= b.length && (b[p] === 0x86 || b[p] === 0x87)) { const d = b[p] === 0x86; p += 3 + b.readUInt16LE(p + 1); if (!d) p += 4 + le(p); } return p; } case 'fw-fpkg': { let p = be(8); while (p + 28 <= b.length && be(p) === 28) p += 28 + be(p + 8); return p; } case 'fw-qnx': { let p = 16; for (;;) { const n = b.readUInt16LE(p + 2); if (!n) break; p += n; if (p + 8 > b.length) return 0; } return p + 8; } default: return vendorArchive(k.type, b) ? 0 : null; } };
 
 const h = (s: string) => Buffer.from(s.replace(/ /g, ''), 'hex'), t = (s: string) => Buffer.from(s, 'latin1');
-/** Signature, type, recul du début par rapport à la signature, calcul de taille. */
+/** Signature, type, offset of the start relative to the signature, size computation. */
 const SIGS: [Buffer, string, number, Extent][] = [
   ...['hsqs', 'sqsh', 'sqlz', 'zlqs', 'qshs', 'shsq', 'tqsh', 'hsqt'].map((m): [Buffer, string, number, Extent] => [t(m), 'squashfs', 0, squash]),
   [h('1f8b08'), 'gzip', 0, gzip], [h('fd377a585a00'), 'xz', 0, xz], [t('BZh'), 'bzip2', 0, bzip2], [h('28b52ffd'), 'zstd', 0, zstd], [h('04224d18'), 'lz4', 0, lz4], [h('02214c18'), 'lz4legacy', 0, lz4old],
@@ -160,11 +160,11 @@ const SIGS: [Buffer, string, number, Extent][] = [
   [h('27051956'), 'uimage', 0, uimage], [h('d00dfeed'), 'dtb', 0, dtb], [t('HDR0'), 'trx', 0, trx], [t('_FVH'), 'uefi', 40, uefi], [t('ANDROID!'), 'bootimg', 0, bootimg],
   [h('89504e470d0a1a0a'), 'png', 0, png], [h('ffd8ff'), 'jpeg', 0, jpeg], [t('GIF8'), 'gif', 0, gif], [t('RIFF'), 'riff', 0, riff], [t('qoif'), 'qoi', 0, qoi], [t('%PDF-'), 'pdf', 0, pdf], [t('SQLite format 3\0'), 'sqlite', 0, sqlite], [t('-----BEGIN '), 'pem', 0, (b) => { const e = b.indexOf('-----END ', 11, 'latin1'); if (e < 0 || e > 1 << 16) return null; const f = b.indexOf('-----', e + 9, 'latin1'); return f < 0 ? null : f + 5; }],
 ];
-/** Recherche complète : chaque signature est validée ; les contenus situés dans un autre ne sont pas répétés. */
+/** Complete search: each signature is validated; contents located inside another one are not repeated. */
 export function scan(b: Buffer, max = 500, nested = false): Found[] {
   const cand: { at: number; type: string; f: Extent }[] = [];
   for (const [sig, type, back, f] of SIGS) {
-    // Signatures de deux octets : un plafond évite de tout essayer dans un fichier aléatoire
+    // Two-byte signatures: a cap avoids trying everything in a random file
     const lim = sig.length <= 2 ? 60_000 : 400_000;
     let n = 0;
     for (let p = b.indexOf(sig); p >= 0 && n < lim; p = b.indexOf(sig, p + 1), n++) {
@@ -192,5 +192,5 @@ export function scan(b: Buffer, max = 500, nested = false): Found[] {
   }
   return out;
 }
-/** Signatures de début utilisées pour reconnaître un fichier entier. */
+/** Start signatures used to recognize a whole file. */
 export const jffs2At0 = (b: Buffer): boolean => jffs2(b) !== null;

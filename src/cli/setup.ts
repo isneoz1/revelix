@@ -1,4 +1,4 @@
-// Configure les clients MCP. Par défaut, montre seulement ce qui serait écrit ; --write l'applique.
+// Configures MCP clients. By default, only shows what would be written; --write applies it.
 import { existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -12,11 +12,11 @@ const os = (w: string, m: string, l: string) => (process.platform === 'win32' ? 
 
 export function clients(cwd = process.cwd()): Client[] {
   return [
-    { id: 'project', name: 'Projet courant (.mcp.json)', file: join(cwd, '.mcp.json'), key: 'mcpServers', kind: 'json', project: true },
-    { id: 'claude', name: 'Claude Code (utilisateur)', file: join(H, '.claude.json'), key: 'mcpServers', kind: 'json', shape: (e) => ({ type: 'stdio', ...e }) },
+    { id: 'project', name: 'Current project (.mcp.json)', file: join(cwd, '.mcp.json'), key: 'mcpServers', kind: 'json', project: true },
+    { id: 'claude', name: 'Claude Code (user)', file: join(H, '.claude.json'), key: 'mcpServers', kind: 'json', shape: (e) => ({ type: 'stdio', ...e }) },
     { id: 'claude-desktop', name: 'Claude Desktop', file: os(join(AD, 'Claude', 'claude_desktop_config.json'), join(MAC, 'Claude', 'claude_desktop_config.json'), join(XDG, 'Claude', 'claude_desktop_config.json')), key: 'mcpServers', kind: 'json' },
     { id: 'cursor', name: 'Cursor', file: join(H, '.cursor', 'mcp.json'), key: 'mcpServers', kind: 'json' },
-    { id: 'vscode', name: 'VS Code (dossier courant)', file: join(cwd, '.vscode', 'mcp.json'), key: 'servers', kind: 'json', shape: (e) => ({ type: 'stdio', ...e }), project: true },
+    { id: 'vscode', name: 'VS Code (current folder)', file: join(cwd, '.vscode', 'mcp.json'), key: 'servers', kind: 'json', shape: (e) => ({ type: 'stdio', ...e }), project: true },
     { id: 'windsurf', name: 'Windsurf', file: join(H, '.codeium', 'windsurf', 'mcp_config.json'), key: 'mcpServers', kind: 'json' },
     { id: 'gemini', name: 'Gemini CLI', file: join(H, '.gemini', 'settings.json'), key: 'mcpServers', kind: 'json' },
     { id: 'codex', name: 'Codex CLI', file: join(H, '.codex', 'config.toml'), key: 'mcp_servers', kind: 'toml' },
@@ -27,9 +27,9 @@ export function clients(cwd = process.cwd()): Client[] {
   ];
 }
 export const entry = (): Entry => ({ command: process.execPath, args: [join(packageRoot(), 'bin', 'revelix.mjs'), 'mcp'] });
-/** JSON tolérant : commentaires et virgules finales (VS Code, Zed). */
+/** Lenient JSON: comments and trailing commas (VS Code, Zed). */
 function lenient(s: string): any {
-  try { return JSON.parse(s); } catch { /* avec commentaires */ }
+  try { return JSON.parse(s); } catch { /* with comments */ }
   let out = '', q = false;
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
@@ -42,7 +42,7 @@ export function merged(c: Client, e: Entry): { before: string; after: string; co
   const before = existsSync(c.file) ? readFileSync(c.file, 'utf8') : '';
   if (c.kind === 'toml') {
     const block = `[mcp_servers.revelix]\ncommand = ${JSON.stringify(e.command)}\nargs = ${JSON.stringify(e.args)}\n`;
-    // L'entrée de l'ancien nom (rea2) est remplacée, pas doublée
+    // The entry with the old name (rea2) is replaced, not duplicated
     const rest = before.replace(/(^|\n)\[mcp_servers\.(?:revelix|rea2)\][^\n]*\n(?:(?!\[)[^\n]*\n?)*/g, '$1').trimEnd();
     return { before, after: (rest ? rest + '\n\n' : '') + block, commented: false };
   }
@@ -55,24 +55,24 @@ export function merged(c: Client, e: Entry): { before: string; after: string; co
 export async function setup(rest: string[]): Promise<number> {
   const write = rest.includes('--write'), ids = rest.filter((x) => !x.startsWith('-')), all = clients();
   if (!ids.length) {
-    console.log(`Clients pris en charge :\n${all.map((c) => `  ${c.id.padEnd(16)} ${c.name.padEnd(28)} ${existsSync(c.file) ? 'présent' : '—'}  ${c.file}`).join('\n')}\n\nAperçu : revelix setup <client>      Écriture : revelix setup <client> --write\n\nConfiguration générique :\n${JSON.stringify({ mcpServers: { revelix: entry() } }, null, 2)}`);
+    console.log(`Supported clients:\n${all.map((c) => `  ${c.id.padEnd(16)} ${c.name.padEnd(28)} ${existsSync(c.file) ? 'present' : '—'}  ${c.file}`).join('\n')}\n\nPreview: revelix setup <client>      Write: revelix setup <client> --write\n\nGeneric configuration:\n${JSON.stringify({ mcpServers: { revelix: entry() } }, null, 2)}`);
     return 0;
   }
   for (const id of ids) {
     const c = all.find((x) => x.id === id);
-    if (!c) throw new InputError(`Client inconnu « ${id} ». Choix : ${all.map((x) => x.id).join(', ')}`);
+    if (!c) throw new InputError(`Unknown client “${id}”. Choices: ${all.map((x) => x.id).join(', ')}`);
     const m = merged(c, entry());
-    if (m.before === m.after) { console.log(`${c.name} : déjà configuré (${c.file})`); continue; }
+    if (m.before === m.after) { console.log(`${c.name}: already configured (${c.file})`); continue; }
     if (!write) {
       const block = c.kind === 'toml' ? m.after.slice(m.after.lastIndexOf('[mcp_servers.revelix]')) : JSON.stringify({ [c.key]: { revelix: c.shape ? c.shape(entry()) : entry() } }, null, 2);
-      console.log(`${c.name} — ${c.file}\nSera ajouté :\n${block}\n(rien n’a été écrit ; relancer avec --write)`);
+      console.log(`${c.name} — ${c.file}\nWill be added:\n${block}\n(nothing was written; run again with --write)`);
       continue;
     }
-    if (m.commented) { console.log(`${c.name} : ${c.file} contient des commentaires JSON ; ajoutez vous-même l’entrée pour ne pas les perdre :\n${JSON.stringify({ [c.key]: { revelix: c.shape ? c.shape(entry()) : entry() } }, null, 2)}`); continue; }
+    if (m.commented) { console.log(`${c.name}: ${c.file} contains JSON comments; add the entry yourself so they are not lost:\n${JSON.stringify({ [c.key]: { revelix: c.shape ? c.shape(entry()) : entry() } }, null, 2)}`); continue; }
     mkdirSync(dirname(c.file), { recursive: true });
-    if (m.before) { const bak = `${c.file}.revelix-${new Date().toISOString().replace(/[:.]/g, '-')}.bak`; copyFileSync(c.file, bak); console.log(`copie de sauvegarde : ${bak}`); }
+    if (m.before) { const bak = `${c.file}.revelix-${new Date().toISOString().replace(/[:.]/g, '-')}.bak`; copyFileSync(c.file, bak); console.log(`backup copy: ${bak}`); }
     writeFileSync(c.file, m.after);
-    console.log(`${c.name} : configuré (${c.file}). Redémarrez le client.`);
+    console.log(`${c.name}: configured (${c.file}). Restart the client.`);
   }
   return 0;
 }

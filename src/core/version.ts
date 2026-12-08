@@ -1,3 +1,3 @@
-// Numéro de version unique (serveur MCP, client MCP, outil status, ligne de commande) ; vérifié par les tests
-// contre package.json.
-export const VERSION = '2.5.0';
+// Single version number (MCP server, MCP client, status tool, command line); checked by the tests
+// against package.json.
+export const VERSION = '3.0.0';

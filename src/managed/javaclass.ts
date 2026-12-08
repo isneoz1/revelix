@@ -1,4 +1,4 @@
-// Classes Java : lecture complète du format, bytecode lisible, écriture de fichiers .class.
+// Java classes: complete reading of the format, readable bytecode, writing of .class files.
 import { Cursor } from '../util/bin.ts';
 
 const OPS = 'nop aconst_null iconst_m1 iconst_0 iconst_1 iconst_2 iconst_3 iconst_4 iconst_5 lconst_0 lconst_1 fconst_0 fconst_1 fconst_2 dconst_0 dconst_1 bipush sipush ldc ldc_w ldc2_w iload lload fload dload aload iload_0 iload_1 iload_2 iload_3 lload_0 lload_1 lload_2 lload_3 fload_0 fload_1 fload_2 fload_3 dload_0 dload_1 dload_2 dload_3 aload_0 aload_1 aload_2 aload_3 iaload laload faload daload aaload baload caload saload istore lstore fstore dstore astore istore_0 istore_1 istore_2 istore_3 lstore_0 lstore_1 lstore_2 lstore_3 fstore_0 fstore_1 fstore_2 fstore_3 dstore_0 dstore_1 dstore_2 dstore_3 astore_0 astore_1 astore_2 astore_3 iastore lastore fastore dastore aastore bastore castore sastore pop pop2 dup dup_x1 dup_x2 dup2 dup2_x1 dup2_x2 swap iadd ladd fadd dadd isub lsub fsub dsub imul lmul fmul dmul idiv ldiv fdiv ddiv irem lrem frem drem ineg lneg fneg dneg ishl lshl ishr lshr iushr lushr iand land ior lor ixor lxor iinc i2l i2f i2d l2i l2f l2d f2i f2l f2d d2i d2l d2f i2b i2c i2s lcmp fcmpl fcmpg dcmpl dcmpg ifeq ifne iflt ifge ifgt ifle if_icmpeq if_icmpne if_icmplt if_icmpge if_icmpgt if_icmple if_acmpeq if_acmpne goto jsr ret tableswitch lookupswitch ireturn lreturn freturn dreturn areturn return getstatic putstatic getfield putfield invokevirtual invokespecial invokestatic invokeinterface invokedynamic new newarray anewarray arraylength athrow checkcast instanceof monitorenter monitorexit wide multianewarray ifnull ifnonnull goto_w jsr_w'.split(' ');
@@ -25,7 +25,7 @@ export class JavaClass {
   constructor(data: Uint8Array) {
     this.b = Buffer.isBuffer(data) ? data : Buffer.from(data.buffer, data.byteOffset, data.byteLength);
     const c = new Cursor(this.b, false);
-    if (c.ru32() !== 0xcafebabe) throw new Error('Signature de classe Java absente');
+    if (c.ru32() !== 0xcafebabe) throw new Error('Java class signature missing');
     this.minor = c.ru16(); this.major = c.ru16();
     const n = c.ru16();
     this.cp.push({ tag: 0, a: 0, b: 0 });
@@ -40,7 +40,7 @@ export class JavaClass {
         case 7: case 8: case 16: case 19: case 20: e.a = c.ru16(); break;
         case 9: case 10: case 11: case 12: case 17: case 18: e.a = c.ru16(); e.b = c.ru16(); break;
         case 15: e.a = c.ru8(); e.b = c.ru16(); break;
-        default: throw new Error(`constante de genre ${tag}`);
+        default: throw new Error(`constant of kind ${tag}`);
       }
       this.cp.push(e);
       if (tag === 5 || tag === 6) { this.cp.push({ tag: 0, a: 0, b: 0 }); i++; }
@@ -72,8 +72,8 @@ export class JavaClass {
     switch (e?.tag) {
       case 1: return JSON.stringify(e.v); case 3: case 6: return String(e.v); case 4: return `${e.v}f`; case 5: return `${e.v}L`;
       case 7: return this.utf(e.a).replace(/\//g, '.'); case 8: return JSON.stringify(this.utf(e.a));
-      case 9: { const r = this.ref(i); return `${r.cls.replace(/\//g, '.')}.${r.name} : ${javaType(r.desc)}`; }
-      case 10: case 11: { const r = this.ref(i), d = splitDesc(r.desc); return `${r.cls.replace(/\//g, '.')}.${r.name}(${d.params.map(javaType).join(', ')}) : ${javaType(d.ret)}`; }
+      case 9: { const r = this.ref(i); return `${r.cls.replace(/\//g, '.')}.${r.name}: ${javaType(r.desc)}`; }
+      case 10: case 11: { const r = this.ref(i), d = splitDesc(r.desc); return `${r.cls.replace(/\//g, '.')}.${r.name}(${d.params.map(javaType).join(', ')}): ${javaType(d.ret)}`; }
       case 15: return `${['', 'getField', 'getStatic', 'putField', 'putStatic', 'invokeVirtual', 'invokeStatic', 'invokeSpecial', 'newInvokeSpecial', 'invokeInterface'][e.a]} ${this.cpStr(e.b)}`;
       case 16: return this.utf(e.a); case 17: case 18: { const n = this.nt(e.b); return `#${e.a}:${n.name}${n.desc}`; }
       case 19: case 20: return this.utf(e.a);
@@ -94,7 +94,7 @@ export class JavaClass {
     }
     return r;
   }
-  get javaVersion(): string { return this.major >= 49 ? `Java ${this.major - 44}${this.minor === 0xffff ? ' (aperçu)' : ''}` : this.major >= 45 ? `Java 1.${this.major - 44}` : `version ${this.major}`; }
+  get javaVersion(): string { return this.major >= 49 ? `Java ${this.major - 44}${this.minor === 0xffff ? ' (preview)' : ''}` : this.major >= 45 ? `Java 1.${this.major - 44}` : `version ${this.major}`; }
   get dotted() { return this.name.replace(/\//g, '.'); }
   get kind() { return this.flags & 0x2000 ? 'annotation' : this.flags & 0x200 ? 'interface' : this.flags & 0x4000 ? 'enum' : this.record ? 'record' : this.flags & 0x8000 ? 'module' : 'class'; }
   decl(m: JMember): string { const isM = m.desc.startsWith('('); if (!isM) return `${flagsStr(m.flags, FF)} ${javaType(m.desc)} ${m.name}${m.constant !== undefined ? ` = ${typeof m.constant === 'string' ? JSON.stringify(m.constant) : m.constant}` : ''}`.trim(); const d = splitDesc(m.desc); return `${flagsStr(m.flags, MF)} ${m.name === '<init>' || m.name === '<clinit>' ? '' : javaType(d.ret) + ' '}${m.name}(${d.params.map(javaType).join(', ')})${m.exceptions?.length ? ` throws ${m.exceptions.map((x) => x.replace(/\//g, '.')).join(', ')}` : ''}`.trim(); }
@@ -112,11 +112,11 @@ export class JavaClass {
       else if (o === 0x84) { yield { pc, op, args: `${this.#local(k, B[p], pc)}, ${B.readInt8(p + 1)}` }; p += 2; }
       else if ((o >= 0x99 && o <= 0xa8) || o === 0xc6 || o === 0xc7) { const t = pc + B.readInt16BE(p); p += 2; yield { pc, op, args: String(t), target: t }; }
       else if (o === 0xc8 || o === 0xc9) { const t = pc + B.readInt32BE(p); p += 4; yield { pc, op, args: String(t), target: t }; }
-      else if (o === 0xaa) { p = (p + 3) & ~3; const d = pc + B.readInt32BE(p), lo = B.readInt32BE(p + 4), hi = B.readInt32BE(p + 8); p += 12; const c: string[] = []; for (let i = lo; i <= hi && p + 4 <= B.length; i++, p += 4) c.push(`${i}→${pc + B.readInt32BE(p)}`); yield { pc, op, args: `{ ${c.join(', ')}, défaut→${d} }` }; }
-      else if (o === 0xab) { p = (p + 3) & ~3; const d = pc + B.readInt32BE(p), n = B.readInt32BE(p + 4); p += 8; const c: string[] = []; for (let i = 0; i < n && p + 8 <= B.length; i++, p += 8) c.push(`${B.readInt32BE(p)}→${pc + B.readInt32BE(p + 4)}`); yield { pc, op, args: `{ ${c.join(', ')}, défaut→${d} }` }; }
+      else if (o === 0xaa) { p = (p + 3) & ~3; const d = pc + B.readInt32BE(p), lo = B.readInt32BE(p + 4), hi = B.readInt32BE(p + 8); p += 12; const c: string[] = []; for (let i = lo; i <= hi && p + 4 <= B.length; i++, p += 4) c.push(`${i}→${pc + B.readInt32BE(p)}`); yield { pc, op, args: `{ ${c.join(', ')}, default→${d} }` }; }
+      else if (o === 0xab) { p = (p + 3) & ~3; const d = pc + B.readInt32BE(p), n = B.readInt32BE(p + 4); p += 8; const c: string[] = []; for (let i = 0; i < n && p + 8 <= B.length; i++, p += 8) c.push(`${B.readInt32BE(p)}→${pc + B.readInt32BE(p + 4)}`); yield { pc, op, args: `{ ${c.join(', ')}, default→${d} }` }; }
       else if (o >= 0xb2 && o <= 0xb8) { const i = B.readUInt16BE(p); p += 2; yield { pc, op, args: this.cpStr(i), ref: this.ref(i) }; }
       else if (o === 0xb9) { const i = B.readUInt16BE(p); p += 4; yield { pc, op, args: this.cpStr(i), ref: this.ref(i) }; }
-      else if (o === 0xba) { const i = B.readUInt16BE(p); p += 4; const e = this.cp[i], bs = this.bootstrap[e?.a]; yield { pc, op, args: `${this.cpStr(i)}${bs ? ` via ${bs.ref}${bs.args.length ? ` [${bs.args.join(' ; ')}]` : ''}` : ''}` }; }
+      else if (o === 0xba) { const i = B.readUInt16BE(p); p += 4; const e = this.cp[i], bs = this.bootstrap[e?.a]; yield { pc, op, args: `${this.cpStr(i)}${bs ? ` via ${bs.ref}${bs.args.length ? ` [${bs.args.join('; ')}]` : ''}` : ''}` }; }
       else if (o === 0xbb || o === 0xbd || o === 0xc0 || o === 0xc1) { const i = B.readUInt16BE(p); p += 2; yield { pc, op, args: this.cpStr(i), ref: { cls: this.cls(i), name: '', desc: '' } }; }
       else if (o === 0xbc) yield { pc, op, args: ATYPE[B[p++]] ?? '?' };
       else if (o === 0xc5) { const i = B.readUInt16BE(p); yield { pc, op, args: `${this.cpStr(i)}, ${B[p + 2]}`, ref: { cls: this.cls(i), name: '', desc: '' } }; p += 3; }
@@ -125,7 +125,7 @@ export class JavaClass {
     }
   }
   #local(k: Code, s: number, pc: number) { const l = k.locals.find((x) => x.slot === s && pc >= x.start - 2 && pc < x.start + x.len); return l ? `${s} (${l.name})` : String(s); }
-  asm(m: JMember): string { const k = m.code; if (!k) return `${this.decl(m)};`; const ln = new Map(k.lines); return `${this.decl(m)}  // pile ${k.maxStack}, variables ${k.maxLocals}\n${[...this.ins(m)].map((i) => `${ln.has(i.pc) ? `  ; ligne ${ln.get(i.pc)}\n` : ''}${String(i.pc).padStart(6)}: ${i.op}${i.args ? ' ' + i.args : ''}`).join('\n')}${k.ex.length ? '\n  table des exceptions :\n' + k.ex.map((e) => `    ${e.start}..${e.end} → ${e.handler} ${e.type ? e.type.replace(/\//g, '.') : 'finally'}`).join('\n') : ''}`; }
+  asm(m: JMember): string { const k = m.code; if (!k) return `${this.decl(m)};`; const ln = new Map(k.lines); return `${this.decl(m)}  // stack ${k.maxStack}, locals ${k.maxLocals}\n${[...this.ins(m)].map((i) => `${ln.has(i.pc) ? `  ; line ${ln.get(i.pc)}\n` : ''}${String(i.pc).padStart(6)}: ${i.op}${i.args ? ' ' + i.args : ''}`).join('\n')}${k.ex.length ? '\n  exception table:\n' + k.ex.map((e) => `    ${e.start}..${e.end} → ${e.handler} ${e.type ? e.type.replace(/\//g, '.') : 'finally'}`).join('\n') : ''}`; }
   summary(): string { return `${flagsStr(this.flags & ~0x20, CF).replace(/\b(interface|annotation|enum|module)\b ?/g, '')} ${this.kind} ${this.dotted}${this.superName && this.superName !== 'java/lang/Object' ? ` extends ${this.superName.replace(/\//g, '.')}` : ''}${this.ifaces.length ? ` implements ${this.ifaces.map((x) => x.replace(/\//g, '.')).join(', ')}` : ''}`.trim(); }
   strings(): string[] { return this.cp.filter((e) => e.tag === 8).map((e) => this.utf(e.a)); }
 }
@@ -139,12 +139,12 @@ export function mutf8(b: Buffer): string {
 }
 export function toMutf8(s: string): Buffer { const o: number[] = []; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c > 0 && c < 0x80) o.push(c); else if (c < 0x800) o.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f)); else o.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f)); } return Buffer.from(o); }
 
-// ---------- Écriture ----------
+// ---------- Writing ----------
 export class Out { b: Buffer = Buffer.alloc(1024); n = 0; #g(k: number) { if (this.n + k > this.b.length) { const x = Buffer.alloc(Math.max(this.b.length * 2, this.n + k)); this.b.copy(x, 0, 0, this.n); this.b = x; } } u1(v: number) { this.#g(1); this.b[this.n++] = v & 255; return this; } u2(v: number) { this.#g(2); this.b.writeUInt16BE(v & 0xffff, this.n); this.n += 2; return this; } u4(v: number) { this.#g(4); this.b.writeUInt32BE(v >>> 0, this.n); this.n += 4; return this; } raw(x: Uint8Array) { this.#g(x.length); this.b.set(x, this.n); this.n += x.length; return this; } p2(at: number, v: number) { this.b.writeUInt16BE(v & 0xffff, at); } p4(at: number, v: number) { this.b.writeUInt32BE(v >>> 0, at); } get buf() { return this.b.subarray(0, this.n); } }
 export class ClassWriter {
   cp: Buffer[] = []; idx = new Map<string, number>(); count = 1; bootstraps: Buffer[] = []; #bidx = new Map<string, number>();
-  #add(key: string, b: () => Buffer, wide = false): number { let i = this.idx.get(key); if (i === undefined) { const body = b(); i = this.count; this.idx.set(key, i); this.cp.push(body); this.count += wide ? 2 : 1; if (this.count > 65000) throw new Error('table de constantes pleine'); } return i; }
-  utf(s: string): number { return this.#add('u' + s, () => { const x = toMutf8(s); if (x.length > 65535) throw new Error('chaîne trop longue'); return new Out().u1(1).u2(x.length).raw(x).buf; }); }
+  #add(key: string, b: () => Buffer, wide = false): number { let i = this.idx.get(key); if (i === undefined) { const body = b(); i = this.count; this.idx.set(key, i); this.cp.push(body); this.count += wide ? 2 : 1; if (this.count > 65000) throw new Error('constant pool full'); } return i; }
+  utf(s: string): number { return this.#add('u' + s, () => { const x = toMutf8(s); if (x.length > 65535) throw new Error('string too long'); return new Out().u1(1).u2(x.length).raw(x).buf; }); }
   cls(s: string): number { const u = this.utf(s); return this.#add('c' + s, () => new Out().u1(7).u2(u).buf); }
   str(s: string): number { const u = this.utf(s); return this.#add('s' + s, () => new Out().u1(8).u2(u).buf); }
   int(v: number): number { return this.#add('i' + v, () => new Out().u1(3).u4(v).buf); }

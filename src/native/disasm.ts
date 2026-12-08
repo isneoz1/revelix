@@ -1,4 +1,4 @@
-// Désassemblage lisible : iced-x86 pour x86/x64, SLEIGH pour tous les autres processeurs.
+// Readable disassembly: iced-x86 for x86/x64, SLEIGH for all the other processors.
 import { createRequire } from 'node:module';
 import type { Program } from './program.ts';
 import type { Analysis } from './analyze.ts';
@@ -13,7 +13,7 @@ let iced: any;
 const loadIced = () => (iced ??= createRequire(import.meta.url)('iced-x86'));
 
 export type Syntax = 'intel' | 'nasm' | 'masm' | 'gas';
-/** Désassemble n instructions à partir d'une adresse. */
+/** Disassembles n instructions from an address. */
 export function disassemble(p: Program, an: Analysis | null, start: number, opts: { count?: number; end?: number; syntax?: Syntax; thumb?: boolean } = {}): AsmLine[] {
   const max = opts.count ?? 100_000, end = opts.end ?? Infinity, out: AsmLine[] = [];
   const cpu = p.arch.cpu;
@@ -85,9 +85,9 @@ export function disassemble(p: Program, an: Analysis | null, start: number, opts
 export function formatAsm(p: Program, lines: AsmLine[], bytes = false): string {
   return lines.map((l) => `${p.fmt(l.addr)}  ${bytes ? Buffer.from(l.bytes).toString('hex').padEnd(20) + ' ' : ''}${l.text}${l.note ? `   ; ${l.note}` : ''}`).join('\n');
 }
-/** P-code d'une plage. */
+/** P-code of a range. */
 export function pcode(p: Program, start: number, opts: { count?: number; end?: number; thumb?: boolean; an?: Analysis | null } = {}): string {
-  // Contextes connus de l'analyse (blocs IT de Thumb-2…) : une instruction isolée se traduit comme dans son bloc
+  // Contexts known to the analysis (Thumb-2 IT blocks…): an isolated instruction is translated as in its block
   const s = Sleigh.get(p.arch.lang), ctx = s.context({ ...p.context, ...(opts.thumb ? { TMode: 1 } : {}) }), cx = opts.an?.contexts ?? new Contexts(s), out: string[] = [];
   const fetch = (x: bigint, n: number) => { const o = p.toOff(x); return o < 0 ? null : p.read(o, n); };
   for (let a = start, n = 0; n < (opts.count ?? 200) && a < (opts.end ?? Infinity); n++) {

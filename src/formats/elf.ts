@@ -1,11 +1,11 @@
-// Analyse complète du format ELF (Linux, Android, BSD, consoles, firmwares, modules noyau, cœurs).
+// Complete analysis of the ELF format (Linux, Android, BSD, consoles, firmware, kernel modules, cores).
 import { Bin, hex, entropy } from '../util/bin.ts';
 
 export interface ElfSection { index: number; name: string; type: number; typeName: string; flags: number; addr: number; off: number; size: number; link: number; info: number; align: number; entsize: number; entropy: number }
 export interface ElfSegment { type: number; typeName: string; flags: number; off: number; vaddr: number; paddr: number; filesz: number; memsz: number; align: number }
 export interface ElfSymbol { name: string; value: number; size: number; type: number; bind: number; vis: number; shndx: number; version?: string; dynamic: boolean }
 export interface ElfReloc { off: number; type: number; sym: number; symName: string; addend: number; typeName?: string; plt: boolean }
-export interface FdeRange { start: number; end: number; lsda?: number; /** Vient de .ARM.exidx : début seul connu. */ exidx?: boolean }
+export interface FdeRange { start: number; end: number; lsda?: number; /** Comes from .ARM.exidx: only the start is known. */ exidx?: boolean }
 export interface Elf {
   is64: boolean; le: boolean; machine: number; machineName: string; type: number; typeName: string; osabi: string; flags: number; entry: number; interp: string;
   sections: ElfSection[]; segments: ElfSegment[]; symbols: ElfSymbol[]; dynsyms: ElfSymbol[]; relocs: ElfReloc[]; dynamic: { tag: number; name: string; value: number; str?: string }[];
@@ -14,18 +14,18 @@ export interface Elf {
   base: bigint; vaToOff(va: number): number;
 }
 
-const EM: Record<number, string> = { 2: 'SPARC', 3: 'x86', 4: 'm68k', 7: 'i860', 8: 'MIPS', 15: 'PA-RISC', 18: 'SPARC32+', 20: 'PowerPC', 21: 'PowerPC64', 22: 's390', 23: 'SPU', 36: 'V800', 40: 'ARM', 42: 'SuperH', 43: 'SPARC V9', 44: 'TriCore', 50: 'IA-64', 62: 'x86-64', 75: 'VAX', 76: 'CRIS', 83: 'AVR', 87: 'V850', 88: 'M32R', 92: 'OpenRISC', 93: 'ARC', 94: 'Xtensa', 105: 'MSP430', 106: 'Blackfin', 113: 'Nios II', 140: 'TI C6000', 164: 'Hexagon', 167: 'NDS32', 173: 'RX', 179: '8051', 183: 'AArch64', 185: 'AVR32', 189: 'MicroBlaze', 190: 'CUDA', 195: 'ARCv2', 224: 'AMD GPU', 243: 'RISC-V', 247: 'BPF', 251: 'NEC VE', 252: 'C-SKY', 258: 'LoongArch', 0x9026: 'Alpha', 0xabc7: 'Xtensa (ancien)' };
+const EM: Record<number, string> = { 2: 'SPARC', 3: 'x86', 4: 'm68k', 7: 'i860', 8: 'MIPS', 15: 'PA-RISC', 18: 'SPARC32+', 20: 'PowerPC', 21: 'PowerPC64', 22: 's390', 23: 'SPU', 36: 'V800', 40: 'ARM', 42: 'SuperH', 43: 'SPARC V9', 44: 'TriCore', 50: 'IA-64', 62: 'x86-64', 75: 'VAX', 76: 'CRIS', 83: 'AVR', 87: 'V850', 88: 'M32R', 92: 'OpenRISC', 93: 'ARC', 94: 'Xtensa', 105: 'MSP430', 106: 'Blackfin', 113: 'Nios II', 140: 'TI C6000', 164: 'Hexagon', 167: 'NDS32', 173: 'RX', 179: '8051', 183: 'AArch64', 185: 'AVR32', 189: 'MicroBlaze', 190: 'CUDA', 195: 'ARCv2', 224: 'AMD GPU', 243: 'RISC-V', 247: 'BPF', 251: 'NEC VE', 252: 'C-SKY', 258: 'LoongArch', 0x9026: 'Alpha', 0xabc7: 'Xtensa (old)' };
 const ET = ['NONE', 'REL', 'EXEC', 'DYN', 'CORE'];
 const SHT: Record<number, string> = { 0: 'NULL', 1: 'PROGBITS', 2: 'SYMTAB', 3: 'STRTAB', 4: 'RELA', 5: 'HASH', 6: 'DYNAMIC', 7: 'NOTE', 8: 'NOBITS', 9: 'REL', 11: 'DYNSYM', 14: 'INIT_ARRAY', 15: 'FINI_ARRAY', 16: 'PREINIT_ARRAY', 17: 'GROUP', 18: 'SYMTAB_SHNDX', 19: 'RELR', 0x60000001: 'ANDROID_REL', 0x60000002: 'ANDROID_RELA', 0x6fffff00: 'ANDROID_RELR', 0x6ffffff5: 'GNU_ATTRIBUTES', 0x6ffffff6: 'GNU_HASH', 0x6ffffffd: 'VERDEF', 0x6ffffffe: 'VERNEED', 0x6fffffff: 'VERSYM', 0x70000001: 'ARM_EXIDX', 0x70000003: 'ARM_ATTRIBUTES' };
 const PT: Record<number, string> = { 0: 'NULL', 1: 'LOAD', 2: 'DYNAMIC', 3: 'INTERP', 4: 'NOTE', 5: 'SHLIB', 6: 'PHDR', 7: 'TLS', 0x6474e550: 'GNU_EH_FRAME', 0x6474e551: 'GNU_STACK', 0x6474e552: 'GNU_RELRO', 0x6474e553: 'GNU_PROPERTY', 0x65a3dbe6: 'OPENBSD_RANDOMIZE', 0x70000000: 'ARCH0', 0x70000001: 'ARM_EXIDX' };
 const DT: Record<number, string> = { 1: 'NEEDED', 2: 'PLTRELSZ', 3: 'PLTGOT', 4: 'HASH', 5: 'STRTAB', 6: 'SYMTAB', 7: 'RELA', 8: 'RELASZ', 9: 'RELAENT', 10: 'STRSZ', 11: 'SYMENT', 12: 'INIT', 13: 'FINI', 14: 'SONAME', 15: 'RPATH', 16: 'SYMBOLIC', 17: 'REL', 18: 'RELSZ', 19: 'RELENT', 20: 'PLTREL', 21: 'DEBUG', 22: 'TEXTREL', 23: 'JMPREL', 24: 'BIND_NOW', 25: 'INIT_ARRAY', 26: 'FINI_ARRAY', 27: 'INIT_ARRAYSZ', 28: 'FINI_ARRAYSZ', 29: 'RUNPATH', 30: 'FLAGS', 32: 'PREINIT_ARRAY', 33: 'PREINIT_ARRAYSZ', 35: 'RELRSZ', 36: 'RELR', 37: 'RELRENT', 0x6000000f: 'ANDROID_REL', 0x60000011: 'ANDROID_RELA', 0x6ffffef5: 'GNU_HASH', 0x6ffffff0: 'VERSYM', 0x6ffffff9: 'RELACOUNT', 0x6ffffffb: 'FLAGS_1', 0x6ffffffc: 'VERDEF', 0x6ffffffd: 'VERDEFNUM', 0x6ffffffe: 'VERNEED', 0x6fffffff: 'VERNEEDNUM' };
-const OSABI: Record<number, string> = { 0: 'System V', 1: 'HP-UX', 2: 'NetBSD', 3: 'Linux', 6: 'Solaris', 8: 'IRIX', 9: 'FreeBSD', 12: 'OpenBSD', 64: 'ARM EABI', 97: 'ARM', 255: 'autonome' };
+const OSABI: Record<number, string> = { 0: 'System V', 1: 'HP-UX', 2: 'NetBSD', 3: 'Linux', 6: 'Solaris', 8: 'IRIX', 9: 'FreeBSD', 12: 'OpenBSD', 64: 'ARM EABI', 97: 'ARM', 255: 'standalone' };
 
 export const isElf = (b: Uint8Array) => b.length > 52 && b[0] === 0x7f && b[1] === 0x45 && b[2] === 0x4c && b[3] === 0x46;
 
 export function parseElf(data: Uint8Array, opts: { entropies?: boolean } = {}): Elf {
   const is64 = data[4] === 2, le = data[5] !== 2, b = new Bin(data, le), warnings: string[] = [];
-  const guard = <T>(what: string, f: () => T, d: T): T => { try { return f(); } catch (e: any) { warnings.push(`${what} : ${e.message}`); return d; } };
+  const guard = <T>(what: string, f: () => T, d: T): T => { try { return f(); } catch (e: any) { warnings.push(`${what}: ${e.message}`); return d; } };
   const P = is64 ? 8 : 4, ptr = (o: number) => (is64 ? b.n64(o) : b.u32(o));
   const type = b.u16(16), machine = b.u16(18), entry = ptr(24), phoff = ptr(24 + P), shoff = ptr(24 + 2 * P), flags = b.u32(24 + 3 * P), h = 28 + 3 * P;
   const phentsize = b.u16(h + 2), phnum = b.u16(h + 4), shentsize = b.u16(h + 6);
@@ -61,7 +61,7 @@ export function parseElf(data: Uint8Array, opts: { entropies?: boolean } = {}): 
     if (st) for (const s of out) s.name = b.cstr(st.off + (s as any).nameOff, 256);
     return out;
   }, []);
-  // Adresse haute (noyau) : base non nulle pour rester sur 53 bits.
+  // High address (kernel): non-zero base to stay within 53 bits.
   let base = 0n;
   if (is64) {
     const hi = segments.filter((s) => s.type === 1 && s.vaddr > Number.MAX_SAFE_INTEGER);
@@ -80,7 +80,7 @@ export function parseElf(data: Uint8Array, opts: { entropies?: boolean } = {}): 
     return -1;
   };
 
-  // Section dynamique
+  // Dynamic section
   const dynamic: Elf['dynamic'] = [];
   const dt = (n: number) => dynamic.find((d) => d.tag === n)?.value;
   guard('dynamic', () => {
@@ -96,7 +96,7 @@ export function parseElf(data: Uint8Array, opts: { entropies?: boolean } = {}): 
   const dstr = (o: number) => (strOff >= 0 ? b.cstr(strOff + o, 2048, 'utf8') : '');
   for (const d of dynamic) if ([1, 14, 15, 29].includes(d.tag)) d.str = dstr(d.value);
 
-  // Versions GNU
+  // GNU versions
   const versions: Elf['versions'] = { needs: {}, defs: [] };
   const verIdx = new Map<number, string>();
   guard('versions', () => {
@@ -122,7 +122,7 @@ export function parseElf(data: Uint8Array, opts: { entropies?: boolean } = {}): 
     }
   }, undefined);
 
-  // Symboles
+  // Symbols
   const readSyms = (off: number, count: number, strBase: number, dyn: boolean, versym = -1): ElfSymbol[] => {
     const out: ElfSymbol[] = [], ent = is64 ? 24 : 16;
     for (let i = 0; i < Math.min(count, 4_000_000); i++) {
@@ -135,14 +135,14 @@ export function parseElf(data: Uint8Array, opts: { entropies?: boolean } = {}): 
     return out;
   };
   let symbols: ElfSymbol[] = [], dynsyms: ElfSymbol[] = [];
-  guard('symboles', () => {
+  guard('symbols', () => {
     const st = sections.find((s) => s.type === 2);
     if (st && sections[st.link]) symbols = readSyms(st.off, Math.floor(st.size / (is64 ? 24 : 16)), sections[st.link].off, false);
     const vs = dt(0x6ffffff0), vsOff = vs !== undefined ? vaToOff(vs) : -1;
     const ds = sections.find((s) => s.type === 11);
     if (ds && sections[ds.link]) dynsyms = readSyms(ds.off, Math.floor(ds.size / (is64 ? 24 : 16)), sections[ds.link].off, true, vsOff);
     else if (dt(6) !== undefined && strOff >= 0) {
-      // Sans table des sections : compte via DT_HASH ou DT_GNU_HASH.
+      // Without a section table: count via DT_HASH or DT_GNU_HASH.
       const so = vaToOff(dt(6)!);
       let n = 0;
       const hv = dt(4), gh = dt(0x6ffffef5);
@@ -191,7 +191,7 @@ export function parseElf(data: Uint8Array, opts: { entropies?: boolean } = {}): 
       if (aps !== undefined) readAps2(vaToOff(aps), dt(0x60000011) !== undefined);
     }
   }, undefined);
-  /** Relocations Android compactées (APS2). */
+  /** Packed Android relocations (APS2). */
   function readAps2(o: number, rela: boolean) {
     if (o < 0 || b.slice(o, 4).toString('latin1') !== 'APS2') return;
     let p = o + 4;
@@ -249,7 +249,7 @@ export function parseElf(data: Uint8Array, opts: { entropies?: boolean } = {}): 
     for (const s of sections) if (s.type === 7 && !segs.some((g) => s.off >= g.off && s.off < g.off + g.filesz)) noteArea(s.off, s.size, s.name);
   }, undefined);
 
-  // .eh_frame → limites de fonctions
+  // .eh_frame → function bounds
   const fdes = guard('eh_frame', () => {
     const sec = sections.find((s) => s.name === '.eh_frame');
     let off = sec?.off ?? -1, size = sec?.size ?? 0, va = sec?.addr ?? 0;
@@ -265,7 +265,7 @@ export function parseElf(data: Uint8Array, opts: { entropies?: boolean } = {}): 
     }
     return off < 0 ? [] : parseEhFrame(b, off, size, va, is64);
   }, [] as FdeRange[]);
-  // .ARM.exidx → débuts de fonctions (ARM et Thumb)
+  // .ARM.exidx → function starts (ARM and Thumb)
   if (machine === 40) guard('ARM.exidx', () => {
     const sec = sections.find((s) => s.type === 0x70000001), seg = segments.find((s) => s.type === 0x70000001), off = sec?.off ?? seg?.off ?? -1, size = sec?.size ?? seg?.filesz ?? 0, va = sec?.addr ?? seg?.vaddr ?? 0;
     if (off < 0 || type === 1) return;
@@ -296,7 +296,7 @@ export function parseElf(data: Uint8Array, opts: { entropies?: boolean } = {}): 
   };
 }
 
-/** Décode les FDE d'un .eh_frame (aussi utilisé pour Mach-O). */
+/** Decodes the FDEs of an .eh_frame (also used for Mach-O). */
 export function parseEhFrame(b: Bin, off: number, size: number, va: number, is64: boolean): FdeRange[] {
   const out: FdeRange[] = [];
   const cies = new Map<number, { enc: number; lsda: number; aug: boolean }>();
@@ -312,7 +312,7 @@ export function parseEhFrame(b: Bin, off: number, size: number, va: number, is64
       case 10: v = b.i16(p); q = p + 2; break;
       case 11: v = b.i32(p); q = p + 4; break;
       case 12: v = Number(b.i64(p)); q = p + 8; break;
-      default: throw new Error('codage');
+      default: throw new Error('encoding');
     }
     if ((enc & 0x70) === 0x10) v += pc;
     return [v, q];
@@ -350,7 +350,7 @@ export function parseEhFrame(b: Bin, off: number, size: number, va: number, is64
           if (n > 0 && start > 0) out.push({ start, end: start + n, lsda: l });
         }
       }
-    } catch { /* entrée ignorée */ }
+    } catch { /* entry skipped */ }
     p = next;
   }
   return out;

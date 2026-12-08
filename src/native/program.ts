@@ -1,4 +1,4 @@
-// Modèle de programme natif : mémoire, symboles, architecture, quel que soit le format d'origine.
+// Native program model: memory, symbols, architecture, whatever the original format.
 import { createHash } from 'node:crypto';
 import { Bin } from '../util/bin.ts';
 import { parsePe, isPe, peImage, type Pe } from '../formats/pe.ts';
@@ -19,9 +19,9 @@ export interface Arch { cpu: Cpu; bits: number; le: boolean; lang: string; compi
 
 export interface ProgramInput {
   format: string; arch: Arch; segs: Seg[]; bias: bigint; entry?: number; imports: Import[]; exports: Export[]; syms: Sym[];
-  /** Départs de fonctions fiables (symboles, .pdata, eh_frame, function_starts…). */
+  /** Reliable function starts (symbols, .pdata, eh_frame, function_starts…). */
   starts: { addr: number; end?: number; source: string }[];
-  /** Pointeurs relogés : adresse → cible. */
+  /** Relocated pointers: address → target. */
   ptrs: Map<number, number>; abi: Abi; os: 'windows' | 'linux' | 'macos' | 'android' | 'ios' | 'efi' | 'baremetal'; thumb?: Set<number>; context?: Record<string, number>;
   pe?: Pe; elf?: Elf; macho?: MachO; imageBase: number;
 }
@@ -36,13 +36,13 @@ export class Program {
   symsAt = new Map<number, Sym>();
   byName = new Map<string, number>();
   importAt = new Map<number, Import>();
-  /** Objets réunis (bibliothèque statique), avertissements du chargement, bases fixées par l'édition de liens. */
+  /** Merged objects (static library), loading warnings, bases set by linking. */
   objects?: string[]; loadWarnings?: string[]; toc?: number; gp?: number;
-  /** Chaînes constantes Objective-C / CoreFoundation. */
+  /** Objective-C / CoreFoundation constant strings. */
   cfstr = new Map<number, string>();
-  /** Prototype connu par les informations de débogage. */
+  /** Prototype known from the debug information. */
   protoAt?: (addr: number) => FuncType | undefined;
-  /** Type d'une donnée globale (calculé à la demande). */
+  /** Type of a global datum (computed on demand). */
   dataType = new Map<number, () => CType | undefined>();
   #last: Seg | undefined;
 
@@ -63,7 +63,7 @@ export class Program {
     if (s.name && !this.byName.has(s.name)) this.byName.set(s.name, s.addr);
   }
 
-  // ---------- Mémoire ----------
+  // ---------- Memory ----------
   seg(a: number): Seg | undefined {
     const l = this.#last;
     if (l && a >= l.start && a < l.end) return l;
@@ -76,7 +76,7 @@ export class Program {
   }
   mapped(a: number) { return this.seg(a) !== undefined; }
   isExec(a: number) { return this.seg(a)?.x ?? false; }
-  /** Lit au plus n octets ; zéros pour la partie non initialisée ; null si non mappé. */
+  /** Reads at most n bytes; zeros for the uninitialized part; null if not mapped. */
   read(a: number, n: number): Uint8Array | null {
     const s = this.seg(a);
     if (!s) return null;
@@ -112,7 +112,7 @@ export class Program {
   }
   i32(a: number): number { return this.num(a, 4) | 0; }
   get psize() { return this.arch.bits === 64 ? 8 : this.arch.bits === 16 ? 2 : 4; }
-  /** Pointeur à l'adresse, relocations comprises, ramené à l'espace interne. */
+  /** Pointer at the address, relocations included, brought back to the internal space. */
   ptr(a: number): number {
     const t = this.ptrs.get(a);
     if (t !== undefined) return t;
@@ -133,7 +133,7 @@ export class Program {
     while (n + 1 < b.length && (b[n] || b[n + 1])) n += 2;
     return Buffer.from(b.slice(0, n)).toString('utf16le');
   }
-  /** Adresse interne ↔ adresse virtuelle réelle (noyaux à haute adresse). */
+  /** Internal address ↔ real virtual address (high-address kernels). */
   va(a: number): bigint { return this.bias + BigInt(a); }
   toOff(v: bigint): number { const r = this.bias ? BigInt.asIntN(64, v - this.bias) : v; return r >= 0n && r <= 9007199254740991n ? Number(r) : -1; }
   fmt(a: number): string { return '0x' + this.va(a).toString(16); }
@@ -147,10 +147,10 @@ export class Program {
   get sha256() { return (this.#hash ??= createHash('sha256').update(this.file).digest('hex')); }
 }
 
-// ---------- Choix du langage SLEIGH ----------
+// ---------- SLEIGH language choice ----------
 const cc = (lang: string, want: string[]) => { const l = language(lang); for (const w of want) if (l.compilers.some((c) => c.id === w)) return w; return l.compilers[0].id; };
 function mk(cpu: Cpu, bits: number, le: boolean, lang: string, want: string[], display: string): Arch {
-  if (!languages().has(lang)) throw new Error(`Processeur non pris en charge : ${display}`);
+  if (!languages().has(lang)) throw new Error(`Processor not supported: ${display}`);
   return { cpu, bits, le, lang, compiler: cc(lang, want), display };
 }
 function peArch(pe: Pe, go: boolean): Arch {
@@ -167,7 +167,7 @@ function peArch(pe: Pe, go: boolean): Arch {
     case 0x5032: return mk('other', 32, true, 'RISCV:LE:32:default', w, 'RISC-V 32');
     case 0x5064: return mk('other', 64, true, 'RISCV:LE:64:default', w, 'RISC-V 64');
     case 0x6264: return mk('other', 64, true, 'Loongarch:LE:64:lp64d', w, 'LoongArch64');
-    default: throw new Error(`Machine PE non prise en charge : ${pe.machineName}`);
+    default: throw new Error(`PE machine not supported: ${pe.machineName}`);
   }
 }
 function elfArch(e: Elf, go: boolean): Arch {
@@ -199,8 +199,8 @@ function elfArch(e: Elf, go: boolean): Arch {
     case 15: return mk('other', 32, false, 'pa-risc:BE:32:default', g, 'PA-RISC');
     case 167: return mk('other', 32, e.le, `NDS32:${E}:32:default`, g, 'NDS32');
     case 164: return mk('other', 32, true, 'Hexagon:LE:32:default', g, 'Hexagon');
-    // Processeur sans description SLEIGH : structures, symboles et chaînes restent lisibles, sans désassemblage
-    default: return mk('other', e.is64 ? 64 : 32, e.le, `DATA:${E}:64:default`, [e.is64 ? 'pointer64' : 'pointer32', 'pointer64'], `${e.machineName} (sans désassemblage)`);
+    // Processor without a SLEIGH description: structures, symbols and strings remain readable, without disassembly
+    default: return mk('other', e.is64 ? 64 : 32, e.le, `DATA:${E}:64:default`, [e.is64 ? 'pointer64' : 'pointer32', 'pointer64'], `${e.machineName} (no disassembly)`);
   }
 }
 function machoArch(m: MachO): Arch {
@@ -212,11 +212,11 @@ function machoArch(m: MachO): Arch {
     case 12: return mk('arm', 32, true, 'ARM:LE:32:v8', ['default'], 'ARM');
     case 18: return mk('other', 32, false, 'PowerPC:BE:32:default', ['macosx', 'default'], 'PowerPC');
     case 0x01000012: return mk('other', 64, false, 'PowerPC:BE:64:default', ['macosx', 'default'], 'PowerPC64');
-    default: throw new Error(`Processeur Mach-O non pris en charge : ${m.arch}`);
+    default: throw new Error(`Mach-O processor not supported: ${m.arch}`);
   }
 }
 
-// ---------- Chargeurs ----------
+// ---------- Loaders ----------
 const u8view = (d: Uint8Array, o: number, n: number) => d.subarray(Math.min(d.length, Math.max(0, o)), Math.max(0, Math.min(d.length, o + n)));
 const hasGo = (d: Uint8Array) => { const b = Buffer.from(d.buffer, d.byteOffset, d.byteLength); return b.includes('\xff Go buildinf:', 0, 'latin1') || b.includes('Go build ID: "', 0, 'latin1') || b.includes('\0.gopclntab\0', 0, 'latin1') || b.includes('__gopclntab', 0, 'latin1'); };
 
@@ -255,7 +255,7 @@ export function loadPe(file: Uint8Array): Program {
     else if (r.type === 3 && b.has(o, 4)) { const v = b.u32(o) - Number(pe.base & 0xffffffffn); if (v >= 0 && v < pe.imageSize) ptrs.set(base + r.rva, base + v); }
   }
   const syms: Sym[] = [];
-  // Table de symboles COFF (MinGW)
+  // COFF symbol table (MinGW)
   try {
     const peo = b.u32(0x3c), sp = b.u32(peo + 12), n = b.u32(peo + 16);
     if (sp && n && b.has(sp, n * 18)) {
@@ -271,7 +271,7 @@ export function loadPe(file: Uint8Array): Program {
         i += b.u8(o + 17);
       }
     }
-  } catch { /* table absente */ }
+  } catch { /* table missing */ }
   return new Program(file, {
     format: 'PE', arch, segs, bias, entry: pe.entry ? base + pe.entry : undefined, imageBase: base, syms, starts, ptrs, pe, os: pe.isEfi ? 'efi' : 'windows',
     imports: pe.imports.map((m) => ({ name: m.name.startsWith('#') ? `${m.dll.replace(/\.\w+$/, '')}_${m.ordinal}` : m.name, lib: m.dll, addr: base + m.iat, ordinal: m.ordinal, delay: m.delay })),
@@ -280,7 +280,7 @@ export function loadPe(file: Uint8Array): Program {
   });
 }
 
-/** Relocations ELF utiles : type → action. */
+/** Useful ELF relocations: type → action. */
 const R_ABS: Record<number, number[]> = { 62: [1], 183: [257], 40: [2], 3: [1], 243: [2, 1], 8: [2, 18], 20: [1], 21: [38], 258: [2, 1] };
 const R_RELATIVE: Record<number, number[]> = { 62: [8, 38], 183: [1027], 40: [23], 3: [8], 243: [3], 20: [22], 21: [22], 258: [3], 43: [22], 8: [3] };
 const R_GLOB: Record<number, number[]> = { 62: [6, 7], 183: [1025, 1026], 40: [21, 22], 3: [6, 7], 243: [5, 2], 20: [20, 21], 21: [20, 21], 258: [5, 2], 8: [126, 127, 51], 43: [20, 21], 42: [163, 164] };
@@ -293,7 +293,7 @@ export function loadElf(file: Uint8Array): Program {
   const segs: Seg[] = [];
   const secAddr: number[] = [];
   if (e.type === 1 || (!e.segments.some((s) => s.type === 1) && e.sections.length)) {
-    // Objet relogeable : on place les sections allouées bout à bout.
+    // Relocatable object: the allocated sections are placed end to end.
     let at = 0x100000;
     for (const s of e.sections) {
       secAddr[s.index] = s.addr;
@@ -305,7 +305,7 @@ export function loadElf(file: Uint8Array): Program {
       at += s.size + 64;
     }
   } else {
-    // Segments, affinés par les sections quand elles existent (droits et noms plus précis).
+    // Segments, refined by the sections when they exist (more precise permissions and names).
     const alloc = e.sections.filter((s) => s.flags & 2 && s.size && s.type !== 0 && !(s.flags & 0x400 && s.type === 8)).sort((a, b) => a.addr - b.addr);
     for (const g of e.segments.filter((s) => s.type === 1 && s.memsz)) {
       const R = !!(g.flags & 4), W = !!(g.flags & 2), X = !!(g.flags & 1), end = g.vaddr + g.memsz;
@@ -344,7 +344,7 @@ export function loadElf(file: Uint8Array): Program {
   for (const [f, vs] of Object.entries(e.versions.needs)) for (const v of vs) lib.set(v, f);
   const seenImp = new Set<string>();
   const b = new Bin(file, e.le);
-  // Objet relogeable : faux emplacements externes
+  // Relocatable object: fake external slots
   let extAt = Math.ceil((segs.reduce((m, s) => Math.max(m, s.end), 0) + 0x1000) / 0x1000) * 0x1000;
   const extSlots = new Map<string, number>();
   for (const r of e.relocs) {
@@ -368,7 +368,7 @@ export function loadElf(file: Uint8Array): Program {
   const entry = e.entry ? fix(e.entry) : undefined;
   if (thumbEntry) thumb.add(e.entry - 1);
   if (entry && e.type !== 1) starts.push({ addr: entry, source: 'entry' });
-  // ARM : le mode (ARM ou Thumb) des fonctions de la table d'exceptions se lit sur leurs premiers octets
+  // ARM: the mode (ARM or Thumb) of the exception-table functions is read from their first bytes
   const exidx = e.fdes.filter((f) => f.exidx);
   if (exidx.length) {
     const half = (a: number) => { const g = segs.find((s) => a >= s.start && a + 4 <= s.end); if (!g) return null; const o = a - g.start; if (o + 4 > g.data.length) return null; const dv = new DataView(g.data.buffer, g.data.byteOffset, g.data.length); return { h: dv.getUint16(o, e.le), w: dv.getUint32(o, e.le) }; };
@@ -382,14 +382,14 @@ export function loadElf(file: Uint8Array): Program {
   if (e.fini) starts.push({ addr: fix(e.fini), source: 'fini' });
   const p = new Program(file, {
     format: 'ELF', arch, segs, bias, entry, imageBase: segs.length ? Math.min(...segs.map((s) => s.start)) : 0, imports, exports, syms, starts, ptrs, elf: e, thumb,
-    os: e.notes.some((n) => n.owner === 'Android') || e.interp.includes('/system/bin/linker') ? 'android' : e.osabi === 'autonome' || (!e.interp && !e.needed.length && !Object.keys(e.versions.needs).length && e.machine !== 62 && e.machine !== 3 && e.machine !== 183) ? 'baremetal' : 'linux',
+    os: e.notes.some((n) => n.owner === 'Android') || e.interp.includes('/system/bin/linker') ? 'android' : e.osabi === 'standalone' || (!e.interp && !e.needed.length && !Object.keys(e.versions.needs).length && e.machine !== 62 && e.machine !== 3 && e.machine !== 183) ? 'baremetal' : 'linux',
     abi: arch.bits === 64 ? ABI_LP64 : arch.bits === 16 ? ABI_16 : ABI_ILP32,
   });
-  // Talons PLT → nom de l'import
+  // PLT stubs → name of the import
   resolveElfPlt(p, e);
   return p;
 }
-/** Nomme les entrées PLT en suivant leur saut vers la GOT. */
+/** Names the PLT entries by following their jump to the GOT. */
 function resolveElfPlt(p: Program, e: Elf) {
   const got = new Map<number, string>();
   for (const m of p.imports) if (m.addr) got.set(m.addr, m.name);
@@ -409,7 +409,7 @@ function resolveElfPlt(p: Program, e: Elf) {
         if ((w & 0x9f00001f) >>> 0 === 0x90000010) { const w2 = dv.getUint32(i + 4, true); if ((w2 & 0xffc003ff) >>> 0 === 0xf9400211) { let imm = ((w >>> 29) & 3) | (((w >>> 5) & 0x7ffff) << 2); if (imm & 0x100000) imm -= 0x200000; const pc = s.start + i; const t = pc - (pc % 4096) + imm * 4096 + ((w2 >>> 10) & 0xfff) * 8; const n = got.get(t); if (n) { let a = pc; if (i >= 4 && dv.getUint32(i - 4, true) === 0xd503245f) a -= 4; p.addSym({ addr: a, name: n, kind: 'import', size: 0, source: 'plt' }); p.starts.push({ addr: a, source: 'plt' }); } } }
       }
     } else if (p.arch.cpu === 'arm' && s.name === '.plt') {
-      // add ip, pc, #x ; add ip, ip, #y ; ldr pc, [ip, #z]! — précédé parfois d'un talon Thumb « bx pc ; nop »
+      // add ip, pc, #x; add ip, ip, #y; ldr pc, [ip, #z]! — sometimes preceded by a Thumb stub “bx pc; nop”
       const dv = new DataView(d.buffer, d.byteOffset, d.length), le = p.arch.le, W = (o: number) => dv.getUint32(o, le);
       const imm = (w: number) => { const r = ((w >>> 8) & 15) * 2, v = w & 0xff; return r ? ((v >>> r) | (v << (32 - r))) >>> 0 : v; };
       const add = (a: number, n: string) => { p.addSym({ addr: a, name: n, kind: 'import', size: 0, source: 'plt' }); p.starts.push({ addr: a, source: 'plt' }); };
@@ -430,12 +430,12 @@ function resolveElfPlt(p: Program, e: Elf) {
       const dv = new DataView(d.buffer, d.byteOffset, d.length);
       for (let i = 0; i + 16 <= d.length; i += 4) {
         const a = dv.getUint32(i, true), l = dv.getUint32(i + 4, true);
-        if ((a & 0xfff) !== 0xe17 || (l & 0x707f) !== (p.arch.bits === 64 ? 0x3003 : 0x2003)) continue; // auipc t3 ; l[dw] t3
+        if ((a & 0xfff) !== 0xe17 || (l & 0x707f) !== (p.arch.bits === 64 ? 0x3003 : 0x2003)) continue; // auipc t3; l[dw] t3
         const n = got.get(s.start + i + (a >> 12) * 4096 + (l >> 20));
         if (n) { p.addSym({ addr: s.start + i, name: n, kind: 'import', size: 0, source: 'plt' }); p.starts.push({ addr: s.start + i, source: 'plt' }); i += 12; }
       }
     } else {
-      // Autres : l'ordre des relocations PLT suit celui des entrées.
+      // Others: the order of the PLT relocations follows that of the entries.
       const jmps = e.relocs.filter((r) => r.plt && r.symName);
       const ent = 16, hdr = 32;
       if (s.name === '.plt' && jmps.length) jmps.forEach((r, i) => { const a = s.start + hdr + i * ent; if (a < s.end) { p.addSym({ addr: a, name: r.symName, kind: 'import', size: 0, source: 'plt' }); p.starts.push({ addr: a, source: 'plt' }); } });
@@ -448,7 +448,7 @@ export function loadMacho(file: Uint8Array, archName?: string): Program {
   if (isFat(file)) {
     const sl = fatSlices(file);
     const pick = (archName ? sl.find((s) => s.arch === archName || s.arch.startsWith(archName)) : undefined) ?? sl.find((s) => s.arch.startsWith('arm64')) ?? sl.find((s) => s.arch === 'x86_64') ?? sl[0];
-    if (archName && !sl.some((s) => s.arch.startsWith(archName))) throw new Error(`Architecture « ${archName} » absente. Présentes : ${sl.map((s) => s.arch).join(', ')}`);
+    if (archName && !sl.some((s) => s.arch.startsWith(archName))) throw new Error(`Architecture “${archName}” missing. Present: ${sl.map((s) => s.arch).join(', ')}`);
     data = file.subarray(pick.off, pick.off + pick.size);
     sliceOff = pick.off;
   }
@@ -456,7 +456,7 @@ export function loadMacho(file: Uint8Array, archName?: string): Program {
   const arch = machoArch(m);
   if (isMachoObject(data)) return loadObjects(file, [readMachoObject(data)], arch, 'Mach-O');
   const high = m.segments.some((s) => s.vmaddr > Number.MAX_SAFE_INTEGER);
-  if (high) throw new Error('Noyau Mach-O à très haute adresse : extrayez d’abord le kext voulu');
+  if (high) throw new Error('Mach-O kernel at a very high address: extract the wanted kext first');
   const segs: Seg[] = [];
   for (const g of m.segments) {
     if (!g.vmsize || (g.name === '__PAGEZERO' && !g.fsize)) continue;
@@ -490,7 +490,7 @@ export function loadMacho(file: Uint8Array, archName?: string): Program {
   for (const c of m.objc.classes) for (const me of c.methods) if (me.imp) { syms.push({ addr: me.imp, name: `${me.cls ? '+' : '-'}[${c.name}${c.category ? `(${c.category})` : ''} ${me.name}]`, kind: 'func', size: 0, source: 'objc' }); starts.push({ addr: me.imp, source: 'objc' }); }
   for (const s of m.objc.selrefs) syms.push({ addr: s.addr, name: `sel_${s.name}`, kind: 'data', size: 0, source: 'objc' });
   for (const r of m.rebases) ptrs.set(r.addr, r.target);
-  // Talons objc_msgSend$sélecteur
+  // objc_msgSend$selector stubs
   const selAt = new Map(m.objc.selrefs.map((q) => [q.addr, q.name]));
   for (const q of m.sections) {
     if (q.name !== '__objc_stubs') continue;
@@ -506,12 +506,12 @@ export function loadMacho(file: Uint8Array, archName?: string): Program {
     exports: (m.exports.length ? m.exports : m.symbols.filter((s) => s.ext && (s.type & 0x0e) === 0x0e).map((s) => ({ name: s.name, addr: s.value }))).map((e: any) => ({ name: clean(e.name), addr: e.addr, forward: e.reexport })),
     abi: arch.bits === 64 ? ABI_LP64 : ABI_ILP32,
   });
-  // Chaînes constantes Objective-C
+  // Objective-C constant strings
   for (const [lo, hi] of inCf) for (let a = lo; a + prog.psize * 4 <= hi; a += prog.psize * 4) { const t = prog.ptr(a + prog.psize * 2), n = prog.num(a + prog.psize * 3, prog.psize); if (t <= 0 || !prog.mapped(t) || n > 1 << 20) continue; const b = prog.read(t, n * (prog.num(a + prog.psize, 4) & 0x10 ? 2 : 1)); if (b) prog.cfstr.set(a, Buffer.from(b).toString(prog.num(a + prog.psize, 4) & 0x10 ? 'utf16le' : 'utf8')); }
   return prog;
 }
 
-/** Binaire brut : langage et base fournis par l'appelant. */
+/** Raw binary: language and base supplied by the caller. */
 export function loadRaw(file: Uint8Array, opts: { lang: string; compiler?: string; base?: number; entry?: number; context?: Record<string, number>; segments?: { name: string; addr: number; off: number; size: number; w?: boolean; x?: boolean }[] }): Program {
   const l = language(opts.lang), base = opts.base ?? 0;
   const cpu: Cpu = /^x86:LE:64/.test(l.id) ? 'x64' : /^x86:LE:32/.test(l.id) ? 'x86' : /^x86:LE:16/.test(l.id) ? 'x16' : /^AARCH64/.test(l.id) ? 'arm64' : /^ARM:/.test(l.id) ? 'arm' : 'other';
@@ -527,7 +527,7 @@ export function loadRaw(file: Uint8Array, opts: { lang: string; compiler?: strin
   return new Program(file, { format: 'RAW', arch: { cpu, bits, le: l.endian === 'LE', lang: l.id, compiler: opts.compiler ?? l.compilers[0].id, display: l.description }, segs, bias: 0n, entry: starts[0]?.addr, imageBase: base, imports: [], exports: [], syms: [], starts, ptrs: new Map(), os: 'baremetal', abi: bits === 64 ? ABI_LP64 : bits === 16 ? ABI_16 : ABI_ILP32, thumb, context });
 }
 
-/** Objets relogeables, seuls ou réunis dans une bibliothèque statique : liés en mémoire. */
+/** Relocatable objects, alone or gathered in a static library: linked in memory. */
 export function loadObjects(file: Uint8Array, objs: Obj[], arch: Arch, format: string, elf?: Elf): Program {
   const L = linkObjects(objs), kind = objs[0].kind, win = kind === 'coff';
   const p = new Program(file, {
@@ -540,19 +540,19 @@ export function loadObjects(file: Uint8Array, objs: Obj[], arch: Arch, format: s
   return p;
 }
 const objArch = (o: Obj): Arch => (o.kind === 'elf' ? elfArch(parseElf(o.entry, { entropies: false }), hasGo(o.entry)) : o.kind === 'coff' ? peArch({ machine: o.machine, machineName: '0x' + o.machine.toString(16) } as Pe, false) : machoArch(parseMacho(o.entry)));
-/** Objet COFF (.obj). */
+/** COFF object (.obj). */
 export function loadCoff(file: Uint8Array): Program { const o = readCoffObject(file); return loadObjects(file, [o], objArch(o), 'COFF'); }
-/** Bibliothèque statique (.a, .lib, .rlib) : tous les objets d'une même architecture, symboles résolus entre eux. */
+/** Static library (.a, .lib, .rlib): all the objects of the same architecture, symbols resolved between them. */
 export function loadArchive(file: Uint8Array): Program {
   const all = archiveObjects(file).map((m) => { const o = readObject(m.data, m.name); if (o) o.base = m.data.byteOffset - file.byteOffset; return o; }).filter((o): o is Obj => !!o && o.sections.some((x) => x.alloc));
-  if (!all.length) throw new Error('Cette bibliothèque ne contient pas d’objet chargeable.');
+  if (!all.length) throw new Error('This library contains no loadable object.');
   const count = new Map<string, number>(), key = (o: Obj) => `${o.kind}:${o.machine}:${o.bits}`;
   for (const o of all) count.set(key(o), (count.get(key(o)) ?? 0) + o.sections.length);
   const best = [...count].sort((x, y) => y[1] - x[1])[0][0], objs = all.filter((o) => key(o) === best);
-  return loadObjects(file, objs, objArch(objs[0]), 'Bibliothèque ' + (objs[0].kind === 'elf' ? 'ELF' : objs[0].kind === 'coff' ? 'COFF' : 'Mach-O'));
+  return loadObjects(file, objs, objArch(objs[0]), (objs[0].kind === 'elf' ? 'ELF' : objs[0].kind === 'coff' ? 'COFF' : 'Mach-O') + ' library');
 }
 
-/** Image reconnue par un chargeur spécialisé (DOS, consoles, micrologiciels…). */
+/** Image recognized by a specialized loader (DOS, consoles, firmware…). */
 export function loadImage(file: Uint8Array, r: RawImage, lang?: string): Program {
   const l = language(lang ?? r.lang), cpu: Cpu = /^x86:LE:64/.test(l.id) ? 'x64' : /^x86:LE:32/.test(l.id) ? 'x86' : /^x86:LE:16/.test(l.id) ? 'x16' : /^AARCH64/.test(l.id) ? 'arm64' : /^ARM:/.test(l.id) ? 'arm' : 'other', bits = /Cortex/i.test(l.id) ? 32 : /64-32addr/.test(l.id) ? 32 : l.size;
   const context: Record<string, number> = { ...(r.context ?? {}) };
@@ -567,9 +567,9 @@ export function loadImage(file: Uint8Array, r: RawImage, lang?: string): Program
   return p;
 }
 export function loadProgram(file: Uint8Array, opts: { arch?: string; lang?: string; base?: number; entry?: number; context?: Record<string, number>; compiler?: string } = {}): Program {
-  // Intel HEX, S-Record, UF2 avec un processeur imposé : l'image est d'abord décodée
+  // Intel HEX, S-Record, UF2 with an imposed processor: the image is decoded first
   const bl = opts.lang ? blocks(file) : null;
-  if (bl) return loadImage(file, { format: bl.kind, lang: opts.lang!, base: bl.segs[0].base, entry: opts.entry ?? bl.entry, segs: bl.segs.map((x, i) => ({ name: `plage${i}`, addr: x.base, data: x.data, x: true, w: false, off: -1 })) });
+  if (bl) return loadImage(file, { format: bl.kind, lang: opts.lang!, base: bl.segs[0].base, entry: opts.entry ?? bl.entry, segs: bl.segs.map((x, i) => ({ name: `range${i}`, addr: x.base, data: x.data, x: true, w: false, off: -1 })) });
   if (opts.lang) return loadRaw(file, { lang: opts.lang, base: opts.base, entry: opts.entry, context: opts.context, compiler: opts.compiler });
   if (isPe(file)) return loadPe(file);
   if (isElf(file)) return loadElf(file);
@@ -578,7 +578,7 @@ export function loadProgram(file: Uint8Array, opts: { arch?: string; lang?: stri
   if (isArchive(file)) return loadArchive(file);
   const im = rawImage(file);
   if (im) return loadImage(file, im);
-  throw new Error('Format natif non reconnu. Pour un binaire brut, précisez « lang » (ex. ARM:LE:32:Cortex) et « base ».');
+  throw new Error('Unrecognized native format. For a raw binary, specify “lang” (e.g. ARM:LE:32:Cortex) and “base”.');
 }
 export const isNative = (b: Uint8Array) => isPe(b) || isElf(b) || isMacho(b) || isCoffObject(b) || isObjectArchive(b) || rawImage(b) !== null;
 export { peImage };

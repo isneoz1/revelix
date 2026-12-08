@@ -1,4 +1,4 @@
-// .NET : métadonnées CLI complètes, désassemblage CIL et décompilation vers un C# lisible.
+// .NET: complete CLI metadata, CIL disassembly and decompilation to readable C#.
 import { Bin, Cursor, hex, sha1 } from '../util/bin.ts';
 import type { Ppdb } from './ppdb.ts';
 import { parsePe, type Pe } from '../formats/pe.ts';
@@ -9,7 +9,7 @@ const CODED: Record<string, [number, number[]]> = {
   TypeDefOrRef: [2, [2, 1, 27]], HasConstant: [2, [4, 8, 23]], HasCustomAttribute: [5, [6, 4, 1, 2, 8, 9, 10, 0, 14, 23, 20, 17, 26, 27, 32, 35, 38, 39, 40, 42, 44, 43]], HasFieldMarshal: [1, [4, 8]], HasDeclSecurity: [2, [2, 6, 32]],
   MemberRefParent: [3, [2, 1, 26, 6, 27]], HasSemantics: [1, [20, 23]], MethodDefOrRef: [1, [6, 10]], MemberForwarded: [1, [4, 6]], Implementation: [2, [38, 35, 39]], CustomAttributeType: [3, [-1, -1, 6, 10, -1]], ResolutionScope: [2, [0, 26, 35, 1]], TypeOrMethodDef: [1, [2, 6]],
 };
-// S=chaîne G=guid B=blob 1/2/4=octets T#=index de table, C:nom=index codé
+// S=string G=guid B=blob 1/2/4=bytes T#=table index, C:name=coded index
 const SCHEMA: Record<number, string[]> = {
   0: ['2', 'S', 'G', 'G', 'G'], 1: ['C:ResolutionScope', 'S', 'S'], 2: ['4', 'S', 'S', 'C:TypeDefOrRef', 'T4', 'T6'], 3: ['T4'], 4: ['2', 'S', 'B'], 5: ['T6'], 6: ['4', '2', '2', 'S', 'B', 'T8'], 7: ['T8'], 8: ['2', '2', 'S'], 9: ['T2', 'C:TypeDefOrRef'],
   10: ['C:MemberRefParent', 'S', 'B'], 11: ['2', 'C:HasConstant', 'B'], 12: ['C:HasCustomAttribute', 'C:CustomAttributeType', 'B'], 13: ['C:HasFieldMarshal', 'B'], 14: ['2', 'C:HasDeclSecurity', 'B'], 15: ['2', '4', 'T2'], 16: ['4', 'T4'], 17: ['B'], 18: ['T2', 'T20'], 19: ['T20'],
@@ -28,7 +28,7 @@ export class DotNet {
   #strings = 0; #blob = 0; #guid = 0; #us = 0; #usSize = 0; #strSize = 0;
   #types: NetType[] | null = null;
   streams: { name: string; size: number }[] = [];
-  /** Informations de débogage (PDB portable) : noms des variables, lignes. */
+  /** Debug information (portable PDB): variable names, lines. */
   debugInfo: Ppdb | null = null;
   readonly enumCache = new Map<string, boolean>();
   resourcesRva = 0; strongName = false; r2r = false; warnings: string[] = [];
@@ -36,7 +36,7 @@ export class DotNet {
     this.b = new Bin(data);
     this.pe = pe;
     const o = pe.rvaToOff(pe.dirs[14].rva);
-    if (!pe.dirs[14].rva || o < 0) throw new Error('Pas d’en-tête CLI : ce PE n’est pas un assemblage .NET');
+    if (!pe.dirs[14].rva || o < 0) throw new Error('No CLI header: this PE is not a .NET assembly');
     const b = this.b, mdRva = b.u32(o + 8);
     const fl = b.u32(o + 16);
     this.flags = [[1, 'ILONLY'], [2, '32BITREQUIRED'], [4, 'IL_LIBRARY'], [8, 'STRONGNAMESIGNED'], [0x10, 'NATIVE_ENTRYPOINT'], [0x10000, 'TRACKDEBUGDATA'], [0x20000, '32BITPREFERRED']].filter(([m]) => fl & (m as number)).map((x) => x[1] as string);
@@ -49,7 +49,7 @@ export class DotNet {
   }
   #metadata(md: number) {
     const b = this.b;
-    if (b.u32(md) !== 0x424a5342) throw new Error('Métadonnées .NET : signature BSJB absente');
+    if (b.u32(md) !== 0x424a5342) throw new Error('.NET metadata: BSJB signature missing');
     const vl = b.u32(md + 12);
     this.version = b.fixstr(md + 16, vl);
     let p = md + 16 + vl + 2;
@@ -62,7 +62,7 @@ export class DotNet {
       this.streams.push({ name, size });
       if (name === '#Strings') { this.#strings = off; this.#strSize = size; } else if (name === '#Blob') this.#blob = off; else if (name === '#GUID') this.#guid = off; else if (name === '#US') { this.#us = off; this.#usSize = size; } else if (name === '#~' || name === '#-') tab = off;
     }
-    if (tab < 0) throw new Error('Flux de tables absent');
+    if (tab < 0) throw new Error('Table stream missing');
     const heap = b.u8(tab + 6), valid = b.u64(tab + 8);
     const rows: number[] = [];
     p = tab + 24;
@@ -81,7 +81,7 @@ export class DotNet {
       });
       const rowSize = cols.reduce((a, c) => a + c.n, 0);
       for (let i = 0; i < rows[t]; i++) {
-        if (!b.has(p, rowSize)) { this.warnings.push(`Table ${TABLE_NAMES[t]} tronquée`); break; }
+        if (!b.has(p, rowSize)) { this.warnings.push(`Table ${TABLE_NAMES[t]} truncated`); break; }
         const r: Row = [];
         for (const c of cols as any[]) {
           const v = c.n === 4 ? b.u32(p) : b.u16(p);
@@ -116,7 +116,7 @@ export class DotNet {
   *userStrings(): Generator<{ offset: number; text: string }> {
     for (let i = 1; i < this.#usSize;) { const c = this.b.u8(this.#us + i); const [n, h] = !(c & 0x80) ? [c, 1] : !(c & 0x40) ? [((c & 0x3f) << 8) | this.b.u8(this.#us + i + 1), 2] : [((c & 0x1f) << 24) | (this.b.u8(this.#us + i + 1) << 16) | (this.b.u8(this.#us + i + 2) << 8) | this.b.u8(this.#us + i + 3), 4]; if (n > 1) yield { offset: i, text: this.userString(i) }; i += n + h; if (!n) i = Math.max(i, 1); }
   }
-  // ---------- Noms ----------
+  // ---------- Names ----------
   typeName(t: number, i: number): string {
     if (!i) return '';
     if (t === 2) { const r = this.tables[2][i - 1]; if (!r) return '?'; const ns = this.str(r[2]), nm = this.str(r[1]), enc = this.#enclosing().get(i); return enc ? `${this.typeName(2, enc)}.${nm}` : ns ? `${ns}.${nm}` : nm; }
@@ -186,20 +186,20 @@ export class DotNet {
         if (!fr) break;
         const c = new Cursor(this.blob(fr[2]));
         let ty = '?';
-        try { c.ru8(); ty = this.sigType(c); } catch { /* signature abîmée */ }
+        try { c.ru8(); ty = this.sigType(c); } catch { /* damaged signature */ }
         t.fields.push({ token: 0x04000000 + f, name: this.str(fr[1]), type: ty, flags: fr[0], access: ACC[fr[0] & 7], isStatic: !!(fr[0] & 0x10), literal: consts.get(f), rva: frva.get(f), offset: foff.get(f) });
       }
       for (let m = r[5]; m < (nx ? nx[5] : T[6].length + 1) && m <= T[6].length; m++) t.methods.push(this.#method(m, t, gp.get(`6:${m}`) ?? [], impl.get(m)));
       out.push(t);
     }
-    for (let i = 0; i < T[21].length; i++) { const r = T[21][i], nx = T[21][i + 1], t = out[r[0] - 1]; if (!t) continue; this.#generic = { type: t.generics, method: [] }; for (let p = r[1]; p < (nx ? nx[1] : T[23].length + 1) && p <= T[23].length; p++) { const pr = T[23][p - 1]; let ty = '?'; try { const c = new Cursor(this.blob(pr[2])); c.ru8(); this.#compressed(c); ty = this.sigType(c); } catch { /* ignoré */ } const sem = semGet.get(p) ?? []; t.props.push({ name: this.str(pr[1]), type: ty, get: sem.some(([s]) => s === 2) ? 'get' : undefined, set: sem.some(([s]) => s === 1) ? 'set' : undefined }); } }
+    for (let i = 0; i < T[21].length; i++) { const r = T[21][i], nx = T[21][i + 1], t = out[r[0] - 1]; if (!t) continue; this.#generic = { type: t.generics, method: [] }; for (let p = r[1]; p < (nx ? nx[1] : T[23].length + 1) && p <= T[23].length; p++) { const pr = T[23][p - 1]; let ty = '?'; try { const c = new Cursor(this.blob(pr[2])); c.ru8(); this.#compressed(c); ty = this.sigType(c); } catch { /* ignored */ } const sem = semGet.get(p) ?? []; t.props.push({ name: this.str(pr[1]), type: ty, get: sem.some(([s]) => s === 2) ? 'get' : undefined, set: sem.some(([s]) => s === 1) ? 'set' : undefined }); } }
     for (let i = 0; i < T[18].length; i++) { const r = T[18][i], nx = T[18][i + 1], t = out[r[0] - 1]; if (!t) continue; for (let p = r[1]; p < (nx ? nx[1] : T[20].length + 1) && p <= T[20].length; p++) { const e = T[20][p - 1]; t.events.push({ name: this.str(e[1]), type: simplify(this.typeName(e[2][0], e[2][1])) }); } }
     return (this.#types = out);
   }
   #constant(t: number, v: Buffer): string {
     try {
       switch (t) { case 2: return v[0] ? 'true' : 'false'; case 3: return JSON.stringify(String.fromCharCode(v.readUInt16LE(0))).replace(/^"|"$/g, "'"); case 4: return String(v.readInt8(0)); case 5: return String(v[0]); case 6: return String(v.readInt16LE(0)); case 7: return String(v.readUInt16LE(0)); case 8: return String(v.readInt32LE(0)); case 9: return String(v.readUInt32LE(0)); case 10: return String(v.readBigInt64LE(0)); case 11: return String(v.readBigUInt64LE(0)); case 12: return String(v.readFloatLE(0)); case 13: return String(v.readDoubleLE(0)); case 14: return JSON.stringify(v.toString('utf16le')); case 18: return 'null'; }
-    } catch { /* ignoré */ }
+    } catch { /* ignored */ }
     return '?';
   }
   #method(m: number, t: NetType, generics: string[], pinvoke?: any): NetMethod {
@@ -207,7 +207,7 @@ export class DotNet {
     const name = this.str(r[3]);
     this.#generic = { type: t.generics, method: generics };
     let sig = { hasThis: false, ret: '?', params: [] as string[] };
-    try { sig = this.sigMethod(new Cursor(this.blob(r[4]))); } catch { /* signature abîmée */ }
+    try { sig = this.sigMethod(new Cursor(this.blob(r[4]))); } catch { /* damaged signature */ }
     const names: string[] = [];
     for (let p = r[5]; p < (nx ? nx[5] : T[8].length + 1) && p <= T[8].length; p++) { const pr = T[8][p - 1]; if (pr && pr[1] > 0) names[pr[1] - 1] = this.str(pr[2]); }
     const params = sig.params.map((type, i) => ({ type, name: names[i] || `arg${i}` })), fl = r[2];
@@ -220,7 +220,7 @@ export class DotNet {
   ownerOf(m: number): NetType | undefined { if (!this.#owner) { this.#owner = new Map(); for (const t of this.types) for (const x of t.methods) this.#owner.set(x.token & 0xffffff, t); } return this.#owner.get(m); }
   findType(q: string): NetType | undefined { const l = q.toLowerCase(); return this.types.find((t) => t.full === q) ?? this.types.find((t) => t.name === q) ?? this.types.find((t) => t.full.toLowerCase() === l || t.name.toLowerCase() === l) ?? this.types.find((t) => t.full.toLowerCase().includes(l)); }
   findMethods(q: string): NetMethod[] { const tok = /^(0x)?0?6[0-9a-f]{6}$/i.test(q) ? parseInt(q.replace(/^0x/, ''), 16) : 0; const out: NetMethod[] = []; const l = q.toLowerCase(); for (const t of this.types) for (const m of t.methods) if (m.token === tok || `${t.full}.${m.name}`.toLowerCase() === l || `${t.full}::${m.name}`.toLowerCase() === l || m.name.toLowerCase() === l) out.push(m); return out; }
-  /** Nom lisible d'un jeton. */
+  /** Readable name of a token. */
   token(tok: number): string { return this.tokenInfo(tok).text; }
   tokenInfo(tok: number): { text: string; owner?: string; name?: string; sig?: ReturnType<DotNet['sigMethod']>; ftype?: string; isField?: boolean; targs?: string[] } {
     const t = tok >>> 24, i = tok & 0xffffff, T = this.tables;
@@ -239,22 +239,22 @@ export class DotNet {
         case 0x11: { const r = T[17][i - 1], s = this.sigMethod(new Cursor(this.blob(r[0]))); return { text: `calli ${s.ret}(${s.params.join(', ')})`, sig: s }; }
         case 0x70: return { text: JSON.stringify(this.userString(tok)) };
       }
-    } catch { /* jeton invalide */ }
+    } catch { /* invalid token */ }
     return { text: hex(tok, 8) };
   }
-  assembly() { const r = this.tables[32][0]; return r ? { name: this.str(r[7]), version: `${r[1]}.${r[2]}.${r[3]}.${r[4]}`, culture: this.str(r[8]) || 'neutre', publicKeyToken: r[6] && this.blob(r[6]).length > 8 ? sha1(this.blob(r[6])).slice(-16).match(/../g)!.reverse().join('') : null } : null; }
+  assembly() { const r = this.tables[32][0]; return r ? { name: this.str(r[7]), version: `${r[1]}.${r[2]}.${r[3]}.${r[4]}`, culture: this.str(r[8]) || 'neutral', publicKeyToken: r[6] && this.blob(r[6]).length > 8 ? sha1(this.blob(r[6])).slice(-16).match(/../g)!.reverse().join('') : null } : null; }
   references() { return this.tables[35].map((r) => ({ name: this.str(r[6]), version: `${r[0]}.${r[1]}.${r[2]}.${r[3]}`, token: this.blob(r[5]).toString('hex') })); }
   resources() {
     return this.tables[40].map((r) => { const name = this.str(r[2]), o = this.pe.rvaToOff(this.resourcesRva + r[0]); const emb = r[3][1] === 0; return { name, embedded: emb, public: (r[1] & 7) === 1, offset: emb && o >= 0 ? o + 4 : -1, size: emb && o >= 0 ? this.b.u32(o) : 0, implementation: emb ? undefined : r[3] }; });
   }
   pinvokes() { return this.types.flatMap((t) => t.methods.filter((m) => m.pinvoke).map((m) => ({ method: `${t.full}.${m.name}`, dll: m.pinvoke!.module, entry: m.pinvoke!.name, sig: m.sig }))); }
-  /** Indices d'offuscation. */
+  /** Obfuscation hints. */
   obfuscation(): string[] {
     const out: string[] = [], names = this.types.map((t) => t.name), attrs = new Set(this.types.flatMap((t) => t.attrs));
-    for (const [re, n] of [[/ConfusedBy|Confuser/i, 'ConfuserEx'], [/Dotfuscator/i, 'Dotfuscator'], [/SmartAssembly/i, 'SmartAssembly'], [/Obfuscar/i, 'Obfuscar'], [/Reactor/i, '.NET Reactor'], [/Babel/i, 'Babel'], [/Eazfuscator/i, 'Eazfuscator'], [/Agile|CliSecure/i, 'Agile.NET'], [/Crypto ?Obfuscator/i, 'Crypto Obfuscator'], [/Costura/i, 'Costura (fusion d’assemblages)'], [/Themida|WinLicense/i, 'Themida']] as [RegExp, string][]) if ([...attrs, ...names, ...this.references().map((r) => r.name), ...this.resources().map((r) => r.name)].some((x) => re.test(x))) out.push(n);
+    for (const [re, n] of [[/ConfusedBy|Confuser/i, 'ConfuserEx'], [/Dotfuscator/i, 'Dotfuscator'], [/SmartAssembly/i, 'SmartAssembly'], [/Obfuscar/i, 'Obfuscar'], [/Reactor/i, '.NET Reactor'], [/Babel/i, 'Babel'], [/Eazfuscator/i, 'Eazfuscator'], [/Agile|CliSecure/i, 'Agile.NET'], [/Crypto ?Obfuscator/i, 'Crypto Obfuscator'], [/Costura/i, 'Costura (assembly merging)'], [/Themida|WinLicense/i, 'Themida']] as [RegExp, string][]) if ([...attrs, ...names, ...this.references().map((r) => r.name), ...this.resources().map((r) => r.name)].some((x) => re.test(x))) out.push(n);
     const weird = names.filter((n) => /[^\x20-\x7e]/.test(n) || /^[a-zA-Z]$|^[a-z]{1,2}$/.test(n)).length;
-    if (names.length > 10 && weird > names.length * 0.4) out.push(`noms illisibles (${Math.round((weird * 100) / names.length)} % des types)`);
-    if (this.streams.some((s) => !['#~', '#-', '#Strings', '#US', '#GUID', '#Blob', '#Pdb', '#JTD', '#Schema'].includes(s.name))) out.push('flux de métadonnées inhabituels');
+    if (names.length > 10 && weird > names.length * 0.4) out.push(`unreadable names (${Math.round((weird * 100) / names.length)}% of the types)`);
+    if (this.streams.some((s) => !['#~', '#-', '#Strings', '#US', '#GUID', '#Blob', '#Pdb', '#JTD', '#Schema'].includes(s.name))) out.push('unusual metadata streams');
     return out;
   }
 
@@ -269,7 +269,7 @@ export class DotNet {
     else { const f = b.u16(o); maxStack = b.u16(o + 2); size = b.u32(o + 4); locTok = b.u32(o + 8); code = o + (f >> 12) * 4; init = !!(f & 0x10); more = !!(f & 8); }
     this.#generic = { type: m.type.generics, method: m.generics };
     const locals: string[] = [];
-    if (locTok >>> 24 === 0x11) { try { const c = new Cursor(this.blob(this.tables[17][(locTok & 0xffffff) - 1][0])); c.ru8(); const n = this.#compressed(c); for (let i = 0; i < n; i++) locals.push(this.sigType(c)); } catch { /* ignoré */ } }
+    if (locTok >>> 24 === 0x11) { try { const c = new Cursor(this.blob(this.tables[17][(locTok & 0xffffff) - 1][0])); c.ru8(); const n = this.#compressed(c); for (let i = 0; i < n; i++) locals.push(this.sigType(c)); } catch { /* ignored */ } }
     const eh: Body['eh'] = [];
     if (more) {
       let p = (code + size + 3) & ~3;
@@ -308,9 +308,9 @@ export class DotNet {
   }
   il(m: NetMethod): string {
     const b = this.body(m);
-    if (!b) return m.pinvoke ? `// P/Invoke ${m.pinvoke.module}!${m.pinvoke.name}` : '// pas de corps IL';
+    if (!b) return m.pinvoke ? `// P/Invoke ${m.pinvoke.module}!${m.pinvoke.name}` : '// no IL body';
     const L = (o: number) => `IL_${o.toString(16).padStart(4, '0')}`;
-    const out = [`// ${m.type.full}::${m.sig}`, `// taille ${b.size} o, pile max ${b.maxStack}`];
+    const out = [`// ${m.type.full}::${m.sig}`, `// size ${b.size} B, max stack ${b.maxStack}`];
     if (b.locals.length) out.push(`.locals ${b.init ? 'init ' : ''}(${b.locals.map((l, i) => `[${i}] ${l}`).join(', ')})`);
     for (const e of b.eh) out.push(`// .try ${L(e.tryStart)}-${L(e.tryEnd)} ${e.kind}${e.type ? ' ' + e.type : ''} ${L(e.hStart)}-${L(e.hEnd)}`);
     for (const i of b.ins) {
@@ -320,11 +320,11 @@ export class DotNet {
     return out.join('\n');
   }
 
-  /** C# reconstruit. */
+  /** Rebuilt C#. */
   csharp(m: NetMethod): string {
     const at = this.debugInfo?.points(m.token & 0xffffff).find((q) => q.line !== 0xfeefee), b = this.body(m), head = `${at ? `// ${this.debugInfo!.docs[at.doc - 1]?.name ?? '?'}:${at.line}\n` : ''}${m.sig}`;
     if (!b) return m.pinvoke ? `[DllImport("${m.pinvoke.module}", EntryPoint = "${m.pinvoke.name}")]\n${head};` : `${head};`;
-    try { return new CilDecompiler(this, m, b).run(head); } catch (e: any) { return `${head}\n{\n    // décompilation impossible (${e.message}) ; IL :\n${this.il(m).split('\n').map((l) => '    // ' + l).join('\n')}\n}`; }
+    try { return new CilDecompiler(this, m, b).run(head); } catch (e: any) { return `${head}\n{\n    // decompilation failed (${e.message}); IL:\n${this.il(m).split('\n').map((l) => '    // ' + l).join('\n')}\n}`; }
   }
   typeSource(t: NetType, withBodies = true): string {
     const acc = ['internal', 'public', 'public', 'private', 'protected', 'internal', 'private protected', 'protected internal'][t.flags & 7];
@@ -337,7 +337,7 @@ export class DotNet {
     if (t.kind === 'enum') { const u = t.fields.find((f) => f.name === 'value__'); out.push(`${acc} enum ${nm} : ${u?.type ?? 'int'}`, '{', ...t.fields.filter((f) => f.literal !== undefined).map((f) => `    ${f.name} = ${f.literal},`), '}'); return out.join('\n'); }
     if (t.kind === 'delegate') { const inv = t.methods.find((x) => x.name === 'Invoke'); out.push(`${acc} delegate ${inv?.ret ?? 'void'} ${nm}(${inv?.params.map((p) => `${p.type} ${p.name}`).join(', ') ?? ''});`); return out.join('\n'); }
     out.push(`${acc} ${abs}${t.kind} ${nm}${bases.length ? ' : ' + bases.join(', ') : ''}`, '{');
-    for (const f of t.fields) out.push(`    ${f.access} ${f.literal !== undefined ? 'const ' : f.isStatic ? 'static ' : ''}${f.flags & 0x20 && f.literal === undefined ? 'readonly ' : ''}${f.type} ${f.name}${f.literal !== undefined ? ` = ${f.literal}` : ''};${f.rva ? ` // données à RVA ${hex(f.rva)}` : ''}`);
+    for (const f of t.fields) out.push(`    ${f.access} ${f.literal !== undefined ? 'const ' : f.isStatic ? 'static ' : ''}${f.flags & 0x20 && f.literal === undefined ? 'readonly ' : ''}${f.type} ${f.name}${f.literal !== undefined ? ` = ${f.literal}` : ''};${f.rva ? ` // data at RVA ${hex(f.rva)}` : ''}`);
     if (t.fields.length) out.push('');
     for (const p of t.props) out.push(`    ${p.type} ${p.name} { ${[p.get && 'get;', p.set && 'set;'].filter(Boolean).join(' ')} }`);
     for (const e of t.events) out.push(`    event ${e.type} ${e.name};`);
@@ -367,12 +367,12 @@ const OPS = new Map<number, [string, string]>();
 const KEYWORDS = new Set('abstract as base bool break byte case catch char checked class const continue decimal default delegate do double else enum event explicit extern false finally fixed float for foreach goto if implicit in int interface internal is lock long namespace new null object operator out override params private protected public readonly ref return sbyte sealed short sizeof stackalloc static string struct switch this throw true try typeof uint ulong unchecked unsafe ushort using virtual void volatile while'.split(' '));
 class CilDecompiler {
   n: DotNet; m: NetMethod; b: Body; names: string[]; args: string[]; tmp = 0;
-  /** Type connu d'une expression (retour d'appel, champ, objet créé). */
+  /** Known type of an expression (call return, field, created object). */
   readonly ety = new Map<string, string>();
-  /** Positions de pile (bloc:rang) alimentées par des valeurs différentes selon le chemin. */
+  /** Stack positions (block:rank) fed by different values depending on the path. */
   readonly mixed = new Set<string>();
   readonly stable = new Set<string>(['this']);
-  /** Lectures de propriété encore sur la pile. */
+  /** Property reads still on the stack. */
   readonly getters = new Set<string>();
   carried = false; grew = false;
   constructor(n: DotNet, m: NetMethod, b: Body) {
@@ -403,29 +403,29 @@ class CilDecompiler {
         blocks.set(starts[s], this.block(starts[s], ins.slice(from, to), entry, starts[s + 1]));
       }
     };
-    // Variables écrites au plus une fois et jamais passées par adresse : leur nom vaut leur valeur
+    // Variables written at most once and never passed by address: their name stands for their value
     const wr = new Map<string, number>(), addr = new Set<string>(), bump = (k: string) => wr.set(k, (wr.get(k) ?? 0) + 1);
     for (const i of ins) { const q = i.op.match(/^(st|ld)(loc|arg)(a?)(?:\.(s|\d))?$/); if (!q) continue; const ix = q[4] !== undefined && q[4] !== 's' ? Number(q[4]) : i.arg, nm = q[2] === 'loc' ? this.names[ix] : this.args[ix]; if (!nm) continue; if (q[3]) addr.add(nm); else if (q[1] === 'st') { bump(nm); if (q[2] === 'arg') bump(nm); } }
     for (const nm of [...this.names, ...this.args]) if ((wr.get(nm) ?? 0) <= 1 && !addr.has(nm)) this.stable.add(nm);
     build();
-    // Une position en conflit peut en révéler d'autres : on recommence jusqu'à l'équilibre
+    // A conflicting position can reveal others: repeat until stable
     for (let g = 0; g < 6 && this.carried && this.grew; g++) { this.grew = false; build(); }
     const tries: TryRegion[] = [];
     const groups = new Map<string, Body['eh']>();
     for (const e of eh) { const k = `${e.tryStart}-${e.tryEnd}`; groups.set(k, [...(groups.get(k) ?? []), e]); }
     for (const g of [...groups.values()].sort((a, b) => (b[0].tryEnd - b[0].tryStart) - (a[0].tryEnd - a[0].tryStart))) {
-      const e0 = g[0], fin = g.find((e) => e.kind === 'finally' || e.kind === 'fault');
-      tries.push({ start: e0.tryStart, blocks: new Set(starts.filter((x) => x >= e0.tryStart && x < e0.tryEnd)), handlers: g.filter((e) => e.kind === 'catch' || e.kind === 'filter').map((e) => ({ head: e.kind === 'filter' ? 'catch (Exception ex) when (filtre)' : e.type === 'object' ? 'catch' : `catch (${e.type} ex)`, block: e.hStart })), fin: fin?.hStart });
+      const e0 = g[0], end = g.find((e) => e.kind === 'finally' || e.kind === 'fault');
+      tries.push({ start: e0.tryStart, blocks: new Set(starts.filter((x) => x >= e0.tryStart && x < e0.tryEnd)), handlers: g.filter((e) => e.kind === 'catch' || e.kind === 'filter').map((e) => ({ head: e.kind === 'filter' ? 'catch (Exception ex) when (filter)' : e.type === 'object' ? 'catch' : `catch (${e.type} ex)`, block: e.hStart })), end: end?.hStart });
     }
     const body = structure(blocks, 0, tries, { temps: /^s\d+_\d+$/, nullable: true }).map((l) => l.replace(/^(\s*)([\w.]+) = \2 ([+-]) 1;$/, '$1$2$3$3;').replace(/^(\s*)([\w.]+) = \2 ([-+*\/%&|^]|<<|>>) ([\w.]+|\([^()]*\));$/, '$1$2 $3= $4;'));
     if (/^return;$/.test(body[body.length - 1]?.trim() ?? '') && !/^\s/.test(body[body.length - 1])) body.pop();
     const used = new Set<number>();
     const text = body.join('\n'), temps = [...new Set(text.match(/\bs\d+_\d+\b/g) ?? [])];
     this.names.forEach((n, i) => { if (new RegExp(`\\b${n}\\b`).test(text)) used.add(i); });
-    return [head, '{', ...[...used].map((i) => `    ${this.b.locals[i]} ${this.names[i]};`), ...temps.map((x) => `    var ${x}; // valeur de pile`), ...(used.size + temps.length ? [''] : []), ...body.map((l) => (/^L\d+:/.test(l) ? l : '    ' + l)), '}'].join('\n');
+    return [head, '{', ...[...used].map((i) => `    ${this.b.locals[i]} ${this.names[i]};`), ...temps.map((x) => `    var ${x}; // stack value`), ...(used.size + temps.length ? [''] : []), ...body.map((l) => (/^L\d+:/.test(l) ? l : '    ' + l)), '}'].join('\n');
   }
   isEnum(t: string): boolean { let v = this.n.enumCache.get(t); if (v === undefined) { v = this.n.findType(t)?.kind === 'enum'; this.n.enumCache.set(t, v); } return v; }
-  /** Nature d'une expression simple : bool, nombre ou référence. */
+  /** Kind of a simple expression: bool, number or reference. */
   typeOf(x: string): 'bool' | 'num' | 'ref' | '?' {
     const kind = (t: string): 'bool' | 'num' | 'ref' | '?' => (t === 'bool' ? 'bool' : /^(s?byte|u?short|u?int|u?long|char|nint|nuint|float|double)$/.test(t) ? 'num' : /^(T|M)\d+$|\?/.test(t) ? '?' : this.isEnum(t) ? 'num' : 'ref');
     const et = this.ety.get(x);
@@ -445,21 +445,21 @@ class CilDecompiler {
   block(id: number, ins: Ins[], entry: Map<number, string[]>, nextOff?: number): SBlock {
     const st: string[] = [...(entry.get(id) ?? [])], out: string[] = [], n = this.n;
     let term: Term = nextOff !== undefined ? { k: 'goto', to: nextOff } : { k: 'end' };
-    const pop = () => st.pop() ?? 'pile';
+    const pop = () => st.pop() ?? 'stack';
     const P = (s: string) => (/^-?\d[\w.]*$|^"(?:[^"\\]|\\.)*"$/.test(s) ? s : /^[\w.$"'<>[\]]+(\(.*\))?$|^\(.*\)$/.test(s) && !/ (?:[-+*/%&|^<>=]|is|as) /.test(s) ? s : `(${s})`);
-    /** Fige les expressions à effets encore sur la pile avant une instruction. */
+    /** Freezes the side-effect expressions still on the stack before an instruction. */
     const bare = (x: string) => x.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)+'|\b\d[\w.]*/g, '0').replace(/\((?:s?byte|u?short|u?int|u?long|char|float|double|bool|nint|nuint)\)/g, '');
     const hasCall = (x: string) => { const b = bare(x); return /[\w>\]]\(|\bnew |\+\+|--|[^=!<>]=[^=]/.test(b); }, hasMem = (x: string) => /[\w)\]]\.[A-Za-z_]|\[|(?:^|[^\w)\] ] ?)\*[\w(]/.test(bare(x));
     const freeze = (i: number) => { const t = `tmp${++this.tmp}`; out.push(`var ${t} = ${st[i]};`); const ty = this.ety.get(st[i]); if (ty) this.ety.set(t, ty); st[i] = t; };
     const mention = (x: string, nm: string) => new RegExp(`(?<![\\w.])${nm.replace(/[^\w]/g, '')}(?!\\w)`).test(bare(x));
-    /** Avant une écriture en mémoire ou un appel : fige tout ce qui lit la mémoire ou appelle. */
+    /** Before a memory write or a call: freezes everything that reads memory or calls. */
     const spill = () => { for (let i = 0; i < st.length; i++) if (/^ref /.test(st[i]) ? hasCall(st[i]) : hasCall(st[i]) || hasMem(st[i])) freeze(i); };
-    /** Avant l'écriture d'une variable locale : fige ce qui dépend d'elle, et les appels antérieurs. */
+    /** Before writing a local variable: freezes what depends on it, and the earlier calls. */
     const spillLocal = (nm: string, v: string) => { const c = hasCall(v); for (let i = 0; i < st.length; i++) if (hasCall(st[i]) || mention(st[i], nm) && st[i] !== `ref ${nm}` || (c && hasMem(st[i]) && !/^ref /.test(st[i]))) freeze(i); };
     const bin = (o: string) => { const b = pop(), a = pop(); st.push(`${P(a)} ${o} ${P(b)}`); };
     const loc = (i: number) => this.names[i] ?? `loc${i}`, arg = (i: number) => this.args[i] ?? `arg${i}`;
     const fixed = (x: string) => this.stable.has(x) || /^(?:-?\d[\w.]*|0x[0-9a-f]+L?|"(?:[^"\\]|\\.)*"|null|true|false|tmp\d+|s\d+_\d+|ex|typeof\([^()]*\))$/.test(x) || (/^ref \w+$/.test(x));
-    /** Valeurs restées sur la pile : une valeur stable et commune à tous les chemins passe telle quelle, sinon une variable la porte. */
+    /** Values left on the stack: a stable value common to all paths goes through as is, otherwise a variable carries it. */
     const carry = (targets: number[]) => {
       if (!st.length) return;
       this.carried = true;
@@ -526,7 +526,7 @@ class CilDecompiler {
       else if (op === 'calli') { const inf = n.tokenInfo(a), f = pop(), args: string[] = []; for (let k = 0; k < (inf.sig?.params.length ?? 0); k++) args.unshift(pop()); const e = `${P(f)}(${args.join(', ')})`; if (inf.sig?.ret === 'void') { spill(); out.push(e + ';'); } else st.push(e); }
       else if (op === 'ret') { out.push(this.m.ret === 'void' ? 'return;' : `return ${this.m.ret === 'bool' && /^[01]$/.test(st[st.length - 1] ?? '') ? (pop() === '1' ? 'true' : 'false') : pop()};`); term = { k: 'end' }; }
       else if (op === 'throw') { out.push(`throw ${pop()};`); term = { k: 'end' }; } else if (op === 'rethrow') { out.push('throw;'); term = { k: 'end' }; }
-      else if (op === 'endfinally' || op === 'endfilter') { if (op === 'endfilter') out.push(`// filtre : ${pop()}`); term = { k: 'end' }; }
+      else if (op === 'endfinally' || op === 'endfilter') { if (op === 'endfilter') out.push(`// filter: ${pop()}`); term = { k: 'end' }; }
       else if (/^br(\.s)?$/.test(op)) { carry([a]); term = { k: 'goto', to: a }; } else if (/^leave/.test(op)) { st.length = 0; term = { k: 'goto', to: a }; }
       else if ((m = op.match(/^br(true|false)/))) { const c = truth(pop(), m[1] === 'false'); carry([a, nx]); term = { k: 'if', cond: c, then: a, else: nx }; }
       else if ((m = op.match(/^(beq|bge|bgt|ble|blt|bne)/))) { const c = cmp({ beq: '==', bge: '>=', bgt: '>', ble: '<=', blt: '<', bne: '!=' }[m[1] as 'beq']); carry([a, nx]); term = { k: 'if', cond: c, then: a, else: nx }; }
@@ -539,7 +539,7 @@ class CilDecompiler {
       else if (op === 'ceq') { const b = pop(), x = pop(); st.push(b === '0' && (/ (==|!=|<|>|<=|>=|is) /.test(x) || this.typeOf(x) === 'bool') ? truth(x, true) : `${P(x)} == ${P(b)}`); } else if (/^cgt/.test(op)) { const b = pop(), x = pop(); st.push(op === 'cgt.un' && (b === 'null' || b === '0') ? `${P(x)} != ${b}` : `${P(x)} > ${P(b)}`); } else if (/^clt/.test(op)) st.push(cmp('<'));
       else if ((m = op.match(/^conv\.(?:ovf\.)?(\w+?)(?:\.un)?$/))) { const ty: any = { i1: 'sbyte', i2: 'short', i4: 'int', i8: 'long', u1: 'byte', u2: 'ushort', u4: 'uint', u8: 'ulong', r4: 'float', r8: 'double', i: 'nint', u: 'nuint', r: 'double' }; const v = pop(); st.push(m[1] === 'i4' && /\.(Length|Count)$/.test(v) && !/ /.test(v) ? v : `(${ty[m[1]] ?? m[1]})${P(v)}`); }
       else if (op === 'ldstr') st.push(JSON.stringify(n.userString(a)));
-      else if (op === 'castclass' || op === 'unbox.any') st.push(`(${n.token(a)})${P(pop())}`); else if (op === 'unbox') st.push(`ref (${n.token(a)})${P(pop())}`); else if (op === 'isinst') { const ex = `${P(pop())} as ${n.token(a)}`; this.ety.set(ex, n.token(a)); st.push(ex); } else if (op === 'box') { /* transparent en C# */ }
+      else if (op === 'castclass' || op === 'unbox.any') st.push(`(${n.token(a)})${P(pop())}`); else if (op === 'unbox') st.push(`ref (${n.token(a)})${P(pop())}`); else if (op === 'isinst') { const ex = `${P(pop())} as ${n.token(a)}`; this.ety.set(ex, n.token(a)); st.push(ex); } else if (op === 'box') { /* transparent in C# */ }
       else if (op === 'ldfld' || op === 'ldflda') { const o = pop(), f = n.tokenInfo(a), ex = `${op === 'ldflda' ? 'ref ' : ''}${P(o.replace(/^ref /, ''))}.${f.name}`; if (f.ftype) this.ety.set(ex, f.ftype); st.push(ex); }
       else if (op === 'stfld') { const v = pop(), o = pop(), f = n.tokenInfo(a); spill(); out.push(`${P(o.replace(/^ref /, ''))}.${f.name} = ${f.ftype === 'bool' && /^[01]$/.test(v) ? (v === '1' ? 'true' : 'false') : v};`); }
       else if (op === 'ldsfld' || op === 'ldsflda') { const f = n.tokenInfo(a); const ex = `${op === 'ldsflda' ? 'ref ' : ''}${f.text}`; if (f.ftype) this.ety.set(ex, f.ftype); st.push(ex); } else if (op === 'stsfld') { const v = pop(), f = n.tokenInfo(a); spill(); out.push(`${f.text} = ${f.ftype === 'bool' && /^[01]$/.test(v) ? (v === '1' ? 'true' : 'false') : v};`); }

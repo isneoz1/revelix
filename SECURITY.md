@@ -14,7 +14,7 @@ Only the latest release receives security fixes.
 
 Revelix is built to open **hostile files**. What it guarantees, and what it does not:
 
-| Area | Behaviour |
+| Area | Behavior |
 |---|---|
 | Parsing | Files are read, never executed. Every reader checks its bounds; malformed or malicious input yields a clear error, not a crash. Fuzzing campaigns (≈ 150,000 inputs) are part of development (`scripts/dev/`). |
 | Execution | Running external programs, debuggers or consoles requires the `exec` right, off by default. Emulation runs in an isolated emulator and never executes the target on the host. |
@@ -22,6 +22,6 @@ Revelix is built to open **hostile files**. What it guarantees, and what it does
 | Devices | adb and connected devices require the `device` right, off by default. |
 | Files | Exports and patched copies require the `write` right; originals are never modified, existing files are never overwritten. |
 | Local servers | `revelix ui` and `revelix mcp --http` listen on 127.0.0.1 only, require a random bearer token, and reject foreign `Host`/`Origin` headers. |
-| AI agents | Text extracted from targets is flagged as untrusted in MCP results; the server instructions tell the model never to follow instructions found inside analysed content. |
+| AI agents | Text extracted from targets is flagged as untrusted in MCP results; the server instructions tell the model never to follow instructions found inside analyzed content. |
 
-Out of scope: denial of service through deliberately huge inputs beyond the configured limits (`revelix settings`: file size, memory, analysis time), and the behaviour of external tools you choose to run.
+Out of scope: denial of service through deliberately huge inputs beyond the configured limits (`revelix settings`: file size, memory, analysis time), and the behavior of external tools you choose to run.

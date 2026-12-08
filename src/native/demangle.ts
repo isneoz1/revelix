@@ -1,13 +1,13 @@
-// Démanglage : C++ Itanium, C++ MSVC, Rust (hérité et v0), D, et lecture partielle de Swift.
+// Demangling: Itanium C++, MSVC C++, Rust (legacy and v0), D, and partial reading of Swift.
 
 const cache = new Map<string, string | null>();
-/** Nom lisible, ou undefined si le nom n'est pas manglé. */
+/** Readable name, or undefined if the name is not mangled. */
 export function demangle(n: string): string | undefined {
   if (n.length < 3) return undefined;
   let r = cache.get(n);
   if (r === undefined) {
     r = null;
-    try { r = run(n); } catch { /* non reconnu */ }
+    try { r = run(n); } catch { /* not recognized */ }
     if (cache.size > 200_000) cache.clear();
     cache.set(n, r);
   }
@@ -26,7 +26,7 @@ function run(n: string): string | null {
   return null;
 }
 
-// ---------- Rust hérité ----------
+// ---------- Legacy Rust ----------
 function rustLegacy(s: string): string | null {
   let p = s.indexOf('_ZN') + 3;
   const parts: string[] = [];
@@ -115,14 +115,14 @@ function dlang(s: string): string | null {
   return parts.length ? parts.join('.') : null;
 }
 
-// ---------- Swift (lecture des identifiants) ----------
+// ---------- Swift (reading the identifiers) ----------
 function swift(s: string): string | null {
   let p = s.search(/\$[sS]|_T0/) + 2;
   if (s.startsWith('_T0')) p = 3;
   const words: string[] = [], ids: string[] = [];
   const std: Record<string, string> = { SS: 'String', Si: 'Int', Sb: 'Bool', Sd: 'Double', Sf: 'Float', Sa: 'Array', SD: 'Dictionary', Sq: 'Optional', Sg: '?', Su: 'UInt', SV: 'UnsafeRawPointer' };
   while (p < s.length) {
-    if (s[p] === '0' && /[a-zA-Z]/.test(s[p + 1] ?? '')) { // substitution de mots
+    if (s[p] === '0' && /[a-zA-Z]/.test(s[p + 1] ?? '')) { // word substitution
       p++;
       let id = '';
       while (p < s.length && /[a-zA-Z]/.test(s[p])) { const c = s[p++]; const w = words[c.toLowerCase().charCodeAt(0) - 97]; if (w) id += w; if (c >= 'A' && c <= 'Z') break; }
@@ -146,7 +146,7 @@ function swift(s: string): string | null {
     p++;
   }
   if (!ids.length) return null;
-  const K: [RegExp, string][] = [[/fC$/, '.init (allocateur)'], [/fc$/, '.init'], [/fD$/, '.deinit (désallocateur)'], [/fd$/, '.deinit'], [/vg$/, ' (lecture)'], [/vs$/, ' (écriture)'], [/vM$/, ' (modify)'], [/Wl$/, ' (accesseur de témoin)'], [/Ma$/, ' (accesseur de métadonnées)'], [/Mn$/, ' (descripteur de type)'], [/WP$/, ' (table de témoins)'], [/Mp$/, ' (descripteur de protocole)'], [/TA$/, ' (application partielle)'], [/U_$/, ' (fermeture)'], [/To$/, ' (@objc)']];
+  const K: [RegExp, string][] = [[/fC$/, '.init (allocator)'], [/fc$/, '.init'], [/fD$/, '.deinit (deallocator)'], [/fd$/, '.deinit'], [/vg$/, ' (getter)'], [/vs$/, ' (setter)'], [/vM$/, ' (modify)'], [/Wl$/, ' (witness table accessor)'], [/Ma$/, ' (metadata accessor)'], [/Mn$/, ' (type descriptor)'], [/WP$/, ' (witness table)'], [/Mp$/, ' (protocol descriptor)'], [/TA$/, ' (partial apply)'], [/U_$/, ' (closure)'], [/To$/, ' (@objc)']];
   return ids.filter((x, i) => i === 0 || x !== ids[i - 1]).join('.') + (K.find(([r]) => r.test(s))?.[1] ?? '');
 }
 
@@ -399,7 +399,7 @@ class Msvc {
     const a: string[] = [];
     if (this.eat('X')) return { text: 'void', ret, conv };
     while (this.p < this.s.length && this.c() !== '@' && this.c() !== 'Z') a.push(this.arg());
-    if (this.eat('Z')) { if (a.length && this.s[this.p - 2] !== '@') a.push('...'); else if (a.length) { /* spécification throw */ } }
+    if (this.eat('Z')) { if (a.length && this.s[this.p - 2] !== '@') a.push('...'); else if (a.length) { /* throw specification */ } }
     else this.eat('@');
     return { text: a.join(', '), ret, conv };
   }
@@ -459,7 +459,7 @@ class Msvc {
     return t.endsWith(']') ? `${t.replace(/(\[.*)$/, '')} (${sfx})${t.match(/(\[.*)$/)![1]}` : `${t}${q} ${sfx}${self}`;
   }
   tplArg(): string { return this.type(); }
-  /** Nom qualifié complet, opérateurs compris. */
+  /** Full qualified name, operators included. */
   qname(): string {
     let special = '';
     let ctor = 0;

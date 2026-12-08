@@ -1,4 +1,4 @@
-// Index des langages SLEIGH embarqués (tirés des .ldefs officiels de Ghidra 12.2).
+// Index of the embedded SLEIGH languages (taken from the official .ldefs of Ghidra 12.2).
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseXml, childrenOf, child, toXml, type XNode } from '../../util/xml.ts';
@@ -6,7 +6,7 @@ import { enginesDir } from '../../util/paths.ts';
 import { SlaReader, A, E } from './sla.ts';
 
 export interface Language {
-  id: string; // ex. x86:LE:64:default
+  id: string; // e.g. x86:LE:64:default
   processor: string;
   endian: 'LE' | 'BE';
   size: number;
@@ -41,12 +41,12 @@ export function languages(): Map<string, Language> {
 
 export function language(id: string): Language {
   const l = languages().get(id);
-  if (!l) throw new Error(`Langage SLEIGH inconnu : ${id}. Utilisez « revelix languages » pour la liste.`);
+  if (!l) throw new Error(`Unknown SLEIGH language: ${id}. Use “revelix languages” for the list.`);
   return l;
 }
 
 const PENTRY_OK = new Set(['minsize', 'maxsize', 'size', 'align', 'metatype', 'extension']);
-/** Adapte une spec 12.2 à ce que comprend le décompilateur embarqué (10.5). */
+/** Adapts a 12.2 spec to what the embedded decompiler (10.5) understands. */
 function downgradeSpec(n: XNode): XNode | null {
   if (n.name === 'rule' || n.name === 'internal_storage' || n.name === 'default_memory_blocks') return null;
   const attrs: Record<string, string> = { ...n.attrs };
@@ -57,7 +57,7 @@ function downgradeSpec(n: XNode): XNode | null {
   }
   let children = n.children.map(downgradeSpec).filter((x): x is XNode => !!x);
   if (n.name === 'group' || n.name === 'output') {
-    // Le moteur 10.5 exige des <pentry> distincts par taille ou type et interdit les jointures dans un groupe.
+    // The 10.5 engine requires distinct <pentry> per size or type and forbids joins in a group.
     const kept: XNode[] = [];
     for (const c of children) {
       if (c.name !== 'pentry') { kept.push(c); continue; }
@@ -70,14 +70,14 @@ function downgradeSpec(n: XNode): XNode | null {
       if (!kept.length) return null;
       if (kept.length === 1) return kept[0];
     }
-    // Les entrées typées (flottants) doivent précéder les entrées générales.
+    // Typed entries (floats) must precede the general entries.
     children = [...kept.filter((k) => k.attrs.metatype), ...kept.filter((k) => !k.attrs.metatype)];
   }
   return { ...n, attrs, children };
 }
 
 const regCache = new Map<string, Set<string>>();
-/** Noms des registres déclarés par un .sla (sans charger toute la grammaire). */
+/** Names of the registers declared by a .sla (without loading the whole grammar). */
 export function registerNames(sla: string): Set<string> {
   let set = regCache.get(sla);
   if (set) return set;
@@ -97,7 +97,7 @@ export function registerNames(sla: string): Set<string> {
 }
 const HEADS = new Set<number>(Object.entries(E).filter(([k]) => k.endsWith('_HEAD')).map(([, v]) => v));
 
-/** Retire les registres que le .sla ne connaît pas (versions 10.5 / 12.2 différentes). */
+/** Removes the registers that the .sla does not know (different 10.5 / 12.2 versions). */
 function dropUnknownRegisters(n: XNode, known: Set<string>): XNode | null {
   if (n.name === 'register' && n.attrs.name && !known.has(n.attrs.name)) return null;
   const children = n.children.map((c) => dropUnknownRegisters(c, known)).filter((x): x is XNode => !!x);
@@ -105,46 +105,46 @@ function dropUnknownRegisters(n: XNode, known: Set<string>): XNode | null {
   return { ...n, children };
 }
 
-/** Contenu d'un .pspec/.cspec compatible avec le décompilateur embarqué. */
+/** Content of a .pspec/.cspec compatible with the embedded decompiler. */
 export function engineSpec(file: string, sla: string): Buffer {
   const native = join(enginesDir(), 'ghidra', 'specs', file);
   const own = existsSync(native);
   let root = parseXml(readFileSync(own ? native : join(enginesDir(), 'sleigh', file), 'utf8'));
   if (!own) root = downgradeSpec(root)!;
   let out = toXml(dropUnknownRegisters(root, registerNames(sla))!);
-  // RISC-V : les registres de contrôle sont numérotés depuis 0 ; nommés, ils feraient passer les petites constantes pour des pointeurs.
+  // RISC-V: the control registers are numbered from 0; if named, they would make small constants look like pointers.
   if (/^RV(32|64)\.pspec$/.test(file)) out = out.replace(/<symbol\b[^>]*address="csreg:[^>]*?(?:\/>|>\s*<\/symbol>)/g, '');
   return Buffer.from(out);
 }
 let csrCache: Map<number, string> | undefined;
-/** Noms des registres de contrôle RISC-V. */
+/** Names of the RISC-V control registers. */
 export function riscvCsr(n: number): string | undefined {
-  if (!csrCache) { csrCache = new Map(); try { for (const m of readFileSync(join(enginesDir(), 'sleigh', 'RV64.pspec'), 'utf8').matchAll(/<symbol\s+name="([^"]+)"\s+address="csreg:0x([0-9a-fA-F]+)"/g)) if (!/h$/.test(m[1]) || !csrCache.has(parseInt(m[2], 16))) csrCache.set(parseInt(m[2], 16), m[1]); } catch { /* spécification absente */ } }
+  if (!csrCache) { csrCache = new Map(); try { for (const m of readFileSync(join(enginesDir(), 'sleigh', 'RV64.pspec'), 'utf8').matchAll(/<symbol\s+name="([^"]+)"\s+address="csreg:0x([0-9a-fA-F]+)"/g)) if (!/h$/.test(m[1]) || !csrCache.has(parseInt(m[2], 16))) csrCache.set(parseInt(m[2], 16), m[1]); } catch { /* missing specification */ } }
   return csrCache.get(n);
 }
 
 const spCache = new Map<string, string | undefined>();
-/** Registre de pile d'un langage, d'après sa spécification de compilateur. */
+/** Stack register of a language, according to its compiler specification. */
 export function stackRegister(id: string, compiler: string): string | undefined {
   const k = `${id}|${compiler}`;
-  if (!spCache.has(k)) { let r: string | undefined; try { const l = language(id), c = l.compilers.find((x) => x.id === compiler) ?? l.compilers[0]; r = readFileSync(join(enginesDir(), 'sleigh', c.spec), 'utf8').match(/<stackpointer\s[^>]*register="([^"]+)"/)?.[1]; } catch { /* spécification absente */ } spCache.set(k, r); }
+  if (!spCache.has(k)) { let r: string | undefined; try { const l = language(id), c = l.compilers.find((x) => x.id === compiler) ?? l.compilers[0]; r = readFileSync(join(enginesDir(), 'sleigh', c.spec), 'utf8').match(/<stackpointer\s[^>]*register="([^"]+)"/)?.[1]; } catch { /* missing specification */ } spCache.set(k, r); }
   return spCache.get(k);
 }
 
 const unCache = new Map<string, string[]>();
-/** Registres conservés par un appel, d'après la spécification du compilateur. */
+/** Registers preserved by a call, according to the compiler specification. */
 export function keptRegisters(id: string, compiler: string): string[] {
   const k = `${id}|${compiler}`;
   let r = unCache.get(k);
   if (!r) {
     r = [];
-    try { const l = language(id), c = l.compilers.find((x) => x.id === compiler) ?? l.compilers[0], x = readFileSync(join(enginesDir(), 'sleigh', c.spec), 'utf8'), d = x.match(/<default_proto>[\s\S]*?<\/default_proto>/)?.[0] ?? x; r = [...(d.match(/<unaffected>([\s\S]*?)<\/unaffected>/)?.[1] ?? '').matchAll(/<register\s+name="([^"]+)"/g)].map((m) => m[1]); } catch { /* spécification illisible */ }
+    try { const l = language(id), c = l.compilers.find((x) => x.id === compiler) ?? l.compilers[0], x = readFileSync(join(enginesDir(), 'sleigh', c.spec), 'utf8'), d = x.match(/<default_proto>[\s\S]*?<\/default_proto>/)?.[0] ?? x; r = [...(d.match(/<unaffected>([\s\S]*?)<\/unaffected>/)?.[1] ?? '').matchAll(/<register\s+name="([^"]+)"/g)].map((m) => m[1]); } catch { /* unreadable specification */ }
     unCache.set(k, r);
   }
   return r;
 }
 
-/** Définition de langage minimale pour un seul couple langage/compilateur. */
+/** Minimal language definition for a single language/compiler pair. */
 export const engineArchId = (l: Language) => `REA:${l.endian}:${l.size}:lang:c`;
 export function minimalLdefs(l: Language): Buffer {
   return Buffer.from(

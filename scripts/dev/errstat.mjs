@@ -4,7 +4,7 @@ const s = createSession({ db: ':memory:' }), x = s.open(process.argv[2]);
 const l = x.analysis.list.filter((f) => !f.isImport);
 const t0 = performance.now(), errs = new Map(), slow = []; let done = 0, warn = new Map();
 await Promise.all(l.map(async (f) => { const t = performance.now(); try { const r = await x.decompiler.decompile(f.addr, { timeoutMs: 90_000 }); for (const w of r.warnings) { const k = w.replace(/0x[0-9a-f]+/gi, 'X').replace(/\d+/g, 'N').slice(0, 90); warn.set(k, (warn.get(k) ?? 0) + 1); } } catch (e) { const k = e.message.replace(/F[0-9a-f]{4,}/g, 'F').replace(/0x[0-9a-f]+/g, 'X').replace(/\s+/g, ' ').slice(0, 140); const o = errs.get(k) ?? []; o.push(x.program.fmt(f.addr)); errs.set(k, o); } done++; }));
-console.log(process.argv[2].split('/').pop(), l.length, 'fonctions', Math.round(performance.now() - t0), 'ms');
+console.log(process.argv[2].split('/').pop(), l.length, 'functions', Math.round(performance.now() - t0), 'ms');
 for (const [k, v] of errs) console.log('  ERR', v.length, k, v.slice(0, 4).join(' '));
 for (const [k, v] of [...warn].sort((a, b) => b[1] - a[1]).slice(0, 12)) console.log('  avert.', v, k);
 process.exit(0);

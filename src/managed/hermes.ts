@@ -1,4 +1,4 @@
-// Bytecode Hermes (React Native) : fonctions, chaînes, désassemblage et pseudo-JavaScript.
+// Hermes bytecode (React Native): functions, strings, disassembly and pseudo-JavaScript.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { enginesDir } from '../util/paths.ts';
@@ -8,8 +8,10 @@ import type { TryRegion } from './structure.ts';
 let T: { table: [string, string, string][]; versions: Record<string, number[]> } | undefined;
 interface Op { name: string; types: string[]; size: number; str: number[]; fn: number[]; big: number[] }
 const SZ: Record<string, number> = { Reg8: 1, UInt8: 1, Addr8: 1, UInt16: 2, Reg32: 4, UInt32: 4, Imm32: 4, Addr32: 4, Double: 8 };
-/** Littéral d'expression régulière : « / » échappée seulement hors classe et si elle ne l'est pas déjà, fins de ligne
- *  écrites \n, motif vide (?:) — comme RegExp.prototype.toString. */
+/**
+ * Regular expression literal: “/” escaped only outside a class and if it is not escaped already, line ends
+ *  written \n, empty pattern (?:) — like RegExp.prototype.toString.
+ */
 export function regexLiteral(src: string, flags: string): string {
   let o = '', esc = false, cls = false;
   for (const ch of src) {
@@ -32,11 +34,11 @@ export class Hermes {
   readonly b: Buffer; version = 0; opVersion = 0; hash = ''; globalId = 0; funcs: HFunc[] = []; strings: string[] = []; identifiers = new Set<number>(); header: Record<string, number> = {}; warnings: string[] = []; #ops: Op[]; #arr = 0; #okey = 0; #oval = 0; #big: string[] = []; #shape = 0;
   constructor(b: Buffer) {
     this.b = b;
-    if (b.length < 128 || b.readBigUInt64LE(0) !== 0x1f1903c103bc1fc6n) throw new Error('Signature Hermes absente');
+    if (b.length < 128 || b.readBigUInt64LE(0) !== 0x1f1903c103bc1fc6n) throw new Error('Hermes signature missing');
     this.version = b.readUInt32LE(8);
     const o = opsFor(this.version);
     this.#ops = o.ops; this.opVersion = o.used;
-    if (o.used !== this.version) this.warnings.push(`table d'opcodes ${o.used} utilisée pour la version ${this.version}`);
+    if (o.used !== this.version) this.warnings.push(`opcode table ${o.used} used for version ${this.version}`);
     this.hash = b.toString('hex', 12, 32);
     const V = this.version, names = ['fileLength', 'globalCodeIndex', 'functionCount', 'stringKindCount', 'identifierCount', 'stringCount', 'overflowStringCount', 'stringStorageSize', ...(V >= 87 ? ['bigIntCount', 'bigIntStorageSize'] : []), 'regExpCount', 'regExpStorageSize', ...(V >= 97 ? ['literalValueBufferSize', 'objKeyBufferSize', 'objShapeTableCount', ...(V >= 98 ? ['numStringSwitchImms'] : [])] : ['arrayBufferSize', 'objKeyBufferSize', 'objValueBufferSize']), 'segmentID', 'cjsModuleCount', ...(V >= 84 ? ['functionSourceCount'] : []), 'debugInfoOffset'];
     names.forEach((n, i) => { this.header[n] = b.readUInt32LE(32 + i * 4); });
@@ -89,7 +91,7 @@ export class Hermes {
   *ins(f: HFunc): Generator<HIns> {
     for (let p = f.off, e = f.off + f.size; p < e;) {
       const code = this.b[p], op = this.#ops[code];
-      if (!op) throw new Error(`opcode ${code} inconnu à ${p - f.off}`);
+      if (!op) throw new Error(`unknown opcode ${code} at ${p - f.off}`);
       const a: number[] = [];
       let q = p + 1;
       for (const t of op.types) { a.push(t === 'Addr8' ? this.b.readInt8(q) : t === 'Addr32' || t === 'Imm32' ? this.b.readInt32LE(q) : t === 'Double' ? this.b.readDoubleLE(q) : t === 'UInt16' ? this.b.readUInt16LE(q) : t === 'Reg32' || t === 'UInt32' ? this.b.readUInt32LE(q) : this.b[q]); q += SZ[t]; }
@@ -97,7 +99,7 @@ export class Hermes {
       p = q;
     }
   }
-  /** Valeurs d'un tampon littéral (tableaux et objets). */
+  /** Values of a literal buffer (arrays and objects). */
   literals(base: 'arr' | 'key' | 'val', off: number, n: number): string[] {
     let p = (base === 'arr' ? this.#arr : base === 'key' ? this.#okey : this.#oval || this.#arr) + off;
     const out: string[] = [], b = this.b;
@@ -119,9 +121,9 @@ export class Hermes {
     }
     return out;
   }
-  fname(id: number): string { const f = this.funcs[id]; return f ? `${f.name || 'anonyme'}#${id}` : `fonction#${id}`; }
+  fname(id: number): string { const f = this.funcs[id]; return f ? `${f.name || 'anonymous'}#${id}` : `function#${id}`; }
   operand(i: HIns, k: number): string { const t = i.op.types[k], v = i.a[k]; if (i.op.str.includes(k)) return JSON.stringify(this.strings[v] ?? `?${v}`); if (i.op.fn.includes(k)) return this.fname(v); if (i.op.big.includes(k)) return this.#big[v] ?? `bigint#${v}`; if (t.startsWith('Reg')) return `r${v}`; if (t.startsWith('Addr')) return `L${i.pc + v}`; return String(v); }
-  disasm(f: HFunc): string { const L = new Set<number>(); const l: HIns[] = []; let err = ''; try { for (const i of this.ins(f)) { l.push(i); i.op.types.forEach((t, k) => { if (t.startsWith('Addr') && i.op.name !== 'SwitchImm') L.add(i.pc + i.a[k]); }); for (const x of this.switchOf(f, i)?.targets ?? []) L.add(x); } } catch (e: any) { err = `\n  ; ${e.message}`; } const hs = this.handlers(f); for (const h of hs) { L.add(h.target); } return `function ${this.fname(f.id)} (paramètres ${f.params}, registres ${f.frame}${f.strict ? ', strict' : ''})\n${l.map((i) => `${L.has(i.pc) ? `L${i.pc}:\n` : ''}  ${String(i.pc).padStart(5)} ${i.op.name.padEnd(24)} ${i.a.map((_, k) => this.operand(i, k)).join(', ')}`).join('\n')}${err}${hs.length ? '\n  gestionnaires : ' + hs.map((h) => `${h.start}..${h.end} → L${h.target}`).join(', ') : ''}`; }
+  disasm(f: HFunc): string { const L = new Set<number>(); const l: HIns[] = []; let err = ''; try { for (const i of this.ins(f)) { l.push(i); i.op.types.forEach((t, k) => { if (t.startsWith('Addr') && i.op.name !== 'SwitchImm') L.add(i.pc + i.a[k]); }); for (const x of this.switchOf(f, i)?.targets ?? []) L.add(x); } } catch (e: any) { err = `\n  ; ${e.message}`; } const hs = this.handlers(f); for (const h of hs) { L.add(h.target); } return `function ${this.fname(f.id)} (parameters ${f.params}, registers ${f.frame}${f.strict ? ', strict' : ''})\n${l.map((i) => `${L.has(i.pc) ? `L${i.pc}:\n` : ''}  ${String(i.pc).padStart(5)} ${i.op.name.padEnd(24)} ${i.a.map((_, k) => this.operand(i, k)).join(', ')}`).join('\n')}${err}${hs.length ? '\n  handlers: ' + hs.map((h) => `${h.start}..${h.end} → L${h.target}`).join(', ') : ''}`; }
   switchOf(f: HFunc, i: HIns): { min: number; targets: number[]; def: number } | null { if (i.op.name !== 'SwitchImm') return null; const at = (f.off + i.pc + i.a[1] + 3) & ~3, def = i.pc + i.a[2], min = i.a[3], max = i.a[4], targets: number[] = []; for (let k = 0; k <= max - min && k < 100000; k++) targets.push(i.pc + this.b.readInt32LE(at + k * 4)); return { min, targets, def }; }
 
   decompile(f: HFunc): string {
@@ -134,7 +136,7 @@ export class Hermes {
       for (let k = from; k < to; k++) {
         const i = list[k], nx = list[k + 1]?.pc ?? -1, nm = i.op.name, jt = i.op.types.findIndex((t) => t.startsWith('Addr')), sw = this.switchOf(f, i);
         if (sw) { const g = new Map<number, string[]>(); sw.targets.forEach((t, q) => { if (t !== sw.def) g.set(t, [...(g.get(t) ?? []), String(sw.min + q)]); }); rb.term = { k: 'switch', on: { def: [], uses: [i.a[0]], text: (a) => a[0] }, cases: [...g].map(([t, labels]) => ({ labels, to: t })), def: sw.def }; continue; }
-        // Suspension d'un générateur : « x = yield valeur », puis reprise au bloc indiqué
+        // Suspension of a generator: “x = yield value”, then resumption at the indicated block
         if (/^SaveGenerator/.test(nm) && list[k + 1]?.op.name === 'Ret') { const back = i.pc + i.a[jt], rg = at.get(back), res = rg !== undefined && list[rg].op.name === 'ResumeGenerator' ? list[rg].a[0] : -1; rb.ins.push({ def: res >= 0 ? [res] : [], uses: [list[k + 1].a[0]], need: [3], p: 3, effect: true, stmt: res < 0, text: (a) => (a[0] === 'undefined' ? 'yield' : `yield ${a[0]}`) + (res < 0 ? ';' : '') }); rb.term = { k: 'goto', to: back }; continue; }
         if (nm === 'ResumeGenerator') continue;
         if (/^JmpTrue(Long)?$/.test(nm) && list[k - 1]?.op.name === 'ResumeGenerator' && list[k - 1].a[1] === i.a[1]) { rb.term = { k: 'goto', to: nx }; continue; }
@@ -163,7 +165,7 @@ export class Hermes {
     const used = new Set<string>();
     for (const l of body) for (const m of l.matchAll(/(?<![\w.$"])r\d+\b/g)) used.add(m[0]);
     const ps = Array.from({ length: Math.max(0, f.params - 1) }, (_, k) => `a${k + 1}`);
-    return `${f.kind === 2 || list[0]?.op.name === 'StartGenerator' ? 'function* ' : 'function '}${(f.name || `anonyme_${f.id}`).replace(/[^\w$]/g, '_')}(${ps.join(', ')}) { // #${f.id}${f.strict ? ', strict' : ''}\n${used.size ? `    let ${[...used].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))).join(', ')};\n` : ''}${body.map((l) => '    ' + l).join('\n')}\n}`;
+    return `${f.kind === 2 || list[0]?.op.name === 'StartGenerator' ? 'function* ' : 'function '}${(f.name || `anonymous_${f.id}`).replace(/[^\w$]/g, '_')}(${ps.join(', ')}) { // #${f.id}${f.strict ? ', strict' : ''}\n${used.size ? `    let ${[...used].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))).join(', ')};\n` : ''}${body.map((l) => '    ' + l).join('\n')}\n}`;
   }
   #rins(f: HFunc, i: HIns): RIns | null {
     const n = i.op.name.replace(/(LongIndex|Long|L|Short)$/, (m, _p, off) => (off > 0 && !/^(Null|MovLong)$/.test(i.op.name) ? '' : m)), a = i.a, S = (k: number) => this.strings[a[k]] ?? '', R = (x: Partial<RIns> & { text: RIns['text'] }): RIns => ({ def: [a[0]], uses: [], ...x });
@@ -181,7 +183,7 @@ export class Hermes {
       case 'LoadConstUInt8': case 'LoadConstInt': case 'LoadConstDouble': return cst(Object.is(a[1], -0) ? '-0' : String(a[1]));
       case 'LoadConstString': return cst(JSON.stringify(S(1)));
       case 'LoadConstBigInt': return cst(this.operand(i, 1));
-      case 'LoadConstUndefined': return cst('undefined'); case 'LoadConstNull': return cst('null'); case 'LoadConstTrue': return cst('true'); case 'LoadConstFalse': return cst('false'); case 'LoadConstZero': return cst('0'); case 'LoadConstEmpty': return cst('/* vide */ undefined');
+      case 'LoadConstUndefined': return cst('undefined'); case 'LoadConstNull': return cst('null'); case 'LoadConstTrue': return cst('true'); case 'LoadConstFalse': return cst('false'); case 'LoadConstZero': return cst('0'); case 'LoadConstEmpty': return cst('/* empty */ undefined');
       case 'LoadThisNS': case 'CoerceThisNS': return cst('this');
       case 'GetGlobalObject': return cst('globalThis'); case 'GetNewTarget': return cst('new.target');
       case 'Negate': return un('-'); case 'Not': return un('!'); case 'BitNot': return un('~'); case 'TypeOf': return un('typeof '); case 'ToNumber': case 'ToNumeric': return un('+'); case 'ToInt32': return R({ uses: [a[1]], need: [6], p: 6, text: (x) => `${x[0]} | 0` }); case 'AddEmptyString': return R({ uses: [a[1]], need: [12], p: 12, text: (x) => `"" + ${x[0]}` });
@@ -199,10 +201,10 @@ export class Hermes {
       case 'NewObject': return R({ text: () => '{}' }); case 'NewObjectWithParent': return R({ uses: [a[1]], text: (x) => `Object.create(${x[0]})`, effect: true });
       case 'NewArray': return R({ text: () => (a[1] ? `new Array(${a[1]})` : '[]') });
       case 'NewArrayWithBuffer': return R({ text: () => { const v = this.literals('arr', a[3], a[2]); return `[${v.slice(0, 200).join(', ')}${v.length > 200 ? ', …' : ''}]`; } });
-      case 'NewObjectWithBuffer': return R({ text: () => { if (this.version >= 97) return '{ /* littéral */ }'; const ks = this.literals('key', a[3], a[2]), vs = this.literals('val', a[4], a[2]); return `{ ${ks.map((k, q) => `${/^"[A-Za-z_$][\w$]*"$/.test(k) ? k.slice(1, -1) : k}: ${vs[q] ?? '?'}`).join(', ')} }`; } });
+      case 'NewObjectWithBuffer': return R({ text: () => { if (this.version >= 97) return '{ /* literal */ }'; const ks = this.literals('key', a[3], a[2]), vs = this.literals('val', a[4], a[2]); return `{ ${ks.map((k, q) => `${/^"[A-Za-z_$][\w$]*"$/.test(k) ? k.slice(1, -1) : k}: ${vs[q] ?? '?'}`).join(', ')} }`; } });
       case 'CreateRegExp': return R({ text: () => regexLiteral(S(1), S(2)) });
       case 'CreateClosure': case 'CreateGeneratorClosure': case 'CreateAsyncClosure': case 'CreateGenerator': return R({ uses: [a[1]], text: () => `fn_${this.fname(a[2]).replace(/[^\w$]+/g, '_')}` });
-      case 'CreateEnvironment': case 'CreateFunctionEnvironment': return R({ text: () => `env${0}`, def: [a[0]] }); case 'CreateInnerEnvironment': return R({ uses: [a[1]], text: (x) => `nouvelEnv(${x[0]})` });
+      case 'CreateEnvironment': case 'CreateFunctionEnvironment': return R({ text: () => `env${0}`, def: [a[0]] }); case 'CreateInnerEnvironment': return R({ uses: [a[1]], text: (x) => `newEnv(${x[0]})` });
       case 'GetEnvironment': case 'GetParentEnvironment': return cst(`env_parent${a[a.length - 1]}`);
       case 'LoadFromEnvironment': return R({ uses: [a[1]], need: [18], p: 18, read: true, text: (x) => `${x[0]}.v${a[2]}` });
       case 'StoreToEnvironment': case 'StoreNPToEnvironment': return R({ def: [], uses: [a[0], a[2]], need: [18], stmt: true, effect: true, text: (x) => `${x[0]}.v${a[1]} = ${x[1]};` });
@@ -216,20 +218,20 @@ export class Hermes {
       case 'CreateThis': case 'CreateThisForNew': case 'CreateThisForSuper': return R({ uses: [a[1]], text: (x) => `Object.create(${x[0]})`, effect: true });
       case 'SelectObject': return R({ uses: [a[1], a[2]], text: (x) => (/^new /.test(x[1]) ? x[1] : `(${x[1]} ?? ${x[0]})`) });
       case 'ReifyArguments': case 'ReifyArgumentsLoose': case 'ReifyArgumentsStrict': return cst('arguments'); case 'GetArgumentsLength': return cst('arguments.length'); case 'GetArgumentsPropByVal': case 'GetArgumentsPropByValLoose': case 'GetArgumentsPropByValStrict': return R({ uses: [a[1]], read: true, p: 18, text: (x) => `arguments[${x[0]}]` });
-      case 'IteratorBegin': return R({ uses: [a[1]], need: [18], effect: true, def: [a[0]], text: (x) => `iterateur(${x[0]})` });
-      case 'IteratorNext': return R({ uses: [a[1]], effect: true, text: (x) => `suivant(${x[0]})` }); case 'IteratorClose': return R({ def: [], uses: [a[0]], stmt: true, effect: true, text: (x) => `fermer(${x[0]});` });
-      case 'GetPNameList': return R({ uses: [a[1]], def: [a[0]], effect: true, text: (x) => `cles(${x[0]})` }); case 'GetNextPName': return R({ uses: [a[1]], effect: true, text: (x) => `cleSuivante(${x[0]})` });
+      case 'IteratorBegin': return R({ uses: [a[1]], need: [18], effect: true, def: [a[0]], text: (x) => `iterator(${x[0]})` });
+      case 'IteratorNext': return R({ uses: [a[1]], effect: true, text: (x) => `next(${x[0]})` }); case 'IteratorClose': return R({ def: [], uses: [a[0]], stmt: true, effect: true, text: (x) => `close(${x[0]});` });
+      case 'GetPNameList': return R({ uses: [a[1]], def: [a[0]], effect: true, text: (x) => `keys(${x[0]})` }); case 'GetNextPName': return R({ uses: [a[1]], effect: true, text: (x) => `nextKey(${x[0]})` });
       case 'ThrowIfEmpty': return R({ uses: [a[1]], text: (x) => x[0], effect: true }); case 'DirectEval': return R({ uses: [a[1]], effect: true, text: (x) => `eval(${x[0]})` });
       case 'StartGenerator': case 'CompleteGenerator': case 'AsyncBreakCheck': case 'ProfilePoint': case 'ThrowIfHasRestrictedGlobalProperty': return null;
-      case 'ResumeGenerator': return R({ text: () => 'reprise()', effect: true, def: [a[0]] });
-      case 'SaveGenerator': return R({ def: [], stmt: true, effect: true, text: () => `/* yield : reprise à L${i.pc + a[0]} */` });
+      case 'ResumeGenerator': return R({ text: () => 'resume()', effect: true, def: [a[0]] });
+      case 'SaveGenerator': return R({ def: [], stmt: true, effect: true, text: () => `/* yield: resumption at L${i.pc + a[0]} */` });
       case 'Debugger': return R({ def: [], stmt: true, effect: true, text: () => 'debugger;' });
     }
     const regs = i.op.types.map((t, k) => (t.startsWith('Reg') ? k : -1)).filter((k) => k >= 0);
     return R({ def: regs.length && regs[0] === 0 ? [a[0]] : [], uses: regs.slice(regs[0] === 0 ? 1 : 0).map((k) => a[k]), effect: true, text: (x) => { let k = 0; return `${i.op.name}(${i.op.types.map((t, q) => (q === 0 && t.startsWith('Reg') ? '' : t.startsWith('Reg') ? x[k++] : this.operand(i, q))).filter(Boolean).join(', ')})`; } });
   }
-  calls(f: HFunc): number[] { const s = new Set<number>(); try { for (const i of this.ins(f)) for (const k of i.op.fn) s.add(i.a[k]); } catch { /* partiel */ } return [...s]; }
-  /** Fonctions utilisant une chaîne. */
-  usesOf(pred: (s: string) => boolean): { f: HFunc; s: string }[] { const want = new Set<number>(); this.strings.forEach((s, i) => { if (pred(s)) want.add(i); }); const out: { f: HFunc; s: string }[] = []; for (const f of this.funcs) { const seen = new Set<number>(); try { for (const i of this.ins(f)) for (const k of i.op.str) if (want.has(i.a[k]) && !seen.has(i.a[k])) { seen.add(i.a[k]); out.push({ f, s: this.strings[i.a[k]] }); } } catch { /* partiel */ } } return out; }
+  calls(f: HFunc): number[] { const s = new Set<number>(); try { for (const i of this.ins(f)) for (const k of i.op.fn) s.add(i.a[k]); } catch { /* partial */ } return [...s]; }
+  /** Functions using a string. */
+  usesOf(pred: (s: string) => boolean): { f: HFunc; s: string }[] { const want = new Set<number>(); this.strings.forEach((s, i) => { if (pred(s)) want.add(i); }); const out: { f: HFunc; s: string }[] = []; for (const f of this.funcs) { const seen = new Set<number>(); try { for (const i of this.ins(f)) for (const k of i.op.str) if (want.has(i.a[k]) && !seen.has(i.a[k])) { seen.add(i.a[k]); out.push({ f, s: this.strings[i.a[k]] }); } } catch { /* partial */ } } return out; }
 }
 export const isHermes = (b: Uint8Array) => b.length > 8 && Buffer.from(b.buffer, b.byteOffset, 8).readBigUInt64LE(0) === 0x1f1903c103bc1fc6n;

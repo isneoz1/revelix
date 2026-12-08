@@ -1,7 +1,8 @@
-// Fichiers DEX (Android) : lecture complète, smali, références croisées.
+// DEX files (Android): complete reading, smali, cross-references.
 import { mutf8, javaType, splitDesc } from '../managed/javaclass.ts';
+import { plural } from '../util/cut.ts';
 
-/** [nom, format] par opcode. */
+/** [name, format] per opcode. */
 export const DOPS: [string, string][] = [];
 {
   const F = '10x'; for (let i = 0; i < 256; i++) DOPS[i] = [`unused-${i.toString(16).padStart(2, '0')}`, F];
@@ -36,7 +37,7 @@ export class Dex {
   constructor(data: Uint8Array, name = 'classes.dex') {
     const b = (this.b = Buffer.isBuffer(data) ? data : Buffer.from(data.buffer, data.byteOffset, data.byteLength));
     this.name = name;
-    if (b.toString('latin1', 0, 4) !== 'dex\n') throw new Error(b.toString('latin1', 0, 4) === 'cdex' ? 'Compact DEX (cdex) : extrayez le DEX standard du VDEX' : 'Signature DEX absente');
+    if (b.toString('latin1', 0, 4) !== 'dex\n') throw new Error(b.toString('latin1', 0, 4) === 'cdex' ? 'Compact DEX (cdex): extract the standard DEX from the VDEX' : 'DEX signature missing');
     this.version = b.toString('latin1', 4, 7);
     const u = (o: number) => b.readUInt32LE(o);
     this.nStrings = u(56); this.#so = u(60); this.nTypes = u(64); this.#to = u(68); this.nProtos = u(72); this.#po = u(76); this.nFields = u(80); this.#fo = u(84); this.nMethods = u(88); this.#mo = u(92); this.nClasses = u(96); this.#co = u(100);
@@ -95,12 +96,12 @@ export class Dex {
       case 0x1e: return [null, p];
       case 0x1f: return [!!a, p];
     }
-    throw new Error(`valeur encodée ${t}`);
+    throw new Error(`encoded value ${t}`);
   }
   #arr(p: number): [any[], number] { let n: number; [n, p] = this.uleb(p); const r: any[] = []; for (let i = 0; i < n; i++) { let v: any; [v, p] = this.#val(p); r.push(v); } return [r, p]; }
   encodedArray(o: number): any[] { try { return this.#arr(o)[0]; } catch { return []; } }
   #ann(p: number): [{ type: string; values: [string, any][] }, number] { let t: number, n: number; [t, p] = this.uleb(p); [n, p] = this.uleb(p); const values: [string, any][] = []; for (let i = 0; i < n; i++) { let k: number, v: any; [k, p] = this.uleb(p); [v, p] = this.#val(p); values.push([this.str(k), v]); } return [{ type: this.type(t), values }, p]; }
-  annSet(o: number): Ann[] { if (!o) return []; const r: Ann[] = []; try { const n = this.b.readUInt32LE(o); for (let i = 0; i < n && i < 1000; i++) { const p = this.b.readUInt32LE(o + 4 + i * 4); const [a] = this.#ann(p + 1); r.push({ vis: this.b[p], ...a }); } } catch { /* annotation illisible */ } return r; }
+  annSet(o: number): Ann[] { if (!o) return []; const r: Ann[] = []; try { const n = this.b.readUInt32LE(o); for (let i = 0; i < n && i < 1000; i++) { const p = this.b.readUInt32LE(o + 4 + i * 4); const [a] = this.#ann(p + 1); r.push({ vis: this.b[p], ...a }); } } catch { /* unreadable annotation */ } return r; }
   annotations(c: DClass): { cls: Ann[]; fields: Map<number, Ann[]>; methods: Map<number, Ann[]>; params: Map<number, Ann[][]> } {
     const r = { cls: [] as Ann[], fields: new Map<number, Ann[]>(), methods: new Map<number, Ann[]>(), params: new Map<number, Ann[][]>() };
     if (!c.annOff) return r;
@@ -137,7 +138,7 @@ export class Dex {
     for (let pc = 0; pc < n;) {
       const w = u(pc), op = w & 0xff, A8 = w >> 8, A4 = (w >> 8) & 15, B4 = w >> 12;
       if (op === 0 && A8) {
-        // Données de switch ou de tableau
+        // Switch or array data
         if (w === 0x0100) { pc += 4 + u(pc + 1) * 2; continue; }
         if (w === 0x0200) { pc += 2 + u(pc + 1) * 4; continue; }
         if (w === 0x0300) { pc += 4 + ((u(pc + 1) * b.readUInt32LE(base + pc * 2 + 4) + 1) >> 1); continue; }
@@ -182,7 +183,7 @@ export class Dex {
     }
     return out;
   }
-  /** Informations de débogage : noms de paramètres, variables, lignes. */
+  /** Debug information: parameter names, variables, lines. */
   debug(m: DMethod, code: DCode): { params: (string | null)[]; lines: Map<number, number>; locals: { reg: number; name: string; type: string; sig?: string; start: number; end: number }[] } {
     const r = { params: [] as (string | null)[], lines: new Map<number, number>(), locals: [] as { reg: number; name: string; type: string; sig?: string; start: number; end: number }[] };
     if (!code.debugOff || code.debugOff >= this.b.length) return r;
@@ -208,7 +209,7 @@ export class Dex {
         else if (o >= 10) { const a = o - 10; pc += Math.floor(a / 15); line += -4 + (a % 15); r.lines.set(pc, line); }
       }
       for (const l of live.values()) r.locals.push(l);
-    } catch { /* informations incomplètes */ }
+    } catch { /* incomplete information */ }
     return r;
   }
   refStr(i: DIns): string {
@@ -254,7 +255,7 @@ export class Dex {
           const ops = [...regs, ...(i.lit !== undefined ? [(i.lit < 0n ? '-0x' + (-i.lit).toString(16) : '0x' + i.lit.toString(16)) + (i.name.includes('wide') ? 'L' : '')] : []), ...(i.idx !== undefined ? [this.refStr(i)] : []), ...(i.target !== undefined ? [lab.get(i.target)!] : [])];
           out.push(`    ${i.name} ${ops.join(', ')}`.trimEnd());
           if (i.sw) out.push(...i.sw.keys.map((x, n) => `        # ${x} -> ${lab.get(i.sw!.targets[n])}`));
-          if (i.arr) out.push(`        # ${i.arr.n} éléments de ${i.arr.width} octet(s) : ${i.arr.data.subarray(0, 48).toString('hex')}${i.arr.data.length > 48 ? '…' : ''}`);
+          if (i.arr) out.push(`        # ${plural(i.arr.n, 'element')} of ${plural(i.arr.width, 'byte')}: ${i.arr.data.subarray(0, 48).toString('hex')}${i.arr.data.length > 48 ? '…' : ''}`);
         }
         if (lab.has(k.size)) out.push(`    ${lab.get(k.size)}`);
         for (const t of k.tries) for (const h of t.handlers) out.push(`    ${h.type ? `.catch ${h.type}` : '.catchall'} {${lab.get(t.start)} .. ${lab.get(t.end)}} ${lab.get(h.addr)}`);
@@ -263,7 +264,7 @@ export class Dex {
     }
     return out.join('\n');
   }
-  /** Index inverse : méthode, champ, chaîne ou type → utilisations. */
+  /** Reverse index: method, field, string or type → uses. */
   get xrefs() {
     if (this.#xr) return this.#xr;
     const x = (this.#xr = new Map<string, { cls: DClass; m: DMethod; pc: number }[]>());
@@ -286,4 +287,4 @@ export class Dex {
   strings(): string[] { return Array.from({ length: this.nStrings }, (_, i) => this.str(i)); }
 }
 export const dotted = (d: string) => javaType(d);
-export const prettyMethod = (m: { cls: string; name: string; desc: string }) => { const d = splitDesc(m.desc); return `${javaType(m.cls)}.${m.name}(${d.params.map(javaType).join(', ')}) : ${javaType(d.ret)}`; };
+export const prettyMethod = (m: { cls: string; name: string; desc: string }) => { const d = splitDesc(m.desc); return `${javaType(m.cls)}.${m.name}(${d.params.map(javaType).join(', ')}): ${javaType(d.ret)}`; };

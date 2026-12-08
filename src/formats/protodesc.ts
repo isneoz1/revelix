@@ -1,4 +1,4 @@
-// Descripteurs protobuf (FileDescriptorProto) enfouis dans un binaire → fichiers .proto.
+// Protobuf descriptors (FileDescriptorProto) embedded in a binary → .proto files.
 import { Bin } from '../util/bin.ts';
 
 interface Raw { f: number; w: number; v: bigint; b: Buffer }
@@ -25,7 +25,7 @@ interface Msg { name: string; fields: Fld[]; nested: Msg[]; enums: En[]; oneofs:
 interface En { name: string; values: [string, number][] }
 interface Svc { name: string; methods: { name: string; in: string; out: string; cs: boolean; ss: boolean }[] }
 const S = (l: Raw[], f: number) => l.find((x) => x.f === f && x.w === 2)?.b.toString('utf8') ?? '', N = (l: Raw[], f: number) => Number(BigInt.asIntN(64, l.find((x) => x.f === f && x.w === 0)?.v ?? 0n)), M = (l: Raw[], f: number) => l.filter((x) => x.f === f && x.w === 2).map((x) => x.b);
-const bad = (): never => { throw new Error('descripteur incohérent'); };
+const bad = (): never => { throw new Error('inconsistent descriptor'); };
 function fld(b: Buffer): Fld { const l = fields(b) ?? bad(), o = M(l, 8)[0], ol = o ? fields(o) ?? [] : []; const name = S(l, 1); if (!/^[A-Za-z_]\w*$/.test(name)) bad(); const pk = ol.find((x) => x.f === 2 && x.w === 0); return { name, num: N(l, 3), label: N(l, 4), type: N(l, 5), tname: S(l, 6), def: S(l, 7), oneof: l.some((x) => x.f === 9) ? N(l, 9) : -1, json: S(l, 10), p3opt: !!N(l, 17), packed: pk ? !!pk.v : undefined, extendee: S(l, 2), deprecated: !!N(ol, 3) }; }
 function en(b: Buffer): En { const l = fields(b) ?? bad(); return { name: S(l, 1), values: M(l, 2).map((v) => { const q = fields(v) ?? bad(); return [S(q, 1), N(q, 2) | 0]; }) }; }
 function msg(b: Buffer, depth = 0): Msg { const l = fields(b) ?? bad(); if (depth > 30) bad(); const opt = M(l, 7)[0]; return { name: S(l, 1), fields: M(l, 2).map(fld), nested: M(l, 3).map((x) => msg(x, depth + 1)), enums: M(l, 4).map(en), ext: M(l, 6).map(fld), oneofs: M(l, 8).map((x) => S(fields(x) ?? bad(), 1)), mapEntry: opt ? !!N(fields(opt) ?? [], 7) : false, ranges: M(l, 9).map((x) => { const q = fields(x) ?? bad(); return [N(q, 1), N(q, 2)]; }) }; }
@@ -44,7 +44,7 @@ export function parseDescriptor(b: Buffer): ProtoFile | null {
     return { name, pkg: S(l, 2), deps: M(l, 3).map((x) => x.toString('utf8')), messages: M(l, 4).map((x) => msg(x)), enums: M(l, 5).map(en), services: M(l, 6).map((x) => { const q = fields(x) ?? bad(); return { name: S(q, 1), methods: M(q, 2).map((m) => { const z = fields(m) ?? bad(); return { name: S(z, 1), in: S(z, 2), out: S(z, 3), cs: !!N(z, 5), ss: !!N(z, 6) }; }) }; }), extensions: M(l, 7).map(fld), syntax: S(l, 12) || 'proto2', options };
   } catch { return null; }
 }
-/** Plus long préfixe valide commençant par le champ « name ». */
+/** Longest valid prefix starting with the “name” field. */
 function carve(d: Buffer, at: number): ProtoFile | null {
   let o = at, best = -1, n = 0;
   const vi = (): number => { let v = 0, s = 1; for (let i = 0; i < 6; i++) { if (o >= d.length) return -1; const c = d[o++]; v += (c & 0x7f) * s; if (c < 0x80) return v; s *= 128; } return -1; };
@@ -68,7 +68,7 @@ export function descriptors(chunks: Buffer[], gunzip: (b: Buffer) => Buffer | nu
       const end = i + 6;
       for (let len = 7; len < 250; len++) { const s = end - len; if (s < 2) break; const c = d[s]; if (!(c === 0x2e || c === 0x2f || c === 0x5f || c === 0x2d || (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a))) break; if (len < 128 ? d[s - 1] === len && d[s - 2] === 0x0a : d[s - 2] === ((len & 0x7f) | 0x80) && d[s - 1] === len >> 7 && d[s - 3] === 0x0a) { put(carve(d, len < 128 ? s - 2 : s - 3)); break; } }
     }
-    // Go (anciens générateurs) : descripteur compressé en gzip
+    // Go (old generators): gzip-compressed descriptor
     let n = 0;
     for (let i = d.indexOf(Buffer.from([0x1f, 0x8b, 0x08])); i >= 0 && n < 3000; i = d.indexOf(Buffer.from([0x1f, 0x8b, 0x08]), i + 1), n++) { const z = gunzip(d.subarray(i, i + (1 << 20))); if (z && z[0] === 0x0a) put(parseDescriptor(z)); }
   }
@@ -85,7 +85,7 @@ export function protoSource(f: ProtoFile): string {
     const body: string[] = [], done = new Set<Fld>();
     for (const e of m.enums) body.push(enumText(e, ind + '  '));
     for (const n of m.nested) if (!n.mapEntry) body.push(msgText(n, ind + '  '));
-    for (const x of m.fields) { if (done.has(x)) continue; if (x.oneof >= 0 && !x.p3opt) { const l = m.fields.filter((q) => q.oneof === x.oneof && !q.p3opt); l.forEach((q) => done.add(q)); body.push(`${ind}  oneof ${m.oneofs[x.oneof] ?? 'choix'} {\n${l.map((q) => one(q, m, ind + '    ', true)).join('\n')}\n${ind}  }`); } else body.push(one(x, m, ind + '  ')); }
+    for (const x of m.fields) { if (done.has(x)) continue; if (x.oneof >= 0 && !x.p3opt) { const l = m.fields.filter((q) => q.oneof === x.oneof && !q.p3opt); l.forEach((q) => done.add(q)); body.push(`${ind}  oneof ${m.oneofs[x.oneof] ?? 'choice'} {\n${l.map((q) => one(q, m, ind + '    ', true)).join('\n')}\n${ind}  }`); } else body.push(one(x, m, ind + '  ')); }
     for (const [a, b] of m.ranges) body.push(`${ind}  reserved ${a}${b - 1 > a ? ` to ${b - 1}` : ''};`);
     return `${ind}message ${m.name} {${body.length ? '\n' + body.join('\n') + '\n' + ind : ''}}`;
   };

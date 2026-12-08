@@ -1,7 +1,7 @@
-// Disposition de l'en-tête des données d'installation d'Inno Setup, par identifiant « Inno Setup Setup Data (x) ».
-// Extraite automatiquement de Shared.Struct.pas / Struct.pas et Compression.Base.pas de chaque version publiée de
-// jrsoftware/issrc (Inno Setup, Copyright (C) 1997-2026 Jordan Russell, Martijn Laan ; licence d'Inno Setup) :
-// chaînes Unicode puis ANSI de TSetupHeader, compteurs d'entrées, en-tête de chiffrement, taille stockée des blocs.
+// Layout of the Inno Setup installation data header, per “Inno Setup Setup Data (x)” identifier.
+// Extracted automatically from Shared.Struct.pas / Struct.pas and Compression.Base.pas of each published version of
+// jrsoftware/issrc (Inno Setup, Copyright (C) 1997-2026 Jordan Russell, Martijn Laan; Inno Setup license):
+// Unicode then ANSI strings of TSetupHeader, entry counts, encryption header, stored size of the blocks.
 export interface InnoLayout { tag: string; strings: string[]; ansi: string[]; counts: string[]; encryption: boolean; stored64: boolean }
 export const INNO_LAYOUTS: Record<string, InnoLayout> = {
   "5.4.2": { tag: "is-5_4_3", strings: ["AppName","AppVerName","AppId","AppCopyright","AppPublisher","AppPublisherURL","AppSupportPhone","AppSupportURL","AppUpdatesURL","AppVersion","DefaultDirName","DefaultGroupName","BaseFilename","UninstallFilesDir","UninstallDisplayName","UninstallDisplayIcon","AppMutex","DefaultUserInfoName","DefaultUserInfoOrg","DefaultUserInfoSerial","AppReadmeFile","AppContact","AppComments","AppModifyPath","CreateUninstallRegKey","Uninstallable"], ansi: ["LicenseText","InfoBeforeText","InfoAfterText","CompiledCodeText"], counts: ["NumLanguageEntries","NumCustomMessageEntries","NumPermissionEntries","NumTypeEntries","NumComponentEntries","NumTaskEntries","NumDirEntries","NumFileEntries","NumFileLocationEntries","NumIconEntries","NumIniEntries","NumRegistryEntries","NumInstallDeleteEntries","NumUninstallDeleteEntries","NumRunEntries","NumUninstallRunEntries"], encryption: false, stored64: false },

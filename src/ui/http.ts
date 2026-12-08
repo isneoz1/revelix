@@ -1,4 +1,4 @@
-// Serveur local : MCP sur HTTP (« streamable ») et interface web. Boucle locale, jeton, contrôle Host/Origin.
+// Local server: MCP over HTTP (“streamable”) and web interface. Loopback, token, Host/Origin check.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, realpathSync } from 'node:fs';
@@ -18,18 +18,18 @@ const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js
 const MAX_BODY = 8 << 20, maxUpload = () => Number(process.env.REVELIX_MAX_FILE) || 2 ** 31 - 1;
 const json = (_k: string, v: any) => (typeof v === 'bigint' ? '0x' + v.toString(16) : v instanceof Uint8Array ? Buffer.from(v).toString('hex') : v);
 
-/** Jeton d'accès, conservé d'une fois sur l'autre. */
+/** Access token, kept from one run to the next. */
 export function httpToken(): string {
   if (process.env.REVELIX_TOKEN) return process.env.REVELIX_TOKEN;
   const f = join(dataDir(), 'http-token');
-  try { const s = readFileSync(f, 'utf8').trim(); if (s.length >= 32) return s; } catch { /* créé ci-dessous */ }
+  try { const s = readFileSync(f, 'utf8').trim(); if (s.length >= 32) return s; } catch { /* created below */ }
   const s = randomBytes(24).toString('base64url');
   writeFileSync(f, s, { mode: 0o600 });
   return s;
 }
-export const webDir = () => { for (const d of ['./web/', '../ui/web/', '../src/ui/web/']) { const p = fileURLToPath(new URL(d, import.meta.url)); if (existsSync(join(p, 'index.html'))) return p; } throw new Error('Fichiers de l’interface web introuvables'); };
+export const webDir = () => { for (const d of ['./web/', '../ui/web/', '../src/ui/web/']) { const p = fileURLToPath(new URL(d, import.meta.url)); if (existsSync(join(p, 'index.html'))) return p; } throw new Error('Web interface files not found'); };
 function body(req: IncomingMessage, max: number): Promise<Buffer> {
-  return new Promise((res, rej) => { const l: Buffer[] = []; let n = 0; req.on('data', (d: Buffer) => { n += d.length; if (n > max) { rej(new InputError('Contenu trop volumineux.')); req.destroy(); return; } l.push(d); }); req.on('end', () => res(Buffer.concat(l))); req.on('error', rej); });
+  return new Promise((res, rej) => { const l: Buffer[] = []; let n = 0; req.on('data', (d: Buffer) => { n += d.length; if (n > max) { rej(new InputError('Content too large.')); req.destroy(); return; } l.push(d); }); req.on('end', () => res(Buffer.concat(l))); req.on('error', rej); });
 }
 const same = (a: string, b: string) => { const h = (s: string) => createHash('sha256').update(s).digest(); return timingSafeEqual(h(a), h(b)); };
 
@@ -49,7 +49,7 @@ export async function serveHttp(srv: McpServer, reg: Registry, session: Session,
     if (req.method === 'DELETE') { head(res, 200, 'text/plain'); res.end(); return; }
     if (req.method !== 'POST') { head(res, 405, 'text/plain'); res.end(); return; }
     let msg: any;
-    try { msg = JSON.parse((await body(req, MAX_BODY)).toString('utf8')); } catch { send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'JSON invalide' } }); return; }
+    try { msg = JSON.parse((await body(req, MAX_BODY)).toString('utf8')); } catch { send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Invalid JSON' } }); return; }
     const list = Array.isArray(msg) ? msg : [msg], expects = list.filter((m) => m?.id !== undefined && m?.method !== undefined).length;
     if (!expects) { for (const m of list) await srv.handle(m, () => undefined); head(res, 202, 'text/plain'); res.end(); return; }
     const sid: Record<string, string> = list.some((m) => m?.method === 'initialize') ? { 'mcp-session-id': randomBytes(16).toString('hex') } : {};
@@ -88,30 +88,30 @@ export async function serveHttp(srv: McpServer, reg: Registry, session: Session,
   const browse = (d: string) => {
     const root = d ? resolve(d) : homedir(), real = realpathSync(session.path(root));
     const l = readdirSync(real, { withFileTypes: true }).map((e) => { let dirE = e.isDirectory(), size = 0; try { const s = statSync(join(real, e.name)); dirE = s.isDirectory(); size = s.size; } catch { return null; } return { name: e.name, dir: dirE, size }; }).filter((x): x is { name: string; dir: boolean; size: number } => !!x && !/^(\$|System Volume)/.test(x.name)).sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
-    return { path: real, parent: dirname(real) !== real ? dirname(real) : '', sep: process.platform === 'win32' ? '\\' : '/', roots: process.platform === 'win32' ? 'CDEFGHIJ'.split('').map((x) => `${x}:\\`).filter((x) => existsSync(x)) : ['/'], home: homedir(), root: parse(real).root, items: l.slice(0, 4000) };
+    return { path: real, parent: dirname(real) !== real ? dirname(real) : '', sep: process.platform === 'win32' ? '\\' : '/', roots: process.platform === 'win32' ? 'CDEFGHIJ'.split('').map((x) => `${x}:\\`).filter((x) => existsSync(x)) : ['/'], home: homedir(), root: parse(real).root, items: l.slice(0, 4000), more: Math.max(0, l.length - 4000) };
   };
 
   const server = createServer((req, res) => {
     void (async () => {
       try {
-        if (!okHost(req.headers.host)) { head(res, 403, 'text/plain; charset=utf-8'); res.end('Hôte refusé'); return; }
-        if (!okOrigin(req.headers.origin)) { head(res, 403, 'text/plain; charset=utf-8'); res.end('Origine refusée'); return; }
+        if (!okHost(req.headers.host)) { head(res, 403, 'text/plain; charset=utf-8'); res.end('Host refused'); return; }
+        if (!okOrigin(req.headers.origin)) { head(res, 403, 'text/plain; charset=utf-8'); res.end('Origin refused'); return; }
         const u = new URL(req.url ?? '/', `http://127.0.0.1:${port}`), p = u.pathname;
         if (req.method === 'GET' && !p.startsWith('/api/') && p !== '/mcp') {
           const f = p === '/' ? 'index.html' : p.slice(1);
-          if (!/^[\w.-]+$/.test(f) || !MIME[extname(f)] || !existsSync(join(dir, f))) { head(res, 404, 'text/plain; charset=utf-8'); res.end('Introuvable'); return; }
+          if (!/^[\w.-]+$/.test(f) || !MIME[extname(f)] || !existsSync(join(dir, f))) { head(res, 404, 'text/plain; charset=utf-8'); res.end('Not found'); return; }
           head(res, 200, MIME[extname(f)]);
           res.end(readFileSync(join(dir, f)));
           return;
         }
-        if (!authed(req)) { head(res, 401, 'application/json; charset=utf-8', { 'www-authenticate': 'Bearer realm="revelix"' }); res.end('{"error":"Jeton requis : utilisez le lien affiché par « revelix ui »."}'); return; }
+        if (!authed(req)) { head(res, 401, 'application/json; charset=utf-8', { 'www-authenticate': 'Bearer realm="revelix"' }); res.end('{"error":"Token required: use the link shown by “revelix ui”."}'); return; }
         if (p === '/mcp') { await mcp(req, res); return; }
         if (p === '/api/call' && req.method === 'POST') { await call(req, res); return; }
         if (p === '/api/hello') { send(res, 200, { version: VERSION, groups: GROUPS, policy: session.policy, cwd: session.cwd, tools: reg.list().map((x) => ({ name: x.name, group: x.group, title: x.title, desc: x.desc, perm: x.perm, writes: x.writes, slow: x.slow, schema: reg.schema(x) })) }); return; }
         if (p === '/api/browse') { send(res, 200, browse(u.searchParams.get('dir') ?? '')); return; }
-        if (p === '/api/upload' && req.method === 'POST') { const b = await body(req, maxUpload()); const x = session.add(String(u.searchParams.get('name') ?? 'fichier').replace(/[\\/]/g, '_'), b, {}, true); send(res, 200, { id: x.id }); return; }
+        if (p === '/api/upload' && req.method === 'POST') { const b = await body(req, maxUpload()); const x = session.add(String(u.searchParams.get('name') ?? 'file').replace(/[\\/]/g, '_'), b, {}, true); send(res, 200, { id: x.id }); return; }
         const h = api[p.slice(5)];
-        if (!h) { send(res, 404, { error: 'Introuvable' }); return; }
+        if (!h) { send(res, 404, { error: 'Not found' }); return; }
         const q: any = Object.fromEntries(u.searchParams);
         if (req.method === 'POST') Object.assign(q, JSON.parse((await body(req, MAX_BODY)).toString('utf8') || '{}'));
         const ac = new AbortController();
@@ -125,17 +125,17 @@ export async function serveHttp(srv: McpServer, reg: Registry, session: Session,
   try { await listen(port); } catch (e: any) { if (e.code !== 'EADDRINUSE') throw e; await listen(0); }
   port = (server.address() as any).port;
   const url = `http://127.0.0.1:${port}/#${token}`;
-  if (!o.quiet) process.stderr.write(`Revelix — interface : ${url}\n         MCP HTTP  : http://127.0.0.1:${port}/mcp   (en-tête Authorization: Bearer <jeton>)\nCtrl+C pour arrêter.\n`);
+  if (!o.quiet) process.stderr.write(`Revelix — interface: ${url}\n           MCP HTTP: http://127.0.0.1:${port}/mcp   (Authorization header: Bearer <token>)\nCtrl+C to stop.\n`);
   if (o.open) openBrowser(url);
   const stop = () => { server.close(); server.closeAllConnections(); session.dispose(); process.exit(0); };
   if (!o.quiet) { process.once('SIGINT', stop); process.once('SIGTERM', stop); }
   return { url, port, token, close: () => new Promise<void>((r) => { server.closeAllConnections(); server.close(() => r()); }) };
 }
-/** Ouvre le navigateur par défaut, sans passer par un shell. */
+/** Opens the default browser, without going through a shell. */
 function openBrowser(url: string) {
   try {
     const p = process.platform === 'win32' ? spawn('rundll32', ['url.dll,FileProtocolHandler', url], { stdio: 'ignore', detached: true, windowsHide: true }) : process.platform === 'darwin' ? spawn('open', [url], { stdio: 'ignore', detached: true }) : spawn('xdg-open', [url], { stdio: 'ignore', detached: true });
     p.on('error', () => undefined);
     p.unref();
-  } catch { /* le lien est affiché */ }
+  } catch { /* the link is shown */ }
 }

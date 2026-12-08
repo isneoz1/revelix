@@ -1,12 +1,13 @@
-// Analyse complète du format PE/COFF (exécutables Windows, EFI, pilotes), sans dépendance.
+// Complete analysis of the PE/COFF format (Windows executables, EFI, drivers), without dependencies.
 import { Bin, md5, sha256, entropy, hex } from '../util/bin.ts';
 import { pkcs7Summary } from './asn1.ts';
+import { plural } from '../util/cut.ts';
 
 export interface PeSection { name: string; va: number; vsize: number; raw: number; rsize: number; chars: number; entropy: number; r: boolean; w: boolean; x: boolean }
 export interface PeImport { dll: string; name: string; ordinal?: number; hint?: number; iat: number; delay: boolean }
 export interface PeExport { name: string; ordinal: number; rva: number; forward?: string }
 export interface PeResource { type: string; name: string; lang: number; rva: number; size: number; off: number }
-/** Entrée de .pdata ; parent : début de l'entrée à laquelle un fragment chaîné (UNW_FLAG_CHAININFO) se rattache */
+/** .pdata entry; parent: start of the entry to which a chained fragment (UNW_FLAG_CHAININFO) is attached */
 export interface RuntimeFunction { start: number; end: number; unwind: number; chained: boolean; handler?: number; parent?: number }
 export interface Pe {
   is64: boolean; machine: number; machineName: string; timestamp: number; chars: string[]; subsystem: string; dllChars: string[]; rawDllChars: number;
@@ -21,12 +22,12 @@ export interface Pe {
 }
 
 const MACHINES: Record<number, string> = { 0x14c: 'x86', 0x8664: 'x64', 0xaa64: 'ARM64', 0xa641: 'ARM64EC', 0xa64e: 'ARM64X', 0x1c0: 'ARM', 0x1c4: 'ARM Thumb-2', 0x1c2: 'Thumb', 0x200: 'IA-64', 0x166: 'MIPS R4000', 0x1f0: 'PowerPC', 0x1f2: 'PowerPC BE (Xbox 360)', 0x184: 'Alpha', 0x1a6: 'SH4', 0xebc: 'EFI bytecode', 0x5032: 'RISC-V 32', 0x5064: 'RISC-V 64', 0x6232: 'LoongArch 32', 0x6264: 'LoongArch 64', 0x268: 'M68k' };
-const SUBSYS: Record<number, string> = { 0: 'inconnu', 1: 'natif (pilote)', 2: 'Windows GUI', 3: 'Windows console', 5: 'OS/2', 7: 'POSIX', 9: 'Windows CE', 10: 'application EFI', 11: 'pilote de démarrage EFI', 12: 'pilote EFI', 13: 'ROM EFI', 14: 'Xbox', 16: 'application de démarrage Windows' };
+const SUBSYS: Record<number, string> = { 0: 'unknown', 1: 'native (driver)', 2: 'Windows GUI', 3: 'Windows console', 5: 'OS/2', 7: 'POSIX', 9: 'Windows CE', 10: 'EFI application', 11: 'EFI boot service driver', 12: 'EFI runtime driver', 13: 'EFI ROM', 14: 'Xbox', 16: 'Windows boot application' };
 const DLLCH: [number, string][] = [[0x20, 'HIGH_ENTROPY_VA'], [0x40, 'DYNAMIC_BASE'], [0x80, 'FORCE_INTEGRITY'], [0x100, 'NX_COMPAT'], [0x200, 'NO_ISOLATION'], [0x400, 'NO_SEH'], [0x800, 'NO_BIND'], [0x1000, 'APPCONTAINER'], [0x2000, 'WDM_DRIVER'], [0x4000, 'GUARD_CF'], [0x8000, 'TERMINAL_SERVER_AWARE']];
 const FCH: [number, string][] = [[1, 'RELOCS_STRIPPED'], [2, 'EXECUTABLE'], [0x20, 'LARGE_ADDRESS_AWARE'], [0x100, '32BIT'], [0x200, 'DEBUG_STRIPPED'], [0x1000, 'SYSTEM'], [0x2000, 'DLL']];
 const RT: Record<number, string> = { 1: 'CURSOR', 2: 'BITMAP', 3: 'ICON', 4: 'MENU', 5: 'DIALOG', 6: 'STRING', 7: 'FONTDIR', 8: 'FONT', 9: 'ACCELERATOR', 10: 'RCDATA', 11: 'MESSAGETABLE', 12: 'GROUP_CURSOR', 14: 'GROUP_ICON', 16: 'VERSION', 17: 'DLGINCLUDE', 19: 'PLUGPLAY', 20: 'VXD', 21: 'ANICURSOR', 22: 'ANIICON', 23: 'HTML', 24: 'MANIFEST' };
-const RICH: Record<number, string> = { 0x0000: 'inconnu', 0x0001: 'import (ordinal)', 0x0002: 'linker510', 0x0004: 'linker600', 0x0006: 'cvtres500', 0x000a: 'c++ 12.00 (VC6)', 0x000b: 'c 12.00 (VC6)', 0x000e: 'masm 6.13', 0x0015: 'c 12.00 sp', 0x0016: 'c++ 12.00 sp', 0x005d: 'import (VS2003)', 0x005f: 'c (VS2003)', 0x0060: 'c++ (VS2003)', 0x006d: 'c (VS2005)', 0x006e: 'c++ (VS2005)', 0x007b: 'import (VS2008)', 0x0083: 'c (VS2008)', 0x0084: 'c++ (VS2008)', 0x0091: 'link (VS2008)', 0x0093: 'import (VS2008)', 0x009d: 'link (VS2010)', 0x00aa: 'c (VS2010)', 0x00ab: 'c++ (VS2010)', 0x00cc: 'link (VS2012)', 0x00ce: 'c (VS2012)', 0x00cf: 'c++ (VS2012)', 0x00de: 'link (VS2013)', 0x00e0: 'c (VS2013)', 0x00e1: 'c++ (VS2013)', 0x00ff: 'cvtres (VS2015+)', 0x0100: 'export (VS2015+)', 0x0101: 'import (VS2015+)', 0x0102: 'link (VS2015+)', 0x0103: 'masm (VS2015+)', 0x0104: 'c (VS2015+)', 0x0105: 'c++ (VS2015+)', 0x0106: 'cil c (VS2015+)', 0x0107: 'cil c++ (VS2015+)', 0x0108: 'c LTCG (VS2015+)', 0x0109: 'c++ LTCG (VS2015+)', 0x010a: 'c LTCG/PGO (VS2015+)', 0x010b: 'c++ LTCG/PGO (VS2015+)', 0x010c: 'profilé' };
-/** Table ordinal→nom utilisée par imphash pour ws2_32/oleaut32 (sous-ensemble courant). */
+const RICH: Record<number, string> = { 0x0000: 'unknown', 0x0001: 'import (ordinal)', 0x0002: 'linker510', 0x0004: 'linker600', 0x0006: 'cvtres500', 0x000a: 'c++ 12.00 (VC6)', 0x000b: 'c 12.00 (VC6)', 0x000e: 'masm 6.13', 0x0015: 'c 12.00 sp', 0x0016: 'c++ 12.00 sp', 0x005d: 'import (VS2003)', 0x005f: 'c (VS2003)', 0x0060: 'c++ (VS2003)', 0x006d: 'c (VS2005)', 0x006e: 'c++ (VS2005)', 0x007b: 'import (VS2008)', 0x0083: 'c (VS2008)', 0x0084: 'c++ (VS2008)', 0x0091: 'link (VS2008)', 0x0093: 'import (VS2008)', 0x009d: 'link (VS2010)', 0x00aa: 'c (VS2010)', 0x00ab: 'c++ (VS2010)', 0x00cc: 'link (VS2012)', 0x00ce: 'c (VS2012)', 0x00cf: 'c++ (VS2012)', 0x00de: 'link (VS2013)', 0x00e0: 'c (VS2013)', 0x00e1: 'c++ (VS2013)', 0x00ff: 'cvtres (VS2015+)', 0x0100: 'export (VS2015+)', 0x0101: 'import (VS2015+)', 0x0102: 'link (VS2015+)', 0x0103: 'masm (VS2015+)', 0x0104: 'c (VS2015+)', 0x0105: 'c++ (VS2015+)', 0x0106: 'cil c (VS2015+)', 0x0107: 'cil c++ (VS2015+)', 0x0108: 'c LTCG (VS2015+)', 0x0109: 'c++ LTCG (VS2015+)', 0x010a: 'c LTCG/PGO (VS2015+)', 0x010b: 'c++ LTCG/PGO (VS2015+)', 0x010c: 'profiled' };
+/** Ordinal→name table used by imphash for ws2_32/oleaut32 (common subset). */
 const WS2: Record<number, string> = { 1: 'accept', 2: 'bind', 3: 'closesocket', 4: 'connect', 5: 'getpeername', 6: 'getsockname', 7: 'getsockopt', 8: 'htonl', 9: 'htons', 10: 'ioctlsocket', 11: 'inet_addr', 12: 'inet_ntoa', 13: 'listen', 14: 'ntohl', 15: 'ntohs', 16: 'recv', 17: 'recvfrom', 18: 'select', 19: 'send', 20: 'sendto', 21: 'setsockopt', 22: 'shutdown', 23: 'socket', 51: 'gethostbyaddr', 52: 'gethostbyname', 53: 'getprotobyname', 55: 'getservbyname', 57: 'gethostname', 101: 'wsaasyncselect', 111: 'wsagetlasterror', 112: 'wsasetlasterror', 115: 'wsastartup', 116: 'wsacleanup', 151: '__wsafdisset' };
 const OLEAUT: Record<number, string> = { 2: 'sysallocstring', 3: 'sysreallocstring', 4: 'sysallocstringlen', 6: 'sysfreestring', 7: 'sysstringlen', 8: 'variantinit', 9: 'variantclear', 10: 'variantcopy', 12: 'variantchangetype', 15: 'safearraycreate', 16: 'safearraydestroy', 23: 'safearrayaccessdata', 24: 'safearrayunaccessdata', 25: 'safearraygetelement', 26: 'safearrayputelement', 77: 'safearrayptrofindex', 147: 'variantchangetypeex', 150: 'sysstringbytelen', 161: 'loadtypelib', 162: 'loadregtypelib', 183: 'loadtypelibex', 200: 'geterrorinfo', 201: 'seterrorinfo', 411: 'safearraycreatevector', 420: 'oleloadpictureex' };
 
@@ -38,12 +39,12 @@ export function isPe(b: Uint8Array): boolean {
 
 export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?: boolean; entropies?: boolean; relocs?: boolean } = {}): Pe {
   const b = new Bin(data), warnings: string[] = [];
-  const guard = <T>(what: string, f: () => T, d: T): T => { try { return f(); } catch (e: any) { warnings.push(`${what} : ${e.message}`); return d; } };
+  const guard = <T>(what: string, f: () => T, d: T): T => { try { return f(); } catch (e: any) { warnings.push(`${what}: ${e.message}`); return d; } };
   const pe = b.u32(0x3c);
-  if (b.u32(pe) !== 0x4550) throw new Error('Signature PE absente');
+  if (b.u32(pe) !== 0x4550) throw new Error('PE signature missing');
   const machine = b.u16(pe + 4), nsec = b.u16(pe + 6), optSize = b.u16(pe + 20), fch = b.u16(pe + 22), opt = pe + 24;
   const magic = b.u16(opt), is64 = magic === 0x20b;
-  if (magic !== 0x10b && magic !== 0x20b) warnings.push(`En-tête optionnel inhabituel (${hex(magic)})`);
+  if (magic !== 0x10b && magic !== 0x20b) warnings.push(`Unusual optional header (${hex(magic)})`);
   const base = is64 ? b.u64(opt + 24) : BigInt(b.u32(opt + 28));
   const ndir = Math.min(16, b.u32(opt + (is64 ? 108 : 92))), dirOff = opt + (is64 ? 112 : 96);
   const dirs: { rva: number; size: number }[] = [];
@@ -51,11 +52,11 @@ export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?:
   const sections: PeSection[] = [];
   for (let i = 0; i < Math.min(nsec, 512); i++) {
     const s = opt + optSize + i * 40;
-    if (!b.has(s, 40)) { warnings.push('Table des sections tronquée'); break; }
+    if (!b.has(s, 40)) { warnings.push('Truncated section table'); break; }
     const chars = b.u32(s + 36), raw = b.u32(s + 20), rsize = b.u32(s + 16);
     sections.push({ name: b.fixstr(s, 8), vsize: b.u32(s + 8), va: b.u32(s + 12), rsize, raw, chars, entropy: opts.entropies === false ? 0 : entropy(b.slice(raw, rsize)), r: !!(chars & 0x40000000), w: !!(chars & 0x80000000), x: !!(chars & 0x20000000) || !!(chars & 0x20) });
   }
-  // Noms longs COFF (« /123 »)
+  // COFF long names (“/123”)
   const symtab = b.u32(pe + 12), nsyms = b.u32(pe + 16);
   if (symtab && nsyms) for (const s of sections) { const m = s.name.match(/^\/(\d+)$/); if (m) s.name = b.cstr(symtab + nsyms * 18 + Number(m[1]), 64) || s.name; }
   const fileAlign = b.u32(opt + 36) || 512;
@@ -88,7 +89,7 @@ export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?:
       thunks(str(nm, 256), oft && rvaToOff(oft) >= 0 ? oft : ft, ft, false);
     }
   }, undefined);
-  guard('imports différés', () => {
+  guard('delay imports', () => {
     for (let i = 0; dirs[13].rva && i < 1024; i++) {
       const o = rvaToOff(dirs[13].rva + i * 32);
       if (o < 0 || !b.has(o, 32)) break;
@@ -98,7 +99,7 @@ export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?:
       thunks(str(fix(nm), 256), fix(b.u32(o + 16)), fix(b.u32(o + 12)), true);
     }
   }, undefined);
-  // Imphash (méthode pefile)
+  // Imphash (pefile method)
   const imphash = imports.length ? md5(imports.filter((i) => !i.delay).map((i) => {
     const d = i.dll.toLowerCase().replace(/\.(ocx|sys|dll)$/, '');
     const n = i.ordinal !== undefined ? (d === 'ws2_32' || d === 'wsock32' ? WS2[i.ordinal] : d === 'oleaut32' ? OLEAUT[i.ordinal] : undefined) ?? `ord${i.ordinal}` : i.name.toLowerCase();
@@ -125,8 +126,8 @@ export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?:
     return out;
   }, [] as PeExport[]);
 
-  // Ressources
-  const resources = opts.resources === false ? [] : guard('ressources', () => {
+  // Resources
+  const resources = opts.resources === false ? [] : guard('resources', () => {
     const out: PeResource[] = [];
     const root = dirs[2].rva ? rvaToOff(dirs[2].rva) : -1;
     if (root < 0) return out;
@@ -158,7 +159,7 @@ export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?:
   }, [] as number[]);
 
   // .pdata (x64 / ARM64 / ARM)
-  const runtime = opts.runtime === false ? [] : guard('table d’exceptions', () => {
+  const runtime = opts.runtime === false ? [] : guard('exception table', () => {
     const out: RuntimeFunction[] = [];
     const o = dirs[3].rva ? rvaToOff(dirs[3].rva) : -1;
     if (o < 0) return out;
@@ -172,7 +173,7 @@ export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?:
           const fl = b.u8(u) >> 3, cnt = b.u8(u + 2), tail = u + 4 + ((cnt + 1) & ~1) * 2;
           chained = !!(fl & 4);
           if (fl & 3 && b.has(tail, 4)) handler = b.u32(tail);
-          // Fragment chaîné : la RUNTIME_FUNCTION de l'entrée parente suit les codes de déroulement
+          // Chained fragment: the parent entry's RUNTIME_FUNCTION follows the unwind codes
           if (chained && b.has(tail, 12)) parent = b.u32(tail);
         }
         out.push({ start, end, unwind, chained, handler, ...(parent !== undefined ? { parent } : {}) });
@@ -193,8 +194,8 @@ export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?:
 
   // Debug / PDB
   let pdb: Pe['pdb'];
-  const DBG: Record<number, string> = { 1: 'COFF', 2: 'CODEVIEW', 3: 'FPO', 4: 'MISC', 9: 'BORLAND', 12: 'VC_FEATURE', 13: 'POGO', 14: 'ILTCG', 16: 'REPRO', 17: 'PDB portable', 19: 'PDBCHECKSUM', 20: 'EX_DLLCHARACTERISTICS' };
-  const debug = guard('débogage', () => {
+  const DBG: Record<number, string> = { 1: 'COFF', 2: 'CODEVIEW', 3: 'FPO', 4: 'MISC', 9: 'BORLAND', 12: 'VC_FEATURE', 13: 'POGO', 14: 'ILTCG', 16: 'REPRO', 17: 'portable PDB', 19: 'PDBCHECKSUM', 20: 'EX_DLLCHARACTERISTICS' };
+  const debug = guard('debug', () => {
     const out: any[] = [];
     const o = dirs[6].rva ? rvaToOff(dirs[6].rva) : -1;
     if (o < 0) return out;
@@ -213,8 +214,8 @@ export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?:
     return out;
   }, [] as any[]);
 
-  // En-tête Rich
-  const rich = guard('en-tête Rich', () => {
+  // Rich header
+  const rich = guard('Rich header', () => {
     const area = b.slice(0x40, pe - 0x40), at = area.indexOf('Rich');
     if (at < 0) return [];
     const key = area.readUInt32LE(at + 4);
@@ -223,7 +224,7 @@ export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?:
       const a = (area.readUInt32LE(p) ^ key) >>> 0, c = (area.readUInt32LE(p + 4) ^ key) >>> 0;
       if (a === 0x536e6144) break;
       if (a === 0 && c === 0) continue;
-      out.unshift({ product: a >>> 16, build: a & 0xffff, count: c, desc: RICH[a >>> 16] ?? `outil 0x${(a >>> 16).toString(16)}` });
+      out.unshift({ product: a >>> 16, build: a & 0xffff, count: c, desc: RICH[a >>> 16] ?? `tool 0x${(a >>> 16).toString(16)}` });
     }
     return out;
   }, []);
@@ -233,13 +234,13 @@ export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?:
     const out: { rva: number; type: number }[] = [];
     const o = dirs[5].rva ? rvaToOff(dirs[5].rva) : -1;
     if (o < 0) return out;
-    // Une taille de répertoire aberrante (fichier abîmé) ne doit pas produire des millions d'entrées : plafond dit
-    if (dirs[5].size > b.length) warnings.push(`répertoire des relocations de ${dirs[5].size} octets, plus grand que le fichier : borné au fichier`);
+    // An aberrant directory size (damaged file) must not produce millions of entries: stated cap
+    if (dirs[5].size > b.length) warnings.push(`relocation directory of ${plural(dirs[5].size, 'byte')}, larger than the file: bounded to the file`);
     for (let p = o; p + 8 <= o + dirs[5].size && b.has(p, 8);) {
       const page = b.u32(p), size = b.u32(p + 4);
       if (size < 8) break;
       for (let q = p + 8; q + 2 <= p + size && b.has(q, 2) && out.length < 4_000_000; q += 2) { const e = b.u16(q); if (e >> 12) out.push({ rva: page + (e & 0xfff), type: e >> 12 }); }
-      if (out.length >= 4_000_000) { warnings.push('4 000 000 relocations lues : lecture arrêtée là (répertoire abîmé ?)'); break; }
+      if (out.length >= 4_000_000) { warnings.push('4,000,000 relocations read: reading stopped there (damaged directory?)'); break; }
       p += size;
     }
     return out;
@@ -265,7 +266,7 @@ export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?:
     return lc;
   }, null);
 
-  // Superposition (overlay)
+  // Overlay
   let end = 0;
   for (const s of sections) end = Math.max(end, s.raw + s.rsize);
   const certOff = dirs[4].rva;
@@ -280,7 +281,7 @@ export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?:
   };
 }
 
-/** Somme de contrôle PE recalculée. */
+/** Recomputed PE checksum. */
 export function peChecksum(data: Uint8Array): number {
   const b = new Bin(data), off = b.u32(0x3c) + 24 + 64;
   let sum = 0;
@@ -292,7 +293,7 @@ export function peChecksum(data: Uint8Array): number {
   return (sum & 0xffff) + (sum >>> 16) + data.length;
 }
 
-/** Certificats Authenticode. */
+/** Authenticode certificates. */
 export function peCertificates(data: Uint8Array, pe: Pe): any[] {
   const out: any[] = [], b = new Bin(data), d = pe.dirs[4];
   for (let p = d.rva; d.rva && p + 8 < d.rva + d.size && b.has(p, 8);) {
@@ -305,14 +306,14 @@ export function peCertificates(data: Uint8Array, pe: Pe): any[] {
   return out;
 }
 
-/** Empreinte Authenticode (SHA-256 sans somme de contrôle ni signature). */
+/** Authenticode hash (SHA-256 without checksum or signature). */
 export function authentihash(data: Uint8Array, pe: Pe): string {
   const b = new Bin(data), opt = b.u32(0x3c) + 24, ck = opt + 64, sec = opt + (pe.is64 ? 112 : 96) + 32;
   const end = pe.dirs[4].rva ? Math.min(pe.dirs[4].rva, data.length) : data.length;
   return sha256(Buffer.concat([b.slice(0, ck), b.slice(ck + 4, sec - ck - 4), b.slice(sec + 8, end - sec - 8)]));
 }
 
-/** Informations de version (VS_VERSION_INFO). */
+/** Version information (VS_VERSION_INFO). */
 export function peVersion(data: Uint8Array, pe: Pe): Record<string, string> {
   const r = pe.resources.find((x) => x.type === 'VERSION');
   if (!r || r.off < 0) return {};
@@ -332,7 +333,7 @@ export function peVersion(data: Uint8Array, pe: Pe): Record<string, string> {
       p = al(p + len);
     }
   };
-  try { walk(0, b.length, 0); } catch { /* ressource abîmée */ }
+  try { walk(0, b.length, 0); } catch { /* damaged resource */ }
   return out;
 }
 export function peManifest(data: Uint8Array, pe: Pe): string | null {
@@ -340,7 +341,7 @@ export function peManifest(data: Uint8Array, pe: Pe): string | null {
   return r && r.off >= 0 ? Buffer.from(data.subarray(r.off, r.off + r.size)).toString('utf8').replace(/^﻿/, '') : null;
 }
 
-/** Image mémoire à plat (sans relocation). */
+/** Flat memory image (without relocation). */
 export function peImage(data: Uint8Array, pe: Pe): Buffer {
   const img = Buffer.alloc(Math.min(pe.imageSize, 1 << 30));
   Buffer.from(data.buffer, data.byteOffset, Math.min(pe.headerSize, data.length)).copy(img, 0);
@@ -348,7 +349,7 @@ export function peImage(data: Uint8Array, pe: Pe): Buffer {
   return img;
 }
 
-/** Objet COFF (.obj) : en-tête, sections, symboles. */
+/** COFF object (.obj): header, sections, symbols. */
 export function parseCoff(data: Uint8Array) {
   const b = new Bin(data);
   const machine = b.u16(0), ns = b.u16(2), sp = b.u32(8), nsym = b.u32(12), so = 20 + b.u16(16);

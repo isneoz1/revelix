@@ -1,23 +1,23 @@
-// Fichiers objets (ELF .o, COFF .obj, Mach-O .o) et bibliothèques statiques (.a, .lib, .rlib) :
-// placement des sections, résolution des symboles entre objets et application des relocations,
-// comme le ferait un éditeur de liens, pour que tout soit décompilable sans édition de liens.
+// Object files (ELF .o, COFF .obj, Mach-O .o) and static libraries (.a, .lib, .rlib):
+// section placement, symbol resolution between objects and application of the relocations,
+// as a linker would, so that everything can be decompiled without linking.
 import { Bin } from '../util/bin.ts';
 import { parseElf, isElf } from '../formats/elf.ts';
 import { isMacho } from '../formats/macho.ts';
 
 export interface ObjSection { name: string; size: number; align: number; w: boolean; x: boolean; alloc: boolean; data: Uint8Array | null; fileOff: number; addr: number; oldAddr: number }
-/** sec : indice de section, −1 externe, −2 absolu, −3 commun. */
+/** sec: section index, −1 external, −2 absolute, −3 common. */
 export interface ObjSymbol { name: string; sec: number; value: number; size: number; func: boolean; local: boolean; section?: boolean; tls?: boolean }
 export interface ObjReloc { sec: number; off: number; type: number; sym: number; addend: number | null; pcrel?: boolean; len?: number; ext?: boolean }
 export interface Obj { name: string; kind: 'elf' | 'coff' | 'macho'; machine: number; bits: number; le: boolean; flags: number; entry: Uint8Array; base: number; sections: ObjSection[]; symbols: ObjSymbol[]; relocs: ObjReloc[] }
 
 const view = (d: Uint8Array, o: number, n: number) => d.subarray(Math.min(d.length, Math.max(0, o)), Math.max(0, Math.min(d.length, o + n)));
 
-// ---------- Lecture ----------
+// ---------- Reading ----------
 export function readElfObject(file: Uint8Array, name = ''): Obj {
   const e = parseElf(file, { entropies: false }), b = new Bin(file, e.le), P = e.is64 ? 8 : 4;
   const sections: ObjSection[] = e.sections.map((s) => ({ name: s.name, size: s.size, align: Math.max(1, s.align), w: !!(s.flags & 1), x: !!(s.flags & 4), alloc: !!(s.flags & 2) && s.size > 0, data: s.type === 8 ? null : view(file, s.off, s.size), fileOff: s.type === 8 ? -1 : s.off, addr: 0, oldAddr: 0 }));
-  // Indices de section étendus (plus de 65 279 sections)
+  // Extended section indices (more than 65,279 sections)
   const st = e.sections.find((s) => s.type === 2), xs = e.sections.find((s) => s.type === 18);
   const symbols: ObjSymbol[] = e.symbols.map((s, i) => { let x = s.shndx; if (x === 0xffff && xs && st) x = b.u32(xs.off + i * 4); return { name: s.name, sec: x === 0 ? -1 : x === 0xfff1 ? -2 : x === 0xfff2 ? -3 : x >= 0xff00 && x < 0xffff ? -2 : x, value: s.value, size: s.size, func: s.type === 2 || s.type === 10, local: s.bind === 0, section: s.type === 3, tls: s.type === 6 }; });
   const relocs: ObjReloc[] = [];
@@ -37,7 +37,7 @@ export function readElfObject(file: Uint8Array, name = ''): Obj {
 }
 const COFF_MACHINES = new Set([0x8664, 0x14c, 0xaa64, 0x1c4, 0x1c0, 0x1c2, 0xa641, 0xa64e]);
 export const isBigObj = (b: Uint8Array) => b.length > 56 && b[0] === 0 && b[1] === 0 && b[2] === 0xff && b[3] === 0xff && (b[4] | (b[5] << 8)) >= 2 && b[12] === 0xc7 && b[13] === 0xa1;
-/** Objet d'import court (.lib de DLL) : il ne contient pas de code. */
+/** Short import object (DLL .lib): it contains no code. */
 export const isShortImport = (b: Uint8Array) => b.length > 20 && b[0] === 0 && b[1] === 0 && b[2] === 0xff && b[3] === 0xff && (b[4] | (b[5] << 8)) < 2;
 export const isCoffObject = (b: Uint8Array) => isBigObj(b) || (b.length > 20 && COFF_MACHINES.has(b[0] | (b[1] << 8)) && (b[2] | (b[3] << 8)) > 0 && (b[16] | (b[17] << 8)) === 0);
 export function readCoffObject(file: Uint8Array, name = ''): Obj {
@@ -50,7 +50,7 @@ export function readCoffObject(file: Uint8Array, name = ''): Obj {
     const m = n.match(/^\/(\d+)$/);
     if (m) n = str(Number(m[1]));
     const al = (chars >>> 20) & 15, bss = !!(chars & 0x80) || !raw;
-    // Infos de débogage et directives : jamais chargées
+    // Debug info and directives: never loaded
     const alloc = rsize > 0 && !(chars & 0x00000a00) && !/^\.(debug|drectve|llvm|cormeta)/.test(n);
     sections.push({ name: n, size: rsize, align: al ? 1 << (al - 1) : 16, w: !!(chars & 0x80000000), x: !!(chars & 0x20000020), alloc, data: bss ? null : view(file, raw, rsize), fileOff: bss ? -1 : raw, addr: 0, oldAddr: 0 });
     let rp = b.u32(s + 24), nr = b.u16(s + 32);
@@ -66,7 +66,7 @@ export function readCoffObject(file: Uint8Array, name = ''): Obj {
     for (let k = 0; k < aux; k++) symbols.push({ name: '', sec: -2, value: 0, size: 0, func: false, local: true });
     i += aux;
   }
-  // Symbole faible externe : sa valeur de repli
+  // Weak external symbol: its fallback value
   for (const [i, t] of weak) { const d = symbols[t]; if (d && symbols[i].sec === -1 && d.sec >= 0) { symbols[i].sec = d.sec; symbols[i].value = d.value; symbols[i].func = d.func; } }
   return { name, kind: 'coff', machine, bits: machine === 0x8664 || machine === 0xaa64 || machine === 0xa641 ? 64 : 32, le: true, flags: 0, entry: file, base: 0, sections, symbols, relocs };
 }
@@ -107,10 +107,10 @@ export function readObject(file: Uint8Array, name = ''): Obj | null {
     if (isElf(file)) { const t = new Bin(file, file[5] !== 2).u16(16); return t === 1 ? readElfObject(file, name) : null; }
     if (isMachoObject(file)) return readMachoObject(file, name);
     if (isCoffObject(file)) return readCoffObject(file, name);
-  } catch { /* objet illisible */ }
+  } catch { /* unreadable object */ }
   return null;
 }
-/** Membres d'une archive « ar » qui sont des objets. */
+/** Members of an “ar” archive that are objects. */
 export function archiveObjects(file: Uint8Array): { name: string; data: Uint8Array }[] {
   const b = Buffer.from(file.buffer, file.byteOffset, file.length), out: { name: string; data: Uint8Array }[] = [];
   let names = '';
@@ -129,11 +129,11 @@ export function archiveObjects(file: Uint8Array): { name: string; data: Uint8Arr
   return out;
 }
 export const isArchive = (b: Uint8Array) => b.length > 68 && Buffer.from(b.buffer, b.byteOffset, 8).toString('latin1') === '!<arch>\n';
-/** Archive contenant au moins un objet natif (coûte une seule lecture d'en-tête par membre). */
+/** Archive containing at least one native object (costs a single header read per member). */
 export const isObjectArchive = (b: Uint8Array) => isArchive(b) && archiveObjects(b).some((m) => readObjectKind(m.data));
 const readObjectKind = (d: Uint8Array) => (isElf(d) ? new Bin(d, d[5] !== 2).u16(16) === 1 : isMachoObject(d) || isCoffObject(d));
 
-// ---------- Édition de liens ----------
+// ---------- Linking ----------
 export interface Linked {
   objs: Obj[]; segs: { name: string; start: number; end: number; data: Uint8Array; r: boolean; w: boolean; x: boolean; fileOff: number }[];
   syms: { addr: number; name: string; kind: 'func' | 'data' | 'import'; size: number; source: string }[];
@@ -155,12 +155,12 @@ export function linkObjects(objs: Obj[], base = 0x100000): Linked {
     L.segs.push({ name: multi ? `${o.name}:${s.name}` : s.name, start: at, end: at + s.size, data, r: true, w: s.w, x: s.x, fileOff: s.fileOff >= 0 ? o.base + s.fileOff : -1 });
     at += s.size + 32;
   }
-  // Symboles communs (non initialisés)
+  // Common symbols (uninitialized)
   at = Math.ceil((at + 0x1000) / 0x1000) * 0x1000;
   const common0 = at, global = new Map<string, number>();
-  for (const o of objs) for (const s of o.symbols) if (s.sec === -3 && s.name && !global.has(s.name)) { global.set(s.name, at); L.syms.push({ addr: at, name: s.name, kind: 'data', size: s.size, source: 'commun' }); at += Math.ceil(Math.max(8, s.size) / 16) * 16; }
+  for (const o of objs) for (const s of o.symbols) if (s.sec === -3 && s.name && !global.has(s.name)) { global.set(s.name, at); L.syms.push({ addr: at, name: s.name, kind: 'data', size: s.size, source: 'common' }); at += Math.ceil(Math.max(8, s.size) / 16) * 16; }
   if (at > common0) { L.segs.push({ name: '.common', start: common0, end: at, data: new Uint8Array(0), r: true, w: true, x: false, fileOff: -1 }); at = Math.ceil((at + 0x1000) / 0x1000) * 0x1000; }
-  // Symboles définis
+  // Defined symbols
   const clean = (n: string) => (kind === 'macho' || (kind === 'coff' && machine === 0x14c && !n.startsWith('?')) ? (n.startsWith('_') ? n.slice(1) : n) : n);
   const secOf = (o: Obj, s: ObjSymbol) => (s.sec >= 0 ? o.sections[s.sec] : undefined);
   for (const o of objs) for (const s of o.symbols) {
@@ -176,7 +176,7 @@ export function linkObjects(objs: Obj[], base = 0x100000): Linked {
     if (fn && sec.x) L.starts.push({ addr: a, end: s.size ? a + s.size : undefined, source: 'symbol' });
     if (!s.local) L.exports.push({ name: clean(s.name), addr: a });
   }
-  // Externes : un emplacement fictif chacun ; GOT : un pointeur par symbole demandé
+  // Externals: one dummy slot each; GOT: one pointer per requested symbol
   const ext0 = at, extern = new Map<string, number>();
   const extAddr = (n: string) => { let a = extern.get(n); if (a === undefined) { a = ext0 + extern.size * 16; extern.set(n, a); } return a; };
   for (const o of objs) for (const s of o.symbols) if (s.sec === -1 && s.name && !global.has(s.name) && !/^(_GLOBAL_OFFSET_TABLE_|_gp_disp|__gnu_local_gp|\.TOC\.|_GP_DISP|__global_pointer\$|\$.*)$/.test(s.name)) extAddr(s.name);
@@ -194,7 +194,7 @@ export function linkObjects(objs: Obj[], base = 0x100000): Linked {
       if (s.sec === -2) return { v: s.value, name: s.name, ext: false, key: `=${s.value}` };
       const sp = special(s.name, place);
       if (sp !== undefined) return { v: sp, name: s.name, ext: false, key: s.name };
-      // __imp_X : emplacement d'import
+      // __imp_X: import slot
       if (kind === 'coff' && s.name.startsWith('__imp_')) { const t = s.name.slice(6), g = global.get(t); return { v: gotSlot(`imp:${t}`, g ?? extAddr(t), g === undefined ? t : undefined), name: s.name, ext: false, key: s.name }; }
       const g = global.get(s.name);
       return g !== undefined ? { v: g, name: s.name, ext: false, key: `${g}` } : s.name ? { v: extAddr(s.name), name: s.name, ext: true, key: s.name } : { v: 0, name: '', ext: false, key: '' };
@@ -227,7 +227,7 @@ export function linkObjects(objs: Obj[], base = 0x100000): Linked {
       } catch { bad(); }
     }
   }
-  // Segments fictifs
+  // Dummy segments
   const extEnd = ext0 + Math.max(1, extern.size) * 16;
   L.segs.push({ name: '.extern', start: ext0, end: extEnd, data: new Uint8Array(0), r: true, w: false, x: true, fileOff: -1 });
   const named = new Set(L.imports.map((m) => m.name));
@@ -238,11 +238,11 @@ export function linkObjects(objs: Obj[], base = 0x100000): Linked {
     L.segs.push({ name: '.got', start: got0, end: got0 + data.length, data, r: true, w: false, x: false, fileOff: -1 });
     for (const m of L.imports) if (m.addr) L.ptrs.delete(m.addr);
   }
-  if (stat.bad.size) L.warnings.push(`relocations non appliquées : ${[...stat.bad].map(([k, n]) => `${k} ×${n}`).slice(0, 8).join(', ')}`);
+  if (stat.bad.size) L.warnings.push(`relocations not applied: ${[...stat.bad].map(([k, n]) => `${k} ×${n}`).slice(0, 8).join(', ')}${stat.bad.size > 8 ? `, and ${stat.bad.size - 8} more kinds` : ''}`);
   return L;
 }
 
-// ---------- Relocations ELF ----------
+// ---------- ELF relocations ----------
 function elf(o: Obj, r: ObjReloc, S: { v: number; name: string; ext: boolean; key: string }, c: any) {
   const { place: P, r16, r32, w16, w32, r64, w64, ptr, GOT, got0, bad, hi, L } = c, t = r.type;
   const A = (f: () => number): number => r.addend ?? f();
@@ -281,7 +281,7 @@ function elf(o: Obj, r: ObjReloc, S: { v: number; name: string; ext: boolean; ke
         case 1: w32(S.v + a); ptr(S.v + a); return;
         case 2: case 4: w32(S.v + a - P); return;
         case 3: w32(GOT() - got0 + a); return;
-        // GOT32X sans registre de base : adresse absolue de l'emplacement
+        // GOT32X without a base register: absolute address of the slot
         case 43: { const mod = c.d.getUint8(Math.max(0, c.off - 1)); w32((mod & 0xc7) === 5 ? GOT() + a : GOT() - got0 + a); return; }
         case 9: w32(S.v + a - got0); return;
         case 10: w32(got0 + a - P); return;
@@ -295,7 +295,7 @@ function elf(o: Obj, r: ObjReloc, S: { v: number; name: string; ext: boolean; ke
       }
     }
     case 183: return arm64(t, S.v, A(() => (t === 257 ? r64() : t === 258 || t === 261 ? i32() : 0)), c, () => GOT(), page, bad);
-    case 40: { // ARM : additions en place
+    case 40: { // ARM: in-place addends
       const sx = (v: number, n: number) => (v << (32 - n)) >> (32 - n);
       const thumbBit = S.v & 1 || L.thumb.has(S.v) ? 1 : 0, dest = S.v - (S.v & 1);
       switch (t) {
@@ -316,7 +316,7 @@ function elf(o: Obj, r: ObjReloc, S: { v: number; name: string; ext: boolean; ke
           const u = r16(), l = r16(c.off + 2), s = (u >>> 10) & 1, i1 = ~(((l >>> 13) & 1) ^ s) & 1, i2 = ~(((l >>> 11) & 1) ^ s) & 1, a = r.addend ?? sx((s << 24) | (i1 << 23) | (i2 << 22) | ((u & 0x3ff) << 12) | ((l & 0x7ff) << 1), 25);
           let v = dest + a - P;
           let low = l;
-          if (t === 10 && !thumbBit && !S.ext) { low &= ~0x1000; v = dest + a - (P - (P & 2)); } // BL → BLX vers du code ARM
+          if (t === 10 && !thumbBit && !S.ext) { low &= ~0x1000; v = dest + a - (P - (P & 2)); } // BL → BLX to ARM code
           const S2 = v < 0 ? 1 : 0, j1 = ~(((v >> 23) & 1) ^ S2) & 1, j2 = ~(((v >> 22) & 1) ^ S2) & 1;
           w16((u & 0xf800) | (S2 << 10) | ((v >> 12) & 0x3ff)); w16((low & 0xd000) | (j1 << 13) | (j2 << 11) | ((v >> 1) & 0x7ff), c.off + 2);
           return;
@@ -345,7 +345,7 @@ function elf(o: Obj, r: ObjReloc, S: { v: number; name: string; ext: boolean; ke
         case 18: case 19: { const x = v - P; w32((r32() & 0xfff) | ((x + 0x800) & 0xfffff000)); w32((r32(c.off + 4) & 0xfffff) | ((x & 0xfff) << 20), c.off + 4); return; }
         case 20: case 21: case 22: { const x = GOT() + a - P; hi.set(P, x); uType(x); return; }
         case 23: { const x = v - P; hi.set(P, x); uType(x); return; }
-        case 24: case 25: { const x = hi.get(S.v); if (x === undefined) { // étiquette d'un auipc pas encore traité
+        case 24: case 25: { const x = hi.get(S.v); if (x === undefined) { // label of an auipc not yet processed
             const q = o.relocs.find((k) => k.sec === o.symbols[r.sym]?.sec && k.off === o.symbols[r.sym].value && (k.type === 20 || k.type === 23 || k.type === 21 || k.type === 22));
             if (!q) return bad();
             const z = c.resolve(q.sym, S.v), y = z.v + (q.addend ?? 0) - S.v;
@@ -386,7 +386,7 @@ function elf(o: Obj, r: ObjReloc, S: { v: number; name: string; ext: boolean; ke
           case 2: { const v = S.v + A(i32); w32(v); ptr(v); return; }
           case 18: { const v = S.v + A(r64); w64(v); ptr(v); return; }
           case 4: { const a = r.addend ?? (r32() & 0x3ffffff) << 2; w32((r32() & 0xfc000000) | (((S.v + a) >>> 2) & 0x3ffffff)); return; }
-          case 5: { // HI16 : l'addend complet attend le LO16 qui suit
+          case 5: { // HI16: the full addend waits for the following LO16
             let lo: ObjReloc | undefined; const sec = o.sections[r.sec];
             if (r.addend === null) for (let i = c.ri + 1; i < Math.min(o.relocs.length, c.ri + 4000); i++) { const k = o.relocs[i]; if (k.type === 6 && k.sym === r.sym && k.sec === r.sec) { lo = k; break; } }
             const al = lo ? (new DataView(sec.data!.buffer, sec.data!.byteOffset, sec.data!.length).getUint32(lo.off, o.le) << 16) >> 16 : 0;
@@ -503,7 +503,7 @@ function elf(o: Obj, r: ObjReloc, S: { v: number; name: string; ext: boolean; ke
       switch (t) { case 0: return; case 1: w32(S.v + a); ptr(S.v + a); return; case 2: w16(S.v + a); return; case 4: case 13: w32(S.v + a - P); return; case 5: case 14: w16(S.v + a - P); return; case 6: c.d.setUint8(c.off, (S.v + a - P) & 255); return; default: return bad(); }
     }
     case 42: { const a = A(i32); switch (t) { case 0: case 128: case 129: case 130: case 131: return; case 1: w32(S.v + a); ptr(S.v + a); return; case 2: w32(S.v + a - P); return; default: return bad(); } } // SuperH
-    default: { // Autres : seules les adresses absolues sont sûres
+    default: { // Others: only absolute addresses are safe
       if (r.addend !== null && t === 1 && o.bits === 32) { w32(S.v + r.addend); ptr(S.v + r.addend); return; }
       return bad();
     }
@@ -544,7 +544,7 @@ function arm64(t: number, S: number, A: number, c: any, GOT: () => number, page:
     default: if (t >= 512 && t <= 573) { if (t === 541 || t === 562 || t === 513) adrp(S); return; } return bad();
   }
 }
-// ---------- Relocations COFF ----------
+// ---------- COFF relocations ----------
 function coff(o: Obj, r: ObjReloc, S: { v: number; name: string }, c: any) {
   const { place: P, r16, r32, w16, w32, r64, w64, ptr, bad, base, L } = c, i32 = () => r32() | 0, t = r.type;
   const secRel = () => { const s = o.symbols[r.sym], sec = s && s.sec >= 0 ? o.sections[s.sec] : undefined; return sec ? S.v - sec.addr : 0; };
@@ -613,11 +613,11 @@ function coff(o: Obj, r: ObjReloc, S: { v: number; name: string }, c: any) {
     default: return bad();
   }
 }
-// ---------- Relocations Mach-O ----------
+// ---------- Mach-O relocations ----------
 function macho(o: Obj, r: ObjReloc, S: { v: number; name: string; ext: boolean }, c: any) {
   const { place: P, r32, w32, r64, w64, ptr, GOT, bad, sub, addend, sections } = c, i32 = () => r32() | 0, t = r.type, own = o.sections[r.sec];
   const target = !r.ext && r.sym > 0 ? sections[r.sym - 1] as ObjSection | undefined : undefined;
-  /** Adresse actuelle correspondant à une adresse de l'objet d'origine. */
+  /** Current address corresponding to an address of the original object. */
   const moved = (old: number) => { const s = target && old >= target.oldAddr && old <= target.oldAddr + target.size ? target : (sections as ObjSection[]).find((x) => x.size && old >= x.oldAddr && old < x.oldAddr + x.size) ?? target; return s ? old - s.oldAddr + s.addr : old; };
   const oldP = own.oldAddr + c.off;
   if (o.machine === 0x01000007) {
@@ -644,7 +644,7 @@ function macho(o: Obj, r: ObjReloc, S: { v: number; name: string; ext: boolean }
       default: return bad();
     }
   }
-  // i386 et ARM 32 bits : formes directes
+  // i386 and 32-bit ARM: direct forms
   if (o.machine === 7) {
     if (t === 0) { if (r.pcrel) { if (r.ext) w32(S.v + i32() - (P + 4) + (own.oldAddr + c.off + 4)); else w32(moved(oldP + 4 + i32()) - (P + 4)); } else { const v = r.ext ? S.v + i32() : moved(i32()); w32(v); ptr(v); } return; }
     if ((t & 0x100) && (t & 15) === 0) { const v = moved(i32()); w32(v); ptr(v); return; }

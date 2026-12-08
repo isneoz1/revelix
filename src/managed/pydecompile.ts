@@ -1,5 +1,5 @@
-// Décompilateur Python (2.7, 3.6 à 3.14) : exécution symbolique, repli des expressions, structuration par graphe,
-// régions d'exception, puis vérification que chaque bloc et chaque nom du bytecode se retrouve dans le source.
+// Python decompiler (2.7, 3.6 to 3.14): symbolic execution, expression folding, graph structuring,
+// exception regions, then verification that each block and each name of the bytecode is found in the source.
 import { disasm, excTable, isCode, pyRepr, disText, PyTuple, PySet, PyBytes, BINOPS, freeName, type PyCode, type PyIns, type PycInfo } from './pyc.ts';
 import { ex, stmts as printStmts, args as printArgs, cst, name, NONE, doc, isPure, setFuncHook, type E, type S, type Fmt } from './pyast.ts';
 
@@ -24,19 +24,19 @@ export class Dec {
   ge(a: number, b: number) { return this.ver[0] > a || (this.ver[0] === a && this.ver[1] >= b); }
   mangle(n: string) { return this.cls && n.startsWith(`_${this.cls.replace(/^_+/, '')}__`) && !n.endsWith('__') ? n.slice(this.cls.replace(/^_+/, '').length + 1) : n; }
 
-  // ---------- Blocs et régions d'exception ----------
+  // ---------- Blocks and exception regions ----------
   build() {
     let ins = disasm(this.c);
     const c = this.c;
-    // Générateurs : préambule
+    // Generators: preamble
     if (this.ge(3, 11)) { const k = ins.findIndex((i) => i.op === 'RETURN_GENERATOR'); if (k >= 0 && k < 6) { ins[k] = { ...ins[k], op: 'NOP' }; if (ins[k + 1]?.op === 'POP_TOP') ins[k + 1] = { ...ins[k + 1], op: 'NOP' }; } }
     const idx = new Map(ins.map((x, i) => [x.off, i]));
     ins.forEach((x, i) => { if (x.start !== x.off) idx.set(x.start, i); });
     const at = (o: number): PyIns | undefined => ins[idx.get(o) ?? -1];
-    // Attente (await / yield from) : la boucle SEND devient une seule opération
+    // Waiting (await / yield from): the SEND loop becomes a single operation
     for (let i = 0; i < ins.length; i++) if (ins[i].op === 'SEND') { const t = ins[i].target!; const a = ins[i].off, b = t; ins[i] = { ...ins[i], op: 'AWAIT_', target: t }; for (let k = i + 1; k < ins.length && ins[k].off < b; k++) if (ins[k].off > a) ins[k] = { ...ins[k], op: 'DEAD_' }; }
     for (let i = 0; i + 3 < ins.length; i++) if (ins[i].op === 'COPY' && ins[i].arg === 1 && ins[i + 1].op === 'LOAD_COMMON_CONSTANT' && ins[i + 2].op === 'IS_OP') { let k = i + 3; if (ins[k].op === 'TO_BOOL') k++; if (/^POP_JUMP_IF_FALSE$/.test(ins[k].op)) { for (let z = i; z < k; z++) ins[z] = { ...ins[z], op: 'NOP' }; ins[k] = { ...ins[k], op: 'JUMP_FORWARD' }; } }
-    // Table d'exceptions
+    // Exception table
     interface Ent { s: number; e: number; h: number; d: number }
     let ents: Ent[] = [];
     if (this.ge(3, 11)) ents = excTable(c).map((x) => ({ s: x.start, e: x.end, h: x.target, d: x.depth }));
@@ -65,7 +65,7 @@ export class Dec {
       if (o0 === 'POP_TOP' && nx(1)?.op === 'POP_TOP' && nx(2)?.op === 'POP_TOP') return 'except';
       return 'finally';
     };
-    // ≤ 3.10 : pile de blocs simulée
+    // ≤ 3.10: simulated block stack
     const state = new Map<number, string[]>();
     if (!this.ge(3, 11)) {
       const work: [number, string[]][] = [[0, []]];
@@ -83,7 +83,7 @@ export class Dec {
           else if (x.op === 'POP_BLOCK') { st.pop(); }
           else if (x.op === 'POP_EXCEPT' || x.op === 'END_FINALLY') { const k = st.lastIndexOf('H'); if (k >= 0 && (x.op === 'POP_EXCEPT' || this.ge(3, 8))) st = st.slice(0, k); else if (k >= 0 && x.op === 'END_FINALLY') st = st.slice(0, k); }
           else if (x.op === 'BREAK_LOOP') { let k = st.length - 1; while (k >= 0 && !st[k].startsWith('L')) k--; const t = k >= 0 ? Number(st[k].slice(1)) : -1; ins[i] = { ...x, op: 'JUMP_ABSOLUTE', target: t, text: 'break' }; go(t, st.slice(0, Math.max(0, k))); break; }
-          if (x.op === 'CALL_FINALLY') { /* le corps du finally est rattaché à la région */ }
+          if (x.op === 'CALL_FINALLY') { /* the finally body is attached to the region */ }
           if (ins[i].target !== undefined && !/^SETUP_/.test(x.op) && x.op !== 'CALL_FINALLY' && x.op !== 'FOR_ITER') go(ins[i].target!, st);
           if (x.op === 'FOR_ITER') go(x.target!, st);
           if (JUMP.test(x.op) || /^(RETURN_VALUE|RETURN_CONST|RAISE_VARARGS|RERAISE)$/.test(x.op)) break;
@@ -91,7 +91,7 @@ export class Dec {
         }
       }
     }
-    // Boucles « async for »
+    // “async for” loops
     for (let i = 0; i < ins.length; i++) {
       if (ins[i].op !== 'GET_ANEXT') continue;
       let exit = -1;
@@ -101,18 +101,18 @@ export class Dec {
       ins[i] = { ...ins[i], op: 'AFOR_ITER', target: exit };
       for (let k = i + 1; k < ins.length && k < i + 14; k++) { const o = ins[k].op; if (o === 'LOAD_CONST' || o === 'DEAD_' || o === 'RESUME' || o === 'NOP' || o === 'LOAD_FAST_AND_CLEAR') { if (o === 'LOAD_CONST') ins[k] = { ...ins[k], op: 'NOP' }; continue; } if (o === 'YIELD_FROM' || o === 'AWAIT_') { ins[k] = { ...ins[k], op: 'NOP', target: undefined }; if (ins[k + 1]?.op === 'POP_BLOCK') { ins[k + 1] = { ...ins[k + 1], op: 'NOP' }; } if (o === 'AWAIT_') { for (let z = k + 1; z < ins.length && ins[z].op === 'DEAD_'; z++) ins[z] = { ...ins[z], op: 'NOP' }; } break; } break; }
     }
-    // 3.12+ : sortie de FOR_ITER au-delà de END_FOR / POP_TOP / POP_ITER
+    // 3.12+: FOR_ITER exit beyond END_FOR / POP_TOP / POP_ITER
     for (let i = 0; i < ins.length; i++) if (ins[i].op === 'FOR_ITER' && this.ge(3, 12)) { let k = idx.get(ins[i].target!); if (k !== undefined && ins[k].op === 'END_FOR') { k++; if (this.ge(3, 13) && (ins[k]?.op === 'POP_TOP' || ins[k]?.op === 'POP_ITER')) k++; ins[i] = { ...ins[i], target: ins[k]?.off ?? ins[i].target }; } }
     this.list = ins;
     for (const x of ins) { this.insAt.set(x.off, x); this.insAt.set(x.start, x); }
     const norm = (o: number): number => at(o)?.off ?? o;
-    // Chaînes de gestionnaires
+    // Handler chains
     const direct = (off: number): number => { const e = ents.find((q) => off >= q.s && off < q.e); return e ? norm(e.h) : -1; };
     for (const e of ents) { const h = norm(e.h); if (!this.kinds.has(h)) this.kinds.set(h, kindOf(h)); if (!this.depthOf.has(h)) this.depthOf.set(h, e.d); }
     const chainMemo = new Map<number, number[]>();
     const chain11 = (off: number): number[] => { const out: number[] = []; let h = direct(off); const seen = new Set<number>(); while (h >= 0 && !seen.has(h)) { seen.add(h); const m = chainMemo.get(h); if (!/^(cleanup|asyncfor)$/.test(this.kinds.get(h)!)) out.push(h); void m; h = direct(h); } return out; };
     const chain10 = (i: number): number[] => (state.get(i) ?? []).filter((q) => q.startsWith('T')).map((q) => norm(Number(q.slice(1)))).reverse().filter((h) => !/^(cleanup|asyncfor)$/.test(this.kinds.get(h) ?? ''));
-    // Limites de blocs
+    // Block boundaries
     const lead = new Set<number>([ins[0]?.off ?? 0]);
     ins.forEach((x, i) => {
       const nx = ins[i + 1]?.off;
@@ -138,14 +138,14 @@ export class Dec {
       if (l.op === 'CALL_FINALLY' && b.next >= 0) b.succ = [b.next];
     }
     for (const [h, k] of this.kinds) if (!/^(cleanup|asyncfor)$/.test(k)) this.allH.add(norm(h));
-    // Accessibilité (normale, plus gestionnaires réels)
+    // Reachability (normal, plus real handlers)
     this.entry = this.order[0] ?? 0;
     const reach = new Set<number>(), q = [this.entry];
     while (q.length) { const b = this.blocks.get(q.pop()!); if (!b || reach.has(b.id)) continue; reach.add(b.id); q.push(...b.succ); for (const h of b.chain) q.push(h); }
     for (const id of [...this.blocks.keys()]) if (!reach.has(id)) this.blocks.delete(id);
     this.order = this.order.filter((id) => this.blocks.has(id));
     for (const b of this.blocks.values()) { b.succ = [...new Set(b.succ)].filter((s) => this.blocks.has(s)); for (const s of b.succ) this.blocks.get(s)!.preds.push(b.id); }
-    // Un bloc fait d'un simple saut n'est pas couvert par la table d'exceptions : il appartient à la région qui l'entoure.
+    // A block made of a simple jump is not covered by the exception table: it belongs to the region around it.
     const eqc = (a: number[], z: number[]) => a.length === z.length && a.every((x, i) => x === z[i]);
     for (let g = 0; g < 4; g++) for (const b of this.blocks.values()) {
       if (b.succ.length !== 1 || !b.ins.every((i) => NOPS.has(i.op) || JUMP.test(i.op)) || !b.preds.length) continue;
@@ -153,7 +153,7 @@ export class Dec {
       if (t.length > b.chain.length && b.preds.every((p) => { const pc = this.blocks.get(p)!.chain; return pc.length >= t.length && eqc(pc.slice(pc.length - t.length), t); })) b.chain = t.slice();
       else if (p0.length > b.chain.length && t.length >= p0.length && eqc(t.slice(t.length - p0.length), p0) && b.preds.every((p) => eqc(this.blocks.get(p)!.chain, p0))) b.chain = p0.slice();
     }
-    // Ordre postfixe inverse et boucles naturelles (graphe normal depuis l'entrée et chaque gestionnaire)
+    // Reverse postorder and natural loops (normal graph from the entry and each handler)
     const seen = new Set<number>();
     let nr = 0;
     for (const root of [this.entry, ...[...this.allH].sort((a, z) => a - z)]) { const post: number[] = []; const st: [number, number][] = []; if (seen.has(root) || !this.blocks.has(root)) continue; st.push([root, 0]); seen.add(root); while (st.length) { const t = st[st.length - 1], s = this.blocks.get(t[0])!.succ; if (t[1] < s.length) { const n = s[t[1]++]; if (!seen.has(n)) { seen.add(n); st.push([n, 0]); } } else { post.push(t[0]); st.pop(); } } post.reverse().forEach((id) => this.rpo.set(id, nr++)); }
@@ -166,19 +166,19 @@ export class Dec {
     }
   }
   #rx = new Map<number, Set<number>>();
-  /** Accessibilité en comptant les sorties par exception. */
+  /** Reachability counting the exits through exceptions. */
   reachesX(a: number, z: number): boolean { let r = this.#rx.get(a); if (!r) { r = new Set(); const q = [a]; while (q.length) { const n = q.pop()!; if (r.has(n)) continue; r.add(n); const b = this.blocks.get(n); if (b) q.push(...b.succ, ...b.chain); } this.#rx.set(a, r); } return r.has(z); }
   #rm = new Map<number, Set<number>>();
   reachAll(a: number): Set<number> { let r = this.#rm.get(a); if (!r) { r = new Set(); const q = [a]; while (q.length) { const n = q.pop()!; if (r.has(n)) continue; r.add(n); const b = this.blocks.get(n); if (b) q.push(...b.succ); } this.#rm.set(a, r); } return r; }
   reaches(a: number, b: number) { return this.reachAll(a).has(b); }
 
-  // ---------- Exécution symbolique d'un bloc ----------
+  // ---------- Symbolic execution of a block ----------
   exec(id: number, stack0: E[]): R {
-    if (--this.budget < 0) throw new Fail('fonction trop complexe');
+    if (--this.budget < 0) throw new Fail('function too complex');
     const b = this.blocks.get(id)!, out: S[] = [], st = stack0.slice(), c = this.c;
     let term: Term | null = null, kwNames: string[] | null = null;
-    const pop = (): E => { const e = st.pop(); if (!e) throw new Fail('pile vide'); return e; };
-    const popn = (n: number): E[] => { if (st.length < n) throw new Fail('pile vide'); return n ? st.splice(st.length - n) : []; };
+    const pop = (): E => { const e = st.pop(); if (!e) throw new Fail('empty stack'); return e; };
+    const popn = (n: number): E[] => { if (st.length < n) throw new Fail('empty stack'); return n ? st.splice(st.length - n) : []; };
     const push = (e: E) => { st.push(e); };
     const emit = (s: S) => out.push(s);
     const nm = (i: PyIns) => this.mangle(String(i.val));
@@ -202,7 +202,7 @@ export class Dec {
       if (f.k === 'buildclass') { const fn = a[0]?.e, nmE = a[1]?.e; if (fn?.k === 'func' && nmE?.k === 'const') { push({ k: 'class', name: nmE.v, code: fn.code, args: a.slice(2), fn }); return; } }
       if (f.k === 'withexit') { emit({ k: 'withexit', id: f.id }); push({ k: 'null' }); return; }
       if (f.k === 'asserterr') { push({ k: 'asserterr', msg: a[0]?.e, has: a.length > 0 }); return; }
-      // Compréhension appelée sur son itérable
+      // Comprehension called on its iterable
       if (f.k === 'func' && /^<(listcomp|setcomp|dictcomp|genexpr)>$/.test(f.code.name) && a.length === 1) { push(this.comprehension(f.code, a[0].e)); return; }
       push({ k: 'call', f, args: a });
     };
@@ -237,10 +237,10 @@ export class Dec {
         case 'ROT_THREE': { const x = pop(), y = pop(), z = pop(); push(x); push(z); push(y); break; }
         case 'ROT_FOUR': { const x = pop(), y = pop(), z = pop(), w = pop(); push(x); push(w); push(z); push(y); break; }
         case 'ROT_N': { const n = i.arg, x = pop(); const l = popn(n - 1); push(x); for (const z of l) push(z); break; }
-        case 'SWAP': { const n = i.arg; if (st.length < n) throw new Fail('pile vide'); const a = st.length - 1, z = st.length - n; [st[a], st[z]] = [st[z], st[a]]; break; }
-        case 'COPY': { if (st.length < i.arg) throw new Fail('pile vide'); const e = st[st.length - i.arg]; this.dupd.add(e); push(e); break; }
-        case 'DUP_TOP': { const e = st[st.length - 1]; if (!e) throw new Fail('pile vide'); this.dupd.add(e); push(e); break; }
-        case 'DUP_TOP_TWO': { const x = st[st.length - 2], y = st[st.length - 1]; if (!x) throw new Fail('pile vide'); this.dupd.add(x); this.dupd.add(y); push(x); push(y); break; }
+        case 'SWAP': { const n = i.arg; if (st.length < n) throw new Fail('empty stack'); const a = st.length - 1, z = st.length - n; [st[a], st[z]] = [st[z], st[a]]; break; }
+        case 'COPY': { if (st.length < i.arg) throw new Fail('empty stack'); const e = st[st.length - i.arg]; this.dupd.add(e); push(e); break; }
+        case 'DUP_TOP': { const e = st[st.length - 1]; if (!e) throw new Fail('empty stack'); this.dupd.add(e); push(e); break; }
+        case 'DUP_TOP_TWO': { const x = st[st.length - 2], y = st[st.length - 1]; if (!x) throw new Fail('empty stack'); this.dupd.add(x); this.dupd.add(y); push(x); push(y); break; }
         case 'LOAD_CONST': case 'LOAD_SMALL_INT': { const v = i.val; push(isCode(v) ? { k: 'codeobj', code: v } : cst(v)); break; }
         case 'LOAD_COMMON_CONSTANT': push(i.val === 'AssertionError' ? { k: 'asserterr', has: false } : name(i.val)); break;
         case 'LOAD_ASSERTION_ERROR': push({ k: 'asserterr', has: false }); break;
@@ -278,7 +278,7 @@ export class Dec {
         case 'BUILD_LIST': push({ k: 'list', items: popn(i.arg), id: this.nid++ }); break;
         case 'BUILD_SET': push({ k: 'set', items: popn(i.arg), id: this.nid++ }); break;
         case 'BUILD_MAP': { const v = popn(i.arg * 2); push({ k: 'dict', items: Array.from({ length: i.arg }, (_, q) => [v[q * 2], v[q * 2 + 1]]), id: this.nid++ }); break; }
-        case 'BUILD_CONST_KEY_MAP': { const ks = pop(), v = popn(i.arg); if (ks.k !== 'const') throw new Fail('clés'); push({ k: 'dict', items: v.map((x, q) => [cst(ks.v.v[q]), x]), id: this.nid++ }); break; }
+        case 'BUILD_CONST_KEY_MAP': { const ks = pop(), v = popn(i.arg); if (ks.k !== 'const') throw new Fail('keys'); push({ k: 'dict', items: v.map((x, q) => [cst(ks.v.v[q]), x]), id: this.nid++ }); break; }
         case 'STORE_MAP': { const k = pop(), v = pop(), d = pop(); push({ ...d, items: [...d.items, [k, v]] }); break; }
         case 'BUILD_STRING': push({ k: 'fstr', parts: popn(i.arg) }); break;
         case 'BUILD_SLICE': { const l = popn(i.arg); push({ k: 'slice', a: l[0], b: l[1], c: l[2] }); break; }
@@ -288,9 +288,9 @@ export class Dec {
         case 'FORMAT_WITH_SPEC': { const spec = pop(), e = pop(); push(e.k === 'conv' ? { k: 'fval', e: e.e, conv: e.c, spec } : { k: 'fval', e, spec }); break; }
         case 'BUILD_INTERPOLATION': { const spec = i.arg & 1 ? pop() : undefined; pop(); push({ k: 'fval', e: pop(), conv: ['', 's', 'r', 'a'][i.arg >> 2], spec }); break; }
         case 'BUILD_TEMPLATE': { const vs = pop(), ss = pop(); const parts: E[] = []; const si = ss.k === 'const' ? ss.v.v.map(cst) : ss.items, vi = vs.k === 'const' ? [] : vs.items; si.forEach((s: E, q: number) => { if (s.k === 'const' && s.v) parts.push(s); if (vi[q]) parts.push(vi[q]); }); push({ k: 'fstr', parts, t: true }); break; }
-        case 'LIST_APPEND': case 'SET_ADD': { const v = pop(), tg = st[st.length - i.arg]; if (!tg) throw new Fail('pile vide'); if (i.arg === 1 && tg.items) st[st.length - 1] = { ...tg, items: [...tg.items, v] }; else emit({ k: 'append', kind: op === 'SET_ADD' ? 'set' : 'list', id: tg.id, e: v }); break; }
-        case 'MAP_ADD': { let k: E, v: E; if (this.ge(3, 8)) { v = pop(); k = pop(); } else { k = pop(); v = pop(); } const tg = st[st.length - i.arg]; if (!tg) throw new Fail('pile vide'); if (i.arg === 1 && tg.k === 'dict') st[st.length - 1] = { ...tg, items: [...tg.items, [k, v]] }; else emit({ k: 'append', kind: 'map', id: tg.id, e: v, key: k }); break; }
-        case 'LIST_EXTEND': case 'SET_UPDATE': { const v = pop(), k = st.length - i.arg, l = st[k]; if (!l?.items) throw new Fail('liste'); const add = v.k === 'const' && v.v instanceof PyTuple ? v.v.v.map(cst) : v.k === 'const' && v.v instanceof PySet ? v.v.v.map(cst) : [{ k: 'star', n: 1, e: v }]; st[k] = { ...l, items: [...l.items, ...add] }; break; }
+        case 'LIST_APPEND': case 'SET_ADD': { const v = pop(), tg = st[st.length - i.arg]; if (!tg) throw new Fail('empty stack'); if (i.arg === 1 && tg.items) st[st.length - 1] = { ...tg, items: [...tg.items, v] }; else emit({ k: 'append', kind: op === 'SET_ADD' ? 'set' : 'list', id: tg.id, e: v }); break; }
+        case 'MAP_ADD': { let k: E, v: E; if (this.ge(3, 8)) { v = pop(); k = pop(); } else { k = pop(); v = pop(); } const tg = st[st.length - i.arg]; if (!tg) throw new Fail('empty stack'); if (i.arg === 1 && tg.k === 'dict') st[st.length - 1] = { ...tg, items: [...tg.items, [k, v]] }; else emit({ k: 'append', kind: 'map', id: tg.id, e: v, key: k }); break; }
+        case 'LIST_EXTEND': case 'SET_UPDATE': { const v = pop(), k = st.length - i.arg, l = st[k]; if (!l?.items) throw new Fail('list'); const add = v.k === 'const' && v.v instanceof PyTuple ? v.v.v.map(cst) : v.k === 'const' && v.v instanceof PySet ? v.v.v.map(cst) : [{ k: 'star', n: 1, e: v }]; st[k] = { ...l, items: [...l.items, ...add] }; break; }
         case 'DICT_UPDATE': case 'DICT_MERGE': { const v = pop(), k = st.length - i.arg, d = st[k]; if (!d?.items) throw new Fail('dict'); st[k] = { ...d, items: [...d.items, ...(v.k === 'dict' && op === 'DICT_MERGE' ? v.items : [[null, v]])] }; break; }
         case 'LIST_TO_TUPLE': { const l = pop(); push({ k: 'tuple', items: l.items }); break; }
         case 'BUILD_TUPLE_UNPACK': case 'BUILD_TUPLE_UNPACK_WITH_CALL': case 'BUILD_LIST_UNPACK': case 'BUILD_SET_UNPACK': { const l = popn(i.arg).flatMap((e) => (e.k === 'tuple' || e.k === 'list' ? e.items : e.k === 'const' && e.v instanceof PyTuple ? e.v.v.map(cst) : [{ k: 'star', n: 1, e }])); push({ k: /LIST/.test(op) ? 'list' : /SET/.test(op) ? 'set' : 'tuple', items: l, id: this.nid++ }); break; }
@@ -328,7 +328,7 @@ export class Dec {
           if (this.ge(3, 14)) { kw = pop(); if (kw.k === 'null') kw = null; } else if (i.arg & 1) kw = pop();
           const va = pop();
           let f: E;
-          if (this.ge(3, 13)) { const y = pop(); f = pop(); if (y.k !== 'null' && y.k !== 'self') throw new Fail('appel'); } else if (this.ge(3, 11)) { f = pop(); const n = pop(); if (n.k !== 'null') throw new Fail('appel'); } else f = pop();
+          if (this.ge(3, 13)) { const y = pop(); f = pop(); if (y.k !== 'null' && y.k !== 'self') throw new Fail('call'); } else if (this.ge(3, 11)) { f = pop(); const n = pop(); if (n.k !== 'null') throw new Fail('call'); } else f = pop();
           callf(f, [...expand(va), ...(kw ? expandKw(kw) : [])]);
           break;
         }
@@ -341,20 +341,20 @@ export class Dec {
           const co = pop();
           if (co.k !== 'codeobj') throw new Fail('MAKE_FUNCTION');
           const f: E = { k: 'func', code: co.code, defaults: null, kwdefaults: null, ann: null };
-          if (this.ge(3, 13)) { /* attributs ajoutés ensuite */ }
+          if (this.ge(3, 13)) { /* attributes added afterwards */ }
           else if (this.ge(3, 6)) { if (i.arg & 8) pop(); if (i.arg & 4) f.ann = pop(); if (i.arg & 2) f.kwdefaults = pop(); if (i.arg & 1) f.defaults = pop(); }
           else { if (op === 'MAKE_CLOSURE') pop(); const nd = i.arg & 255, nk = (i.arg >> 8) & 255, na = (i.arg >> 16) & 0x7fff; if (na) popn(na); if (this.ge(3, 0)) { const d = popn(nd); if (nd) f.defaults = { k: 'tuple', items: d }; const kv = popn(nk * 2); if (nk) f.kwdefaults = { k: 'dict', items: Array.from({ length: nk }, (_, q) => [kv[q * 2], kv[q * 2 + 1]]) }; } else { const d = popn(nd); if (nd) f.defaults = { k: 'tuple', items: d }; } }
           push(f);
           break;
         }
-        case 'SET_FUNCTION_ATTRIBUTE': { const f = pop(), v = pop(); if (f.k !== 'func') throw new Fail('attribut de fonction'); const g = { ...f }; if (i.arg === 1) g.defaults = v; else if (i.arg === 2) g.kwdefaults = v; else if (i.arg === 4) g.ann = v; else if (i.arg === 16) g.annotate = v; push(g); break; }
+        case 'SET_FUNCTION_ATTRIBUTE': { const f = pop(), v = pop(); if (f.k !== 'func') throw new Fail('function attribute'); const g = { ...f }; if (i.arg === 1) g.defaults = v; else if (i.arg === 2) g.kwdefaults = v; else if (i.arg === 4) g.ann = v; else if (i.arg === 16) g.annotate = v; push(g); break; }
         case 'RETURN_VALUE': { const e = pop(); emit({ k: 'ret', e: e.k === 'iter' ? e.e : e, line }); term = { t: 'end' }; break; }
         case 'RETURN_CONST': emit({ k: 'ret', e: cst(i.val), line }); term = { t: 'end' }; break;
         case 'INTERPRETER_EXIT': term = { t: 'end' }; break;
         case 'RAISE_VARARGS': { const cause = i.arg >= 2 ? pop() : undefined, e = i.arg >= 1 ? pop() : undefined; if (i.arg === 3) pop(); emit({ k: 'raise', e: e?.k === 'asserterr' ? e : e, c: cause, line }); term = { t: 'end' }; break; }
         case 'RERAISE': term = { t: 'reraise' }; break;
-        case 'FOR_ITER': { const it = st[st.length - 1]; if (!it) throw new Fail('pile vide'); term = { t: 'for', it, body: b.next, exit: t, async: false }; break; }
-        case 'AFOR_ITER': { const it = st[st.length - 1]; if (!it) throw new Fail('pile vide'); term = { t: 'for', it, body: b.next, exit: t, async: true }; break; }
+        case 'FOR_ITER': { const it = st[st.length - 1]; if (!it) throw new Fail('empty stack'); term = { t: 'for', it, body: b.next, exit: t, async: false }; break; }
+        case 'AFOR_ITER': { const it = st[st.length - 1]; if (!it) throw new Fail('empty stack'); term = { t: 'for', it, body: b.next, exit: t, async: true }; break; }
         case 'SETUP_WITH': case 'BEFORE_WITH': { const e = pop(), id2 = this.nid++; push({ k: 'withexit', id: id2, e }); push({ k: 'withres', id: id2 }); break; }
         case 'BEFORE_ASYNC_WITH': { const e = pop(), id2 = this.nid++; push({ k: 'withexit', id: id2, e, async: true }); push({ k: 'enterres', id: id2 }); break; }
         case 'SETUP_ASYNC_WITH': break;
@@ -369,13 +369,13 @@ export class Dec {
         case 'GET_LEN': push({ k: 'call', f: name('len'), args: [{ e: st[st.length - 1] }] }); break;
         case 'MATCH_MAPPING': push({ k: 'call', f: name('isinstance'), args: [{ e: st[st.length - 1] }, { e: { k: 'raw', s: 'collections.abc.Mapping' } }] }); break;
         case 'MATCH_SEQUENCE': push({ k: 'call', f: name('isinstance'), args: [{ e: st[st.length - 1] }, { e: { k: 'raw', s: 'collections.abc.Sequence' } }] }); break;
-        case 'MATCH_KEYS': { const ks = st[st.length - 1], sj = st[st.length - 2]; if (!sj) throw new Fail('pile vide'); push({ k: 'call', f: name('__match_keys__'), args: [{ e: sj }, { e: ks }] }); if (!this.ge(3, 11)) push({ k: 'cmp', l: st[st.length - 1], ops: ['is not'], rs: [NONE] }); break; }
+        case 'MATCH_KEYS': { const ks = st[st.length - 1], sj = st[st.length - 2]; if (!sj) throw new Fail('empty stack'); push({ k: 'call', f: name('__match_keys__'), args: [{ e: sj }, { e: ks }] }); if (!this.ge(3, 11)) push({ k: 'cmp', l: st[st.length - 1], ops: ['is not'], rs: [NONE] }); break; }
         case 'MATCH_CLASS': { const ns = pop(), ty = pop(), sj = pop(); push({ k: 'call', f: name('__match_class__'), args: [{ e: sj }, { e: ty }, { e: cst(i.arg) }, { e: ns }] }); if (!this.ge(3, 11)) push({ k: 'cmp', l: st[st.length - 1], ops: ['is not'], rs: [NONE] }); break; }
         case 'COPY_DICT_WITHOUT_KEYS': { const k = pop(); push({ k: 'call', f: name('__dict_without_keys__'), args: [{ e: st[st.length - 1] }, { e: k }] }); break; }
         case 'PRINT_ITEM': emit({ k: 'expr', e: { k: 'call', f: name('print'), args: [{ e: pop() }] }, line }); break; case 'PRINT_NEWLINE': break; case 'PRINT_EXPR': emit({ k: 'expr', e: pop(), line }); break;
         case 'EXEC_STMT': { const l = pop(), g = pop(), b2 = pop(); emit({ k: 'expr', e: { k: 'call', f: name('exec'), args: [{ e: b2 }, { e: g }, { e: l }] }, line }); break; }
         case 'SLICE+0': push({ k: 'sub', o: pop(), i: { k: 'slice' } }); break; case 'SLICE+1': { const a = pop(); push({ k: 'sub', o: pop(), i: { k: 'slice', a } }); break; } case 'SLICE+2': { const z = pop(); push({ k: 'sub', o: pop(), i: { k: 'slice', b: z } }); break; } case 'SLICE+3': { const z = pop(), a = pop(); push({ k: 'sub', o: pop(), i: { k: 'slice', a, b: z } }); break; }
-        case 'BUILD_CLASS': { const body = pop(), bases = pop(), nmE = pop(); if (body.k === 'call' && body.f.k === 'func') push({ k: 'class', name: nmE.v, code: body.f.code, args: (bases.items ?? []).map((e: E) => ({ e })), fn: body.f }); else throw new Fail('classe'); break; }
+        case 'BUILD_CLASS': { const body = pop(), bases = pop(), nmE = pop(); if (body.k === 'call' && body.f.k === 'func') push({ k: 'class', name: nmE.v, code: body.f.code, args: (bases.items ?? []).map((e: E) => ({ e })), fn: body.f }); else throw new Fail('class'); break; }
         case 'JUMP_IF_FALSE_OR_POP': break;
         default: throw new Fail(`instruction ${op}`);
       }
@@ -385,7 +385,7 @@ export class Dec {
     return { stmts: out, stack: st, term, absorbed: [id] };
   }
 
-  // ---------- Repli des expressions à travers les blocs ----------
+  // ---------- Expression folding across blocks ----------
   edge(r: R, which: 'T' | 'F'): E[] { const t = r.term as any; return t.keep === which ? [...r.stack, t.c] : r.stack; }
   #same(a: E[], b: E[]) { return a.length === b.length && a.every((x, i) => x === b[i]); }
   barrier = new Set<number>();
@@ -415,20 +415,20 @@ export class Dec {
       const set = (stack2: E[], term: Term, ...qs: (R | null)[]) => { r.stack = stack2; r.term = term; take(...qs); };
       const andE = (a: E, z: E): E => ({ k: 'bool', op: 'and', l: a, r: z }), orE = (a: E, z: E): E => ({ k: 'bool', op: 'or', l: a, r: z }), notE = (a: E): E => negate(a);
       const base = t.keep || dupTop ? (dupTop ? r.stack.slice(0, -1) : r.stack) : r.stack;
-      // Comparaison enchaînée : a < b < c
+      // Chained comparison: a < b < c
       if (c.k === 'cmp') {
         const mid = t.keep ? r.stack[r.stack.length - 1] : dupTop ? r.stack[r.stack.length - 2] : top;
         if (mid !== undefined && mid === c.rs[c.rs.length - 1] && this.dupd.has(mid)) {
           const base2 = t.keep ? r.stack.slice(0, -1) : dupTop ? r.stack.slice(0, -2) : r.stack.slice(0, -1);
           const merge = (e: E): E | null => (e.k === 'cmp' && e.l === mid ? { k: 'cmp', l: c.l, ops: [...c.ops, ...e.ops], rs: [...c.rs, ...e.rs] } : null);
           if (t.keep === 'F' || (dupTop && !t.keep)) {
-            // forme valeur : le bloc F retire la valeur du milieu
+            // value form: block F removes the middle value
             if (fT && fF && fF.term.t === 'goto') {
               const tv = fT.stack[fT.stack.length - 1], m = tv && merge(tv);
               if (m && fT.term.t === 'goto' && fT.term.to === fF.term.to && this.#same(fT.stack.slice(0, -1), base2)) { set([...base2, m], { t: 'goto', to: fT.term.to }, fT, fF); continue; }
               if (m && fT.term.t === 'end') break;
             }
-            // return a < b < c : T rend directement la valeur
+            // return a < b < c: T returns the value directly
             if (fF && this.sole(t.T, abs) && chainOk(t.T)) { const q = this.exec(t.T, sT); const s0 = q.stmts[0]; const m = q.stmts.length === 1 && s0.k === 'ret' && merge(s0.e); if (m && q.term.t === 'end') { const z = this.sole(t.F, abs) ? this.exec(t.F, sF) : null; if (z && z.stmts.length === 1 && z.stmts[0].k === 'ret') { r.stmts.push({ k: 'ret', e: m }); r.stack = base2; r.term = { t: 'end' }; abs.add(t.T); abs.add(t.F); break; } } }
           }
           if (!t.keep && !dupTop && fT && fT.term.t === 'cond') {
@@ -437,13 +437,13 @@ export class Dec {
               const tt = fT.term;
               if (fF && this.#same(fF.stack, base2) && fF.term.t === 'goto' && fF.term.to === tt.F) { set(base2, { t: 'cond', c: m, T: tt.T, F: tt.F, keep: tt.keep }, fT, fF); continue; }
               if (fF && fF.term.t === 'goto' && fF.term.to === tt.T) { set(base2, { t: 'cond', c: m, T: tt.T, F: tt.F, keep: tt.keep }, fT, fF); continue; }
-              // F : POP_TOP suivi d'une copie du code de sortie
-              if (this.sole(t.F, abs) && chainOk(t.F) && !tt.keep) { try { const z = this.exec(t.F, sF), y = this.exec(tt.F, base2); if (key(z) === key(y)) { set(base2, { t: 'cond', c: m, T: tt.T, F: tt.F }, fT); abs.add(t.F); continue; } } catch { /* autre forme */ } }
+              // F: POP_TOP followed by a copy of the exit code
+              if (this.sole(t.F, abs) && chainOk(t.F) && !tt.keep) { try { const z = this.exec(t.F, sF), y = this.exec(tt.F, base2); if (key(z) === key(y)) { set(base2, { t: 'cond', c: m, T: tt.T, F: tt.F }, fT); abs.add(t.F); continue; } } catch { /* other form */ } }
             }
           }
         }
       }
-      // Valeur : x or y / x and y (valeur conservée sur une arête)
+      // Value: x or y / x and y (value kept on an edge)
       if (t.keep === 'F' || (dupTop && fT)) {
         const M = t.F;
         if (fT) {
@@ -459,12 +459,12 @@ export class Dec {
         }
       }
       if (!t.keep && !dupTop) {
-        // Conditions composées
+        // Compound conditions
         if (fT && fT.term.t === 'cond') { const q = fT.term, qTop = fT.stack[fT.stack.length - 1], qDup = !q.keep && qTop === q.c, qb = qDup ? fT.stack.slice(0, -1) : fT.stack; if (this.#same(qb, r.stack)) { if (!q.keep && !qDup) { if (this.eqT(q.F, t.F)) { set(r.stack, { t: 'cond', c: andE(c, q.c), T: q.T, F: this.alias(t.F) }, fT); continue; } if (this.eqT(q.T, t.F)) { set(r.stack, { t: 'cond', c: orE(notE(c), q.c), T: this.alias(t.F), F: q.F }, fT); continue; } } else if ((q.keep === 'T' || qDup) && q.F === t.F) { const e = andE(c, q.c); set(qDup ? [...r.stack, e] : r.stack, { t: 'cond', c: e, T: q.T, F: q.F, keep: q.keep }, fT); continue; } else if (q.keep === 'F' && q.T === t.F) { const e = orE(notE(c), q.c); set(r.stack, { t: 'cond', c: e, T: q.T, F: q.F, keep: 'F' }, fT); continue; } } }
         if (fF && fF.term.t === 'cond') { const q = fF.term, qTop = fF.stack[fF.stack.length - 1], qDup = !q.keep && qTop === q.c, qb = qDup ? fF.stack.slice(0, -1) : fF.stack; if (this.#same(qb, r.stack)) { if (!q.keep && !qDup) { if (this.eqT(q.T, t.T)) { set(r.stack, { t: 'cond', c: orE(c, q.c), T: this.alias(t.T), F: q.F }, fF); continue; } if (this.eqT(q.F, t.T)) { set(r.stack, { t: 'cond', c: orE(c, notE(q.c)), T: this.alias(t.T), F: q.T }, fF); continue; } } else if ((q.keep === 'F' || qDup) && q.T === t.T) { const e = orE(c, q.c); set(qDup ? [...r.stack, e] : r.stack, { t: 'cond', c: e, T: q.T, F: q.F, keep: q.keep }, fF); continue; } else if (q.keep === 'T' && q.F === t.T) { const e = andE(notE(c), q.c); set(r.stack, { t: 'cond', c: e, T: q.T, F: q.F, keep: 'T' }, fF); continue; } } }
-        // Expression conditionnelle
+        // Conditional expression
         if (fT && fF && fT.term.t === 'goto' && fF.term.t === 'goto' && fT.term.to === fF.term.to && fT.stack.length === r.stack.length + 1 && fF.stack.length === r.stack.length + 1 && this.#same(fT.stack.slice(0, -1), r.stack) && this.#same(fF.stack.slice(0, -1), r.stack)) { const a = fT.stack[fT.stack.length - 1], z = fF.stack[fF.stack.length - 1]; set([...r.stack, { k: 'tern', c, a, b: z }], { t: 'goto', to: fT.term.to }, fT, fF); continue; }
-        // Deux branches pures qui se rejoignent en condition (x if c else y utilisé comme test)
+        // Two pure branches that join into a condition (x if c else y used as a test)
         if (fT && fF && fT.term.t === 'cond' && fF.term.t === 'cond' && !fT.term.keep && !fF.term.keep && fT.term.T === fF.term.T && fT.term.F === fF.term.F && this.#same(fT.stack, r.stack) && this.#same(fF.stack, r.stack)) { set(r.stack, { t: 'cond', c: { k: 'tern', c, a: fT.term.c, b: fF.term.c }, T: fT.term.T, F: fT.term.F }, fT, fF); continue; }
       }
       break;
@@ -473,7 +473,7 @@ export class Dec {
     return r;
   }
 
-  // ---------- Structuration ----------
+  // ---------- Structuring ----------
   reach(a: number, ctx: Ctx): Set<number> {
     const r = new Set<number>(), q = [a];
     while (q.length) { const n = q.pop()!; if (r.has(n)) continue; r.add(n); if (ctx.stops.has(n) || n === ctx.loop?.head || n === ctx.loop?.follow || n === ctx.loop?.cont || n === ctx.loop?.alias) continue; const b = this.blocks.get(n); if (!b) continue; if (ctx.tryH >= 0 && !b.chain.includes(ctx.tryH)) continue; q.push(...b.succ); for (const h of b.chain) if (!ctx.chain.includes(h) && this.kinds.get(h) !== 'with') q.push(h); }
@@ -485,15 +485,15 @@ export class Dec {
     const mine: number[] = [];
     try { return this.seq0(start, stack, ctx, firstLoop, mine); } finally { for (const x of mine) { const n = this.active.get(x)! - 1; if (n) this.active.set(x, n); else this.active.delete(x); } }
   }
-  /** Un bloc atteint par deux chemins est recopié (même sens) ; un cycle non reconnu est un échec. */
+  /** A block reached by two paths is duplicated (same meaning); an unrecognized cycle is a failure. */
   seq0(start: number, stack: E[], ctx: Ctx, firstLoop: boolean, mine: number[]): S[] {
-    if (ctx.depth > 120) throw new Fail('imbrication excessive');
+    if (ctx.depth > 120) throw new Fail('excessive nesting');
     const out: S[] = [];
     let cur = start, st = stack, first = firstLoop;
     for (let g = 0; ; g++) {
-      if (g > 5000) throw new Fail('boucle de structuration');
+      if (g > 5000) throw new Fail('structuring loop');
       const b = this.blocks.get(cur);
-      if (!b) throw new Fail(`bloc ${cur}`);
+      if (!b) throw new Fail(`block ${cur}`);
       if (ctx.stops.has(cur)) { this.note(cur, st); return out; }
       if (ctx.tryH >= 0 && !b.chain.includes(ctx.tryH)) { out.push({ k: 'exit', to: cur, stack: st }); return out; }
       if (ctx.loop && !first && (cur === ctx.loop.head || cur === ctx.loop.cont)) { out.push({ k: 'continue' }); return out; }
@@ -504,7 +504,7 @@ export class Dec {
       this.setBarrier(ctx);
       const r = this.fold(cur, st)!;
       const dupOk = r.term.t === 'end' && r.stmts.length <= 6;
-      for (const a of r.absorbed) { if (this.emitted.has(a) && !dupOk) { const bb = this.blocks.get(a)!; const z = this.exec(a, st); if (!(z.stmts.length === 0 || (z.stmts.length <= 3 && !bb.succ.length))) { if (this.active.has(a)) throw new Fail('cycle non reconnu'); if (++this.dups > 60) throw new Fail(`trop de blocs partagés`); } } this.emitted.add(a); this.active.set(a, (this.active.get(a) ?? 0) + 1); mine.push(a); }
+      for (const a of r.absorbed) { if (this.emitted.has(a) && !dupOk) { const bb = this.blocks.get(a)!; const z = this.exec(a, st); if (!(z.stmts.length === 0 || (z.stmts.length <= 3 && !bb.succ.length))) { if (this.active.has(a)) throw new Fail('unrecognized cycle'); if (++this.dups > 60) throw new Fail(`too many shared blocks`); } } this.emitted.add(a); this.active.set(a, (this.active.get(a) ?? 0) + 1); mine.push(a); }
       out.push(...r.stmts);
       st = r.stack;
       const t = r.term;
@@ -532,7 +532,7 @@ export class Dec {
       }
       if (M === F) { const a = sub(T, sT, F); if (a.length) out.push({ k: 'if', c, a, b: [] }); else if (!isPure(c)) out.push({ k: 'expr', e: c }); cur = F; st = this.entryStack.get(F) && !t.keep ? sF : sF; continue; }
       if (M === T) { const z = sub(F, sF, T); if (z.length) out.push({ k: 'if', c: negate(c), a: z, b: [] }); else if (!isPure(c)) out.push({ k: 'expr', e: c }); cur = T; st = sT; continue; }
-      // Pas de point de rencontre : la branche qui suit immédiatement forme le corps du « if »
+      // No meeting point: the branch that immediately follows forms the body of the “if”
       const endsT = !this.falls(RT, ctx), endsF = !this.falls(RF, ctx);
       if (bodyFirstT ? endsT || !endsF : endsT && !endsF) { out.push({ k: 'if', c, a: sub(T, sT, -1), b: [] }); cur = F; st = sF; }
       else { out.push({ k: 'if', c: negate(c), a: sub(F, sF, -1), b: [] }); cur = T; st = sT; }
@@ -540,8 +540,8 @@ export class Dec {
   }
   falls(r: Set<number>, ctx: Ctx): boolean { for (const x of r) if (ctx.stops.has(x) || (ctx.tryH >= 0 && !this.blocks.get(x)?.chain.includes(ctx.tryH))) return true; return false; }
   entryStack = new Map<number, E[]>();
-  note(id: number, st: E[]) { if (!this.entryStack.has(id)) this.entryStack.set(id, st); else { const p = this.entryStack.get(id)!; if (p.length !== st.length) throw new Fail('piles différentes'); for (let i = 0; i < p.length; i++) if (p[i] !== st[i] && ex(p[i]) !== ex(st[i])) throw new Fail('piles différentes'); } }
-  /** Boucle while retournée : if c: do … while c. */
+  note(id: number, st: E[]) { if (!this.entryStack.has(id)) this.entryStack.set(id, st); else { const p = this.entryStack.get(id)!; if (p.length !== st.length) throw new Fail('different stacks'); for (let i = 0; i < p.length; i++) if (p[i] !== st[i] && ex(p[i]) !== ex(st[i])) throw new Fail('different stacks'); } }
+  /** Inverted while loop: if c: do … while c. */
   rotated(cur: number, r: R, ctx: Ctx): { stmts: S[]; next: number; stack: E[] } | null {
     const t = r.term as any;
     for (const [B, X, pos] of [[t.T, t.F, true], [t.F, t.T, false]] as [number, number, boolean][]) {
@@ -568,14 +568,14 @@ export class Dec {
     return null;
   }
   eqT(a: number, b: number): boolean { return a === b || this.alias(a) === this.alias(b); }
-  /** Destination finale d'un bloc qui n'est qu'un saut. */
+  /** Final destination of a block that is only a jump. */
   alias(x: number): number { for (let g = 0; g < 8; g++) { const b = this.blocks.get(x); if (!b || this.barrier.has(x) || b.succ.length !== 1 || !b.ins.every((i) => NOPS.has(i.op) || JUMP.test(i.op))) return x; x = b.succ[0]; } return x; }
   sameExit(a: number, b: number): boolean { if (a === b) return true; const A = this.blocks.get(a), B = this.blocks.get(b); if (!A || !B) return false; if (A.succ.length || B.succ.length) { const j = (x: Blk) => (x.ins.every((i) => NOPS.has(i.op) || JUMP.test(i.op)) && x.succ.length === 1 ? x.succ[0] : x.id); return j(A) === j(B); } return A.ins.filter((i) => !NOPS.has(i.op)).map((i) => i.op + i.text).join() === B.ins.filter((i) => !NOPS.has(i.op)).map((i) => i.op + i.text).join(); }
-  /** Suite d'une boucle : point où arrivent les « break ». */
+  /** Continuation of a loop: point where the “break”s arrive. */
   loopFollow(body: Set<number>, exit: number, ctx: Ctx, known: Set<number>): { follow: number } {
     const outs = new Set<number>();
     const visit = new Set<number>(body);
-    // Les gestionnaires d'exception internes peuvent aussi sortir de la boucle
+    // The inner exception handlers can also leave the loop
     for (const id of body) for (const h of this.blocks.get(id)!.chain) if (!ctx.chain.includes(h)) for (const x of this.reachAll(h)) visit.add(x);
     for (const id of body) for (const s of this.blocks.get(id)!.succ) if (!body.has(s) && !known.has(s)) outs.add(s);
     void visit;
@@ -594,7 +594,7 @@ export class Dec {
     const norm = this.normalize(bd);
     const ft = norm.findIndex((s) => s.k === 'fortarget');
     let target: E = name('_');
-    if (ft >= 0) { if (ft > 0) throw new Fail('cible de boucle'); target = norm[ft].t; norm.splice(ft, 1); } else throw new Fail('cible de boucle absente');
+    if (ft >= 0) { if (ft > 0) throw new Fail('loop target'); target = norm[ft].t; norm.splice(ft, 1); } else throw new Fail('loop target missing');
     const els = follow !== t.exit ? this.seq(t.exit, base, { ...ctx, stops: new Set([...ctx.stops, follow]), depth: ctx.depth + 1 }) : [];
     return { stmts: [{ k: 'for', t: target, it, body: norm, else: els, async: t.async || t.it.async }], next: follow, stack: this.entryStack.get(follow) && follow !== t.exit ? this.entryStack.get(follow)! : base };
   }
@@ -609,7 +609,7 @@ export class Dec {
         const B = tin ? T : F, X = tin ? F : T;
         for (const a of r.absorbed) this.emitted.add(a);
         const { follow } = this.loopFollow(body, X, ctx, new Set([X]));
-        // copie du test en bas de boucle
+        // copy of the test at the bottom of the loop
         let cont = head;
         const open = new Set([...ctx.open, head]);
         const want = ex(tin ? c : negate(c));
@@ -636,15 +636,15 @@ export class Dec {
   tryRegion(b: number, st: E[], ctx: Ctx): { stmts: S[]; next: number; stack: E[] } {
     const chain = this.blocks.get(b)!.chain, h = chain[chain.length - ctx.chain.length - 1], kind = this.kinds.get(h)!;
     const inner: Ctx = { ...ctx, chain: [h, ...ctx.chain], tryH: h, stops: new Set(), depth: ctx.depth + 1 };
-    if (kind === 'egroup') throw new Fail('except* non pris en charge');
-    // Pile à l'entrée du gestionnaire
+    if (kind === 'egroup') throw new Fail('except* not supported');
+    // Stack at the entry of the handler
     let base = st;
-    if (kind === 'with') { const k = st.findLastIndex((e) => e.k === 'withexit'); base = this.ge(3, 11) ? st : st.slice(0, k + 1); if (k < 0) throw new Fail('with sans gestionnaire'); }
+    if (kind === 'with') { const k = st.findLastIndex((e) => e.k === 'withexit'); base = this.ge(3, 11) ? st : st.slice(0, k + 1); if (k < 0) throw new Fail('with without a handler'); }
     else if (!this.ge(3, 11)) base = st;
     const bodyS = this.seq(b, st, inner);
     const exits = collectExits(bodyS);
     const hs = this.handlerStack(h, kind === 'with' && this.ge(3, 11) ? st : base);
-    // Sorties du gestionnaire : ce qui suit POP_EXCEPT
+    // Exits of the handler: what follows POP_EXCEPT
     const RH = this.reachAll(h), hx = new Set<number>();
     for (const x of RH) { const bk = this.blocks.get(x)!; if (bk.ins.some((i) => i.op === 'POP_EXCEPT')) { let l = bk; for (let g = 0; g < 6; g++) { const tail = l.ins[l.ins.length - 1]; if (JUMP.test(tail.op)) { hx.add(l.succ[0]); break; } if (l.succ.length !== 1) break; const nx = this.blocks.get(l.succ[0])!; if (nx.preds.length > 1) { hx.add(nx.id); break; } l = nx; } } }
     const targets = [...new Set(exits.map((e) => e.to as number))];
@@ -663,7 +663,7 @@ export class Dec {
       else if (plain.length) follow = this.first(plain);
       if (follow >= 0 && plain.length && !joins.length && cand.length && plain.some((p) => !this.reach(follow, ctx).has(p))) { const all = new Set(this.reach(follow, ctx)); const j = plain.map((p) => [...this.reach(p, ctx)].filter((x) => all.has(x))).filter((x) => x.length).map((x) => this.first(x)); if (j.length) follow = this.first(j); }
     } else {
-      // with / finally : la sortie normale est la plus lointaine avant le gestionnaire
+      // with / finally: the normal exit is the farthest one before the handler
       const before = cand.filter((x) => x < h || this.blocks.get(x)!.succ.length > 0);
       follow = before.length ? Math.max(...before.filter((x) => x < h), -1) : -1;
       if (follow < 0 && cand.length) follow = cand.length === 1 ? cand[0] : Math.max(...cand);
@@ -673,7 +673,7 @@ export class Dec {
       const entryFollow = exits.find((e) => e.to === follow);
       if (entryFollow) this.note(follow, entryFollow.stack);
       const handlers = this.handlers(h, hs, outer);
-      // else : sorties normales qui ne vont pas directement à la suite
+      // else: normal exits that do not go directly to the continuation
       let els: S[] = [];
       const normals = cand.filter((x) => x !== follow && !this.terminal(x));
       const body = this.resolve(bodyS, (e) => { if (e.to === follow) { this.note(follow, e.stack); return []; } if (normals.length === 1 && e.to === normals[0] && exits.filter((q) => q.to === e.to).length >= 1 && isTail(bodyS, e)) { if (!els.length) els = this.seq(e.to, e.stack, outer); return []; } return this.seq(e.to, e.stack, outer); });
@@ -690,7 +690,7 @@ export class Dec {
       const normal = exits.filter((e) => e.to === follow);
       bodyN = this.resolve(bodyS, (e) => { if (e.to === follow && normal.length) return []; return strip(this.seq(e.to, e.stack, { ...ctx, depth: ctx.depth + 1, stops: ctx.stops })); });
       if (follow >= 0 && normal.length) {
-        // La suite commence par l'appel de __exit__
+        // The continuation starts with the call to __exit__
         const r = this.fold(follow, normal[0].stack)!;
         const k = r.stmts.findIndex((s) => s.k === 'withexit' && s.id === id);
         if (k < 0 || k > 0) { if (k !== 0) { rest = strip(this.seq(follow, normal[0].stack, { ...ctx, depth: ctx.depth + 1 })); restDone = true; } }
@@ -699,19 +699,19 @@ export class Dec {
       const nb = this.normalize(bodyN);
       let as: E | undefined;
       const ai = nb.findIndex((s) => s.k === 'withas' && s.id === id);
-      if (ai === 0) { as = nb[0].t; nb.shift(); } else if (ai > 0) throw new Fail('cible de with');
+      if (ai === 0) { as = nb[0].t; nb.shift(); } else if (ai > 0) throw new Fail('with target');
       return { stmts: [{ k: 'with', items: [{ e: w.e, as }], body: nb, async: w.async }, ...rest], next, stack: rs };
     }
     // finally
     if (!this.ge(3, 9)) {
-      // Corps unique, atteint aussi par le chemin normal
+      // Single body, also reached by the normal path
       const fin = this.finallyBody(h, hs, ctx);
       const body = this.resolve(bodyS, (e) => (this.toFinally(e.to, h) ? [] : this.seq(e.to, e.stack, { ...ctx, depth: ctx.depth + 1 })));
       const after = this.afterFinally(h);
       return { stmts: [{ k: 'try', body, handlers: [], else: [], fin: fin }], next: after, stack: st };
     }
     const fin = this.finallyBody(h, hs, ctx), sig = fin.map((s) => skey(s));
-    const strip = (l: S[]): S[] => { const n = sink(this.normalize(l)); if (!sig.length) return n; let k = -1; for (let o = 0; o + sig.length <= n.length; o++) { if (sig.every((x, i) => skey(n[o + i]) === x)) { k = o; break; } if (o > 2) break; } if (k < 0) throw new Fail('corps de finally introuvable sur une sortie'); return [...n.slice(0, k), ...n.slice(k + sig.length)]; };
+    const strip = (l: S[]): S[] => { const n = sink(this.normalize(l)); if (!sig.length) return n; let k = -1; for (let o = 0; o + sig.length <= n.length; o++) { if (sig.every((x, i) => skey(n[o + i]) === x)) { k = o; break; } if (o > 2) break; } if (k < 0) throw new Fail('finally body not found on an exit'); return [...n.slice(0, k), ...n.slice(k + sig.length)]; };
     const normal = exits.filter((e) => e.to === follow);
     const body = this.resolve(bodyS, (e) => (e.to === follow && normal.length ? [] : strip(this.seq(e.to, e.stack, { ...ctx, depth: ctx.depth + 1 }))));
     let rest: S[] = [];
@@ -737,7 +737,7 @@ export class Dec {
         continue;
       }
       if (r.term.t === 'reraise' && !r.stmts.length) break;
-      // except nu
+      // bare except
       for (const a of r.absorbed) this.emitted.delete(a);
       const bd = this.normalize(this.seq(cur, st, ctx, true));
       if (bd.length === 1 && bd[0].k === 'reraise') break;
@@ -747,13 +747,13 @@ export class Dec {
     return out;
   }
 
-  // ---------- Mise au propre ----------
+  // ---------- Cleanup ----------
   normalize(l: S[]): S[] {
     const out: S[] = [];
     for (let i = 0; i < l.length; i++) {
       const s = l[i];
       if (s.k === 'unstore') {
-        // Regroupe les affectations d'un même dépaquetage (éventuellement imbriquées)
+        // Groups the assignments of the same unpacking (possibly nested)
         const r = this.unpack(l, i);
         i = r.next - 1;
         const src = r.u.src;
@@ -774,11 +774,11 @@ export class Dec {
       if (s.k === 'unstore') { const n = this.unpack(l, k); if (n.u.src.k === 'upitem' && n.u.src.u === u) { got[n.u.src.i] = u.star === n.u.src.i ? { k: 'star', n: 1, e: n.t } : n.t; k = n.next; if (Object.keys(got).length === u.n) break; continue; } }
       break;
     }
-    if (Object.keys(got).length !== u.n) throw new Fail('dépaquetage incomplet');
+    if (Object.keys(got).length !== u.n) throw new Fail('incomplete unpacking');
     return { u, t: { k: 'tuple', items: got }, next: k };
   }
   imports(l: S[]): S[] { const out: S[] = []; for (const s of l) { if (s.k === 'fromname') { const p = out[out.length - 1]; if (p?.k === 'from' && p.id === s.m.id) { p.names.push([s.n, s.as]); continue; } out.push({ k: 'from', id: s.m.id, mod: s.m.mod, level: s.m.level, names: [[s.n, s.as]], line: s.line }); continue; } out.push(s); } return out; }
-  /** Compréhension dans une fonction auxiliaire. */
+  /** Comprehension in a helper function. */
   comprehension(code: PyCode, it: E): E {
     const d = new Dec(code, this.cls), body = d.run();
     const kind = code.name === '<listcomp>' ? 'list' : code.name === '<setcomp>' ? 'set' : code.name === '<dictcomp>' ? 'dict' : 'gen';
@@ -786,14 +786,14 @@ export class Dec {
     const h = body[0];
     if (body.length === 1 && h.k === 'ret' && h.e?.k === 'comp' && h.e.gens[0].it.k === 'name' && h.e.gens[0].it.id === '.0') return { ...h.e, kind, gens: [{ ...h.e.gens[0], it: src }, ...h.e.gens.slice(1)] };
     const r = compOf(body, kind, src, true);
-    if (!r) throw new Fail('compréhension');
+    if (!r) throw new Fail('comprehension');
     return r;
   }
   run(): S[] {
     let l = this.seq(this.entry, [], { chain: [], tryH: -1, stops: new Set(), open: new Set(), depth: 0 });
     l = this.finish(l);
     const missing = [...this.blocks.keys()].filter((b) => !this.emitted.has(b) && !this.trivial(b));
-    if (missing.length) throw new Fail(`blocs non repris : ${missing.slice(0, 4).join(', ')}`);
+    if (missing.length) throw new Fail(`blocks not taken over: ${missing.slice(0, 4).join(', ')}`);
     return l;
   }
   trivial(b: number): boolean { const bl = this.blocks.get(b)!; return bl.ins.every((i) => NOPS.has(i.op) || JUMP.test(i.op) || /^(DEAD_|RERAISE|POP_EXCEPT|COPY|POP_TOP|POP_ITER|LOAD_CONST|RETURN_VALUE|RETURN_CONST|WITH_EXCEPT_START|PUSH_EXC_INFO|SWAP|END_FINALLY|STORE_FAST|STORE_NAME|DELETE_FAST|DELETE_NAME|ROT_TWO|ROT_FOUR|CLEANUP_THROW|WITH_CLEANUP_START|WITH_CLEANUP_FINISH|BEGIN_FINALLY|POP_FINALLY|POP_JUMP_IF_TRUE|POP_JUMP_FORWARD_IF_TRUE|TO_BOOL|GET_AWAITABLE|AWAIT_|YIELD_FROM|END_ASYNC_FOR)$/.test(i.op)); }
@@ -803,8 +803,8 @@ export class Dec {
       o = sink(this.inlineComps(o));
       o = o.flatMap((s): S[] => {
         if (s.k === 'reraise' || s.k === 'withexit' || s.k === 'excname') return [];
-        if (s.k === 'fortarget' || s.k === 'withas') throw new Fail('cible orpheline');
-        if (s.k === 'exit') throw new Fail('sortie non résolue');
+        if (s.k === 'fortarget' || s.k === 'withas') throw new Fail('orphan target');
+        if (s.k === 'exit') throw new Fail('unresolved exit');
         // assert
         if (s.k === 'if') { const a = s.a; if (a.length === 1 && a[0].k === 'raise' && a[0].e?.k === 'asserterr') { return [{ k: 'assert', c: negate(s.c), m: a[0].e.has ? a[0].e.msg : undefined, line: s.line }, ...s.b]; } if (!a.length && !s.b.length) return isPure(s.c) ? [] : [{ k: 'expr', e: s.c }]; if (!a.length) return [{ ...s, c: negate(s.c), a: s.b, b: [] }]; }
         if (s.k === 'raise' && s.e?.k === 'asserterr') return [{ k: 'raise', e: { k: 'call', f: name('AssertionError'), args: s.e.has ? [{ e: s.e.msg }] : [] }, line: s.line }];
@@ -815,10 +815,10 @@ export class Dec {
       return o;
     };
     const r = go(l);
-    if (appendAnywhere(r)) throw new Fail('compréhension intégrée sans usage');
+    if (appendAnywhere(r)) throw new Fail('inlined comprehension without use');
     return r;
   }
-  /** Compréhensions intégrées (3.12+) : boucle for qui remplit une liste de la pile. */
+  /** Inlined comprehensions (3.12+): for loop that fills a list on the stack. */
   inlineComps(l: S[]): S[] {
     const out = l.slice();
     for (let i = 0; i < out.length; i++) {
@@ -828,7 +828,7 @@ export class Dec {
       if (!info) continue;
       const r = compOf([s], info.kind === 'map' ? 'dict' : info.kind, undefined, false);
       if (!r) continue;
-      // Remplace la liste dans les instructions suivantes
+      // Replaces the list in the following instructions
       let done = false;
       for (let k = i + 1; k < out.length && !done; k++) { const q = replaceId(out[k], info.id, r); if (q) { out[k] = q; done = true; } }
       if (!done) continue;
@@ -841,12 +841,12 @@ export class Dec {
 function trimCont(l: S[]): S[] { const o = l.slice(); while (o.length && o[o.length - 1].k === 'continue') o.pop(); const x = o[o.length - 1]; if (x?.k === 'if' && x.b.length === 0) { const a = x.a; if (a.length > 1 && a[a.length - 1].k === 'continue') o[o.length - 1] = { ...x, a: a.slice(0, -1) }; } else if (x?.k === 'if' && x.b.length) { const t = (q: S[]) => (q.length > 1 && q[q.length - 1].k === 'continue' ? q.slice(0, -1) : q.length === 1 && q[0].k === 'continue' ? [] : q); const a = t(x.a), b = t(x.b); if (a.length) o[o.length - 1] = { ...x, a, b }; else if (b.length) o[o.length - 1] = { ...x, c: negate(x.c), a: b, b: [] }; } return o; }
 function collectExits(l: S[]): S[] { const o: S[] = []; const go = (x: S[]) => { for (const s of x) { if (s.k === 'exit') o.push(s); for (const k of ['a', 'b', 'body', 'else', 'fin']) if (Array.isArray(s[k])) go(s[k]); if (s.handlers) for (const h of s.handlers) go(h.body); } }; go(l); return o; }
 function isTail(l: S[], e: S): boolean { const x = l[l.length - 1]; if (!x) return false; if (x === e) return true; if (x.k === 'if') return isTail(x.a, e) || isTail(x.b, e); if (x.k === 'try') return isTail(x.body, e) || x.handlers.some((h: any) => isTail(h.body, e)) || isTail(x.else ?? [], e); if (x.k === 'with') return isTail(x.body, e); return false; }
-/** Nom de l'exception et nettoyage automatique (e = None ; del e). */
+/** Name of the exception and automatic cleanup (e = None; del e). */
 function clean(l: S[]): { name?: string; body: S[] } {
   let nm: string | undefined;
   const b = l.slice();
   const k = b.findIndex((s) => s.k === 'excname');
-  if (k === 0) { nm = ex(b[0].t); b.shift(); } else if (k > 0) throw new Fail('nom d’exception');
+  if (k === 0) { nm = ex(b[0].t); b.shift(); } else if (k > 0) throw new Fail('exception name');
   const go = (x: S[]): S[] => { const o: S[] = []; for (let i = 0; i < x.length; i++) { const s = x[i], n = x[i + 1]; if (nm && s.k === 'assign' && s.targets.length === 1 && ex(s.targets[0]) === nm && s.v.k === 'const' && s.v.v === null && n?.k === 'del' && ex(n.t[0]) === nm) { i++; continue; } const q: S = { ...s }; for (const f of ['a', 'b', 'body', 'else', 'fin']) if (Array.isArray(q[f])) q[f] = go(q[f]); if (q.handlers) q.handlers = q.handlers.map((h: any) => ({ ...h, body: go(h.body) })); o.push(q); } return o; };
   return { name: nm, body: go(b).filter((s) => s.k !== 'reraise') };
 }
@@ -858,9 +858,9 @@ export function negate(c: E): E {
   return { k: 'un', op: 'not', e: c };
 }
 const simpleNeg = (c: E): boolean => (c.k === 'un' && c.op === 'not') || (c.k === 'cmp' && c.ops.length === 1 && /^(==|!=|in|not in|is|is not)$/.test(c.ops[0])) || (c.k === 'bool' && simpleNeg(c.l) && simpleNeg(c.r));
-const skey = (s: S): string => { try { return printStmts([s], '', FMT0).join('\n').replace(/__liste\d+__/g, '__liste__'); } catch { return JSON.stringify(s.k); } };
+const skey = (s: S): string => { try { return printStmts([s], '', FMT0).join('\n').replace(/__list\d+__/g, '__list__'); } catch { return JSON.stringify(s.k); } };
 const TERM = new Set(['ret', 'raise', 'break', 'continue', 'reraise']);
-/** « if c: A ; X » suivi du même X terminal : X est sorti de la branche. */
+/** “if c: A; X” followed by the same terminal X: X is moved out of the branch. */
 function sink(l: S[]): S[] {
   const o = l.map((s) => { const q: S = { ...s }; for (const k of ['a', 'b', 'body', 'else', 'fin']) if (Array.isArray(q[k])) q[k] = sink(q[k]); if (q.handlers) q.handlers = q.handlers.map((h: any) => ({ ...h, body: sink(h.body) })); return q; });
   for (let i = o.length - 2; i >= 0; i--) {
@@ -881,7 +881,7 @@ const key = (r: R): string => `${r.stmts.map(skey).join(';')}|${r.term.t}|${(r.t
 const FMT0: Fmt = { fn: (f, d, i) => [`${i}def ${f.code.name}@${f.code.line}`], cls: (c, d, i) => [`${i}class ${c.name}`] };
 function appendAnywhere(l: S[]): boolean { for (const s of l) { if (s.k === 'append') return true; for (const k of ['a', 'b', 'body', 'else', 'fin']) if (Array.isArray(s[k]) && appendAnywhere(s[k])) return true; if (s.handlers) for (const h of s.handlers) if (appendAnywhere(h.body)) return true; } return false; }
 function appendInfo(l: S[]): { id: number; kind: 'list' | 'set' | 'map' } | null { for (const s of l) { if (s.k === 'append') return { id: s.id, kind: s.kind }; for (const k of ['body', 'a']) if (Array.isArray(s[k])) { const r = appendInfo(s[k]); if (r) return r; } } return null; }
-/** for … if … : ajout → compréhension. */
+/** for … if …: append → comprehension. */
 function compOf(l: S[], kind: string, src: E | undefined, nested: boolean): E | null {
   const b = l.filter((s) => !(s.k === 'ret'));
   if (b.length !== 1 || b[0].k !== 'for') return null;
@@ -896,7 +896,7 @@ function compOf(l: S[], kind: string, src: E | undefined, nested: boolean): E | 
   }
   return null;
 }
-/** Remplace l'objet liste d'identifiant donné ; null s'il n'apparaît pas. */
+/** Replaces the list object with the given identifier; null if it does not appear. */
 function replaceId(s: S, id: number, e: E): S | null {
   let hit = false;
   const ee = (x: any, d = 0): any => { if (!x || typeof x !== 'object' || d > 60) return x; if (Array.isArray(x)) { let ch = false; const o = x.map((y) => { const z = ee(y, d + 1); if (z !== y) ch = true; return z; }); return ch ? o : x; } if (x.k && x.id === id && (x.k === 'list' || x.k === 'set' || x.k === 'dict')) { hit = true; return e; } if (isCode(x) || x instanceof PyTuple || x instanceof PySet || x instanceof PyBytes) return x; let o: any = null; for (const k of Object.keys(x)) { const v = x[k]; if (v && typeof v === 'object') { const z = ee(v, d + 1); if (z !== v) { o ??= { ...x }; o[k] = z; } } } return o ?? x; };
@@ -904,7 +904,7 @@ function replaceId(s: S, id: number, e: E): S | null {
   return hit ? r : null;
 }
 
-// ---------- Fonctions, classes, module ----------
+// ---------- Functions, classes, module ----------
 class Printer {
   stats = { total: 0, ok: 0, failed: [] as { path: string; why: string }[] };
   sig(c: PyCode, f: E | null, lambda: boolean, ind: string, cls?: string): string {
@@ -925,7 +925,7 @@ class Printer {
     const p = out.join(', ');
     return lambda ? p : `(${p})${ann.has('return') ? ` -> ${ex(ann.get('return')!)}` : ''}`;
   }
-  annotate(a: E): Map<string, E> { const m = new Map<string, E>(); try { const code = a.k === 'func' ? a.code : a.code; const d = new Dec(code); const l = d.run(); const find = (x: S[]): E | undefined => { for (const s of x) { if (s.k === 'ret' && s.e?.k === 'dict') return s.e; for (const k of ['a', 'b', 'body']) if (Array.isArray(s[k])) { const r = find(s[k]); if (r) return r; } } return undefined; }; for (const [k, v] of find(l)?.items ?? []) if (k?.k === 'const') m.set(k.v, v); } catch { /* annotations non reconstruites */ } return m; }
+  annotate(a: E): Map<string, E> { const m = new Map<string, E>(); try { const code = a.k === 'func' ? a.code : a.code; const d = new Dec(code); const l = d.run(); const find = (x: S[]): E | undefined => { for (const s of x) { if (s.k === 'ret' && s.e?.k === 'dict') return s.e; for (const k of ['a', 'b', 'body']) if (Array.isArray(s[k])) { const r = find(s[k]); if (r) return r; } } return undefined; }; for (const [k, v] of find(l)?.items ?? []) if (k?.k === 'const') m.set(k.v, v); } catch { /* annotations not rebuilt */ } return m; }
   body(c: PyCode, path: string, ind: string, cls: string | undefined, kind: 'func' | 'class' | 'module'): string[] {
     this.stats.total++;
     const I2 = kind === 'module' ? ind : ind + '    ';
@@ -942,7 +942,7 @@ class Printer {
       if (kind === 'func' && typeof c.consts[0] === 'string' && (!d.ge(3, 14) || c.flags & 0x4000000)) docs = c.consts[0];
       else if (kind !== 'func') { const s = l.find((q) => q.k === 'assign' && q.targets.length === 1 && q.targets[0].k === 'name' && q.targets[0].id === '__doc__' && q.v.k === 'const' && typeof q.v.v === 'string'); if (s && l.indexOf(s) < 4) { docs = s.v.v; l = l.filter((q) => q !== s); } }
       if (kind === 'class') l = l.filter((s) => !(s.k === 'assign' && s.targets.length === 1 && s.targets[0].k === 'name' && /^__(module|qualname|firstlineno|static_attributes|classcell|classdict|type_params)__$/.test(s.targets[0].id)) && !(s.k === 'ret'));
-      // return None implicite
+      // implicit return None
       while (l.length && l[l.length - 1].k === 'ret' && l[l.length - 1].e?.k === 'const' && l[l.length - 1].e.v === null) l.pop();
       if (kind === 'module') l = l.filter((s, i) => !(s.k === 'ret' && i === l.length - 1));
       l = l.map((s) => (s.k === 'ret' && s.e?.k === 'const' && s.e.v === null ? { ...s, e: undefined } : s));
@@ -959,13 +959,13 @@ class Printer {
       this.stats.ok++;
       return out;
     } catch (e: any) {
-      const why = e instanceof Fail ? e.message : e instanceof RangeError ? 'pile dépassée' : `erreur interne : ${e.message}`;
+      const why = e instanceof Fail ? e.message : e instanceof RangeError ? 'stack exceeded' : `internal error: ${e.message}`;
       if (process.env.REVELIX_PYDEBUG && !(e instanceof Fail)) console.error(path, e.stack);
       this.stats.failed.push({ path, why });
       const nested = c.consts.filter(isCode).filter((k: PyCode) => !/^<(listcomp|setcomp|dictcomp|genexpr|lambda)>$/.test(k.name));
-      const out = [`${I2}# Reconstruction impossible (${why}) : désassemblage complet`, ...disText(c).split('\n').map((x) => `${I2}# ${x}`)];
+      const out = [`${I2}# Cannot rebuild (${why}): full disassembly`, ...disText(c).split('\n').map((x) => `${I2}# ${x}`)];
       for (const k of nested) out.push(...(/__module__|__qualname__/.test(k.names.slice(0, 3).join()) && !(k.flags & 2) ? this.klass({ k: 'class', name: k.name, code: k, args: [] }, [], I2, `${path}.${k.name}`) : this.func({ k: 'func', code: k }, [], I2, `${path}.${k.name}`, cls)));
-      out.push(`${I2}${kind === 'func' ? "raise NotImplementedError('non reconstruit')" : 'pass'}`);
+      out.push(`${I2}${kind === 'func' ? "raise NotImplementedError('not rebuilt')" : 'pass'}`);
       return out;
     }
   }
@@ -980,42 +980,42 @@ class Printer {
     const a = printArgs(k.args ?? []);
     return [...(ind === '' ? [''] : []), ...deco.map((x) => `${ind}@${ex(x)}`), `${ind}class ${k.name}${a ? `(${a})` : ''}:`, ...this.body(k.code, path, ind, k.name, 'class'), ''];
   }
-  /** Chaque nom, attribut et chaîne du bytecode doit se retrouver dans le texte. */
+  /** Each name, attribute and string of the bytecode must be found in the text. */
   verify(c: PyCode, text: string) {
     const seen = new Set<string>();
     for (const i of disasm(c)) {
       if (/^(LOAD_ATTR|LOAD_METHOD|STORE_ATTR|LOAD_GLOBAL|LOAD_SUPER_ATTR|IMPORT_NAME|IMPORT_FROM)$/.test(i.op) && typeof i.val === 'string') seen.add(i.val);
     }
-    for (const n of seen) { if (/^__(classcell|qualname|module|firstlineno|static_attributes|annotations|conditional_annotations|annotate_func|annotate|type_params)__$/.test(n) || n === 'NotImplementedError') continue; const short = n.replace(/^_[A-Za-z]\w*?(?=__)/, ''); if (!text.includes(n) && !text.includes(short) && !text.includes(n.split('.').pop()!)) throw new Fail(`nom absent du résultat : ${n}`); }
+    for (const n of seen) { if (/^__(classcell|qualname|module|firstlineno|static_attributes|annotations|conditional_annotations|annotate_func|annotate|type_params)__$/.test(n) || n === 'NotImplementedError') continue; const short = n.replace(/^_[A-Za-z]\w*?(?=__)/, ''); if (!text.includes(n) && !text.includes(short) && !text.includes(n.split('.').pop()!)) throw new Fail(`name missing from the result: ${n}`); }
   }
 }
-/** Annotations de variables (3.14 : fonction __annotate__). */
+/** Variable annotations (3.14: __annotate__ function). */
 function classAnn(l: S[], p: Printer): S[] { const out: S[] = []; for (const s of l) { if (s.k === 'assign' && s.targets.length === 1 && s.targets[0].k === 'name' && /^__annotate(_func)?__$/.test(s.targets[0].id)) { const m = s.v.k === 'func' ? p.annotate(s.v) : new Map(); for (const [k, v] of m) { const i = out.findIndex((q) => q.k === 'assign' && q.targets.length === 1 && q.targets[0].k === 'name' && q.targets[0].id === k), j = l.findIndex((q) => q.k === 'assign' && q.targets.length === 1 && q.targets[0].k === 'name' && q.targets[0].id === k); if (i >= 0) out[i] = { k: 'ann', t: out[i].targets[0], a: v, v: out[i].v }; else if (j >= 0) { l[j] = { ...l[j], k: 'ann', t: l[j].targets[0], a: v }; } else out.push({ k: 'ann', t: name(k), a: v }); } continue; } if (s.k === 'assign' && s.targets.length === 1 && s.targets[0].k === 'name' && s.targets[0].id === '__conditional_annotations__') continue; if (s.k === 'ann' && !s.v) { const p2 = out[out.length - 1]; if (p2?.k === 'assign' && p2.targets.length === 1 && ex(p2.targets[0]) === ex(s.t)) { out[out.length - 1] = { k: 'ann', t: s.t, a: s.a, v: p2.v }; continue; } } out.push(s); } return out; }
-// Les lambdas sont décompilées au moment de l'impression de l'expression qui les contient.
+// Lambdas are decompiled when the expression that contains them is printed.
 let active: Printer | undefined;
-/** Lambdas que la reconstruction n'a pas su rendre : gardées en désassemblage, sans perdre la fonction qui les contient. */
+/** Lambdas that the rebuilding could not render: kept as disassembly, without losing the function that contains them. */
 let pending: { id: number; code: PyCode; why: string }[] = [];
 function lambdaText(f: E): string {
   const c: PyCode = f.code;
-  if (c.name !== '<lambda>') throw new Fail(`fonction ${c.name} dans une expression`);
+  if (c.name !== '<lambda>') throw new Fail(`function ${c.name} in an expression`);
   try { return lambdaReal(f, c); } catch (e: any) {
     if (!(e instanceof Fail)) throw e;
     let q = pending.find((x) => x.code === c);
     if (!q) { q = { id: pending.length + 1, code: c, why: e.message }; pending.push(q); if (active) { active.stats.total++; active.stats.failed.push({ path: `<lambda> ${q.id}`, why: e.message }); } }
     const sg = (active ?? new Printer()).sig(c, f, true, '');
-    return `lambda${sg ? ' ' + sg : ''}: _lambda_${q.id}_non_reconstruite()`;
+    return `lambda${sg ? ' ' + sg : ''}: _lambda_${q.id}_not_rebuilt()`;
   }
 }
-const rest = (): string[] => { const l = pending; pending = []; return l.flatMap((q) => ['', `# Lambda ${q.id} : reconstruction impossible (${q.why}), désassemblage complet`, ...disText(q.code).split('\n').map((x) => `# ${x}`)]); };
+const rest = (): string[] => { const l = pending; pending = []; return l.flatMap((q) => ['', `# Lambda ${q.id}: cannot rebuild (${q.why}), full disassembly`, ...disText(q.code).split('\n').map((x) => `# ${x}`)]); };
 function lambdaReal(f: E, c: PyCode): string {
   const l = new Dec(c).run().filter((x) => !(x.k === 'global' || x.k === 'nonlocal'));
   const toE = (x: S[]): E | null => { if (!x.length) return NONE; const h = x[0]; if (h.k === 'ret') return h.e ?? NONE; if (h.k === 'if') { const a = toE(h.a), b = h.b.length ? toE(h.b) : toE(x.slice(1)); return a && b ? { k: 'tern', c: h.c, a, b } : null; } if (h.k === 'expr' && x.length === 1) return h.e; if (h.k === 'expr' && h.e.k === 'yield') return h.e; return null; };
   const e = toE(l);
-  if (!e) throw new Fail('lambda complexe');
+  if (!e) throw new Fail('complex lambda');
   const sg = (active ?? new Printer()).sig(c, f, true, '');
   return `lambda${sg ? ' ' + sg : ''}: ${ex(e, 2)}`;
 }
 setFuncHook(lambdaText);
 export function decompileCode(c: PyCode): PyResult { const p = new Printer(); active = p; pending = []; const lines = c.name === '<module>' ? p.body(c, c.name, '', undefined, 'module') : p.func({ k: 'func', code: c }, [], '', c.name); return { source: [...lines, ...rest()].join('\n'), stats: p.stats }; }
-export function decompilePyc(i: PycInfo): PyResult { const p = new Printer(); active = p; pending = []; const lines = p.body(i.code, '<module>', '', undefined, 'module'); return { source: `# Reconstruit par Revelix depuis du bytecode Python ${i.ver}${i.code.filename ? ` (${i.code.filename})` : ''}\n${[...lines, ...rest()].join('\n')}\n`.replace(/\n{4,}/g, '\n\n\n'), stats: p.stats }; }
+export function decompilePyc(i: PycInfo): PyResult { const p = new Printer(); active = p; pending = []; const lines = p.body(i.code, '<module>', '', undefined, 'module'); return { source: `# Rebuilt by Revelix from Python ${i.ver} bytecode${i.code.filename ? ` (${i.code.filename})` : ''}\n${[...lines, ...rest()].join('\n')}\n`.replace(/\n{4,}/g, '\n\n\n'), stats: p.stats }; }
 export { freeName, pyRepr };

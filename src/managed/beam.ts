@@ -1,20 +1,21 @@
-// Modules Erlang/Elixir (BEAM) : atomes, exports, imports, littéraux, code, code abstrait.
+// Erlang/Elixir modules (BEAM): atoms, exports, imports, literals, code, abstract code.
 import { inflateSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { enginesDir } from '../util/paths.ts';
+import { cutText } from '../util/cut.ts';
 import { Cursor } from '../util/bin.ts';
 
 let OPS: Record<string, [string, number]> | undefined;
 export class ErlAtom { v: string; constructor(v: string) { this.v = v; } }
 export class ErlTuple { v: any[]; constructor(v: any[]) { this.v = v; } }
 export class ErlBin { v: Buffer; bits?: number; constructor(v: Buffer, bits?: number) { this.v = v; this.bits = bits; } }
-/** Format de terme externe (ETF). */
+/** External term format (ETF). */
 export function parseEtf(b: Buffer): any {
   const c = new Cursor(b, false);
-  if (c.ru8() !== 131) throw new Error('ETF attendu');
+  if (c.ru8() !== 131) throw new Error('ETF expected');
   const term = (d = 0): any => {
-    if (d > 500) throw new Error('ETF trop profond');
+    if (d > 500) throw new Error('ETF nested too deeply');
     const t = c.ru8(), list = (n: number) => Array.from({ length: n }, () => term(d + 1));
     switch (t) {
       case 80: { const n = c.ru32(); return parseEtf(Buffer.concat([Buffer.from([131]), inflateSync(c.rbytes(c.length - c.pos), { maxOutputLength: Math.min(n + 1024, 1 << 28) })])); }
@@ -29,7 +30,7 @@ export function parseEtf(b: Buffer): any {
       case 112: { const size = c.ru32(), e = c.pos + size - 4; c.ru8(); c.pos += 16 + 8; const m = term(d + 1); c.pos = e; return { fun: m }; }
       case 113: { const m = term(d + 1), f = term(d + 1), a = term(d + 1); return { export: `${erl(m)}:${erl(f)}/${erl(a)}` }; }
     }
-    throw new Error(`ETF : étiquette ${t}`);
+    throw new Error(`ETF: tag ${t}`);
   };
   return term();
 }
@@ -48,8 +49,8 @@ export class Beam {
   chunks = new Map<string, Buffer>(); atoms: string[] = ['']; exports: { name: string; arity: number; label: number }[] = []; imports: { mod: string; fun: string; arity: number }[] = []; locals: { name: string; arity: number; label: number }[] = []; literals: any[] = []; strings: Buffer = Buffer.alloc(0); funcs: BFun[] = []; lambdas: any[] = []; warnings: string[] = [];
   constructor(b0: Buffer) {
     let b = b0;
-    if (b.toString('latin1', 0, 4) !== 'FOR1') throw new Error('Module BEAM attendu');
-    if (b.toString('latin1', 8, 12) !== 'BEAM') throw new Error('Module BEAM attendu');
+    if (b.toString('latin1', 0, 4) !== 'FOR1') throw new Error('BEAM module expected');
+    if (b.toString('latin1', 8, 12) !== 'BEAM') throw new Error('BEAM module expected');
     for (let p = 12; p + 8 <= b.length;) { const id = b.toString('latin1', p, p + 4), n = b.readUInt32BE(p + 4); this.chunks.set(id, b.subarray(p + 8, p + 8 + n)); p += 8 + Math.ceil(n / 4) * 4; }
     const at = this.chunks.get('AtU8') ?? this.chunks.get('Atom');
     if (at) {
@@ -63,22 +64,22 @@ export class Beam {
     this.imports = trip('ImpT').map(([m, f, a]) => ({ mod: this.atoms[m], fun: this.atoms[f], arity: a }));
     this.strings = this.chunks.get('StrT') ?? Buffer.alloc(0);
     const lt = this.chunks.get('LitT');
-    if (lt) { try { const un = lt.readUInt32BE(0), raw = un ? inflateSync(lt.subarray(4), { maxOutputLength: 1 << 28 }) : lt.subarray(4); let p = 4; const n = raw.readUInt32BE(0); for (let i = 0; i < n; i++) { const l = raw.readUInt32BE(p); try { this.literals.push(parseEtf(raw.subarray(p + 4, p + 4 + l))); } catch { this.literals.push('?'); } p += 4 + l; } } catch (e: any) { this.warnings.push(`littéraux : ${e.message}`); } }
+    if (lt) { try { const un = lt.readUInt32BE(0), raw = un ? inflateSync(lt.subarray(4), { maxOutputLength: 1 << 28 }) : lt.subarray(4); let p = 4; const n = raw.readUInt32BE(0); for (let i = 0; i < n; i++) { const l = raw.readUInt32BE(p); try { this.literals.push(parseEtf(raw.subarray(p + 4, p + 4 + l))); } catch { this.literals.push('?'); } p += 4 + l; } } catch (e: any) { this.warnings.push(`literals: ${e.message}`); } }
     const ft = this.chunks.get('FunT');
     if (ft) for (let i = 0; i < ft.readUInt32BE(0); i++) { const p = 4 + i * 24; this.lambdas.push({ name: this.atoms[ft.readUInt32BE(p)], arity: ft.readUInt32BE(p + 4), label: ft.readUInt32BE(p + 8) }); }
-    try { this.#code(); } catch (e: any) { this.warnings.push(`code : ${e.message}`); }
+    try { this.#code(); } catch (e: any) { this.warnings.push(`code: ${e.message}`); }
   }
   get module() { return this.atoms[1] ?? ''; }
   #int(c: Cursor): bigint | number { const v = this.#compact(c); return typeof v.v === 'bigint' ? Number(v.v) : v.v; }
-  /** Terme compact : étiquette (3 bits) et valeur. */
+  /** Compact term: tag (3 bits) and value. */
   #compact(c: Cursor): { tag: number; v: any } {
     const b = c.ru8(), tag = b & 7;
     if (tag === 7) {
       const k = b >> 4;
       if (k === 1) { const n = this.#compact(c).v, items: string[] = []; for (let i = 0; i < n; i++) items.push(this.#arg(c)); return { tag: 7, v: `[${items.join(', ')}]` }; }
       if (k === 2) return { tag: 7, v: `fr${this.#compact(c).v}` };
-      if (k === 3) { const n = this.#compact(c).v, items: string[] = []; for (let i = 0; i < n; i++) { const t = this.#compact(c).v, q = this.#compact(c).v; items.push(`${['mots', 'flottants', 'funs'][t] ?? t}:${q}`); } return { tag: 7, v: `{alloc ${items.join(' ')}}` }; }
-      if (k === 4) { const i = this.#compact(c).v; return { tag: 7, v: erl(this.literals[i]).slice(0, 400) }; }
+      if (k === 3) { const n = this.#compact(c).v, items: string[] = []; for (let i = 0; i < n; i++) { const t = this.#compact(c).v, q = this.#compact(c).v; items.push(`${['words', 'floats', 'funs'][t] ?? t}:${q}`); } return { tag: 7, v: `{alloc ${items.join(' ')}}` }; }
+      if (k === 4) { const i = this.#compact(c).v; return { tag: 7, v: cutText(erl(this.literals[i]), 400) }; }
       if (k === 5) { const r = this.#arg(c); this.#arg(c); return { tag: 7, v: r }; }
       return { tag: 7, v: `ext${k}` };
     }
@@ -92,7 +93,7 @@ export class Beam {
     if (x[0] & 0x80) v -= 1n << BigInt(8 * n);
     return { tag, v: v >= -9007199254740991n && v <= 9007199254740991n ? Number(v) : v };
   }
-  #arg(c: Cursor): string { const { tag, v } = this.#compact(c); switch (tag) { case 0: return String(v); case 1: return String(v); case 2: return v === 0 ? '[]' : erl(new ErlAtom(this.atoms[v] ?? `?${v}`)); case 3: return `x${v}`; case 4: return `y${v}`; case 5: return v === 0 ? 'échec' : `L${v}`; case 6: return `$${v}`; default: return String(v); } }
+  #arg(c: Cursor): string { const { tag, v } = this.#compact(c); switch (tag) { case 0: return String(v); case 1: return String(v); case 2: return v === 0 ? '[]' : erl(new ErlAtom(this.atoms[v] ?? `?${v}`)); case 3: return `x${v}`; case 4: return `y${v}`; case 5: return v === 0 ? 'failed' : `L${v}`; case 6: return `$${v}`; default: return String(v); } }
   #code() {
     const cd = this.chunks.get('Code');
     if (!cd) return;
@@ -103,7 +104,7 @@ export class Beam {
     let cur: BFun | undefined;
     while (c.pos < cd.length) {
       const o = c.ru8(), d = OPS![o];
-      if (!d) throw new Error(`opcode ${o} inconnu`);
+      if (!d) throw new Error(`unknown opcode ${o}`);
       const raw: string[] = [];
       for (let i = 0; i < d[1]; i++) raw.push(this.#arg(c));
       if (d[0] === 'int_code_end') break;
@@ -116,7 +117,7 @@ export class Beam {
   }
   labelName(l: string): string { const n = Number(l.slice(1)); const f = [...this.exports, ...this.locals].find((x) => x.label === n); return f ? `${f.name}/${f.arity}` : l; }
   asm(f: BFun): string { return `${f.exported ? '-export ' : ''}${f.name}/${f.arity}:\n${f.code.filter((i) => i.op !== 'line').map((i) => (i.op === 'label' ? `L${i.args[0]}:` : `    ${i.op} ${i.args.map((a) => (/^call/.test(i.op) && /^L\d+$/.test(a) ? this.labelName(a) : a)).join(', ')}`)).join('\n')}`; }
-  /** Pseudo-Erlang : une instruction par ligne, expressions lisibles. */
+  /** Pseudo-Erlang: one instruction per line, readable expressions. */
   pseudo(f: BFun): string {
     const out: string[] = [], A = (n: number) => Array.from({ length: n }, (_, i) => `x${i}`).join(', ');
     for (const i of f.code) {
@@ -140,7 +141,7 @@ export class Beam {
     }
     return `${f.name}(${A(f.arity)}) ->\n${out.join('\n')}`;
   }
-  /** Code abstrait d'origine, s'il a été conservé (debug_info). */
+  /** Original abstract code, if it was kept (debug_info). */
   abstract(): any { const c = this.chunks.get('Dbgi') ?? this.chunks.get('Abst'); if (!c || !c.length) return null; try { return parseEtf(c); } catch { return null; } }
-  attributes(): any { const r: any = {}; for (const [k, n] of [['Attr', 'attributs'], ['CInf', 'compilation'], ['Docs', 'documentation']]) { const c = this.chunks.get(k); if (c) try { r[n] = erl(parseEtf(c)).slice(0, 3000); } catch { /* illisible */ } } return r; }
+  attributes(): any { const r: any = {}; for (const [k, n] of [['Attr', 'attributes'], ['CInf', 'compilation'], ['Docs', 'documentation']]) { const c = this.chunks.get(k); if (c) try { r[n] = cutText(erl(parseEtf(c)), 3000); } catch (e: any) { r[n] = `unreadable: ${e.message}`; } } return r; }
 }

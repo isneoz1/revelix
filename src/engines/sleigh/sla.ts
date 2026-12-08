@@ -1,5 +1,5 @@
-// Décodeur du format SLEIGH compilé v4 (.sla « packed ») de Ghidra ≥ 11.1.
-// Format de référence : Ghidra (Apache-2.0), fichiers slaformat.cc / marshal.cc.
+// Decoder of the compiled SLEIGH v4 format (“packed” .sla) of Ghidra ≥ 11.1.
+// Reference format: Ghidra (Apache-2.0), files slaformat.cc / marshal.cc.
 import { inflateSync } from 'node:zlib';
 
 export const A = {
@@ -50,13 +50,13 @@ export const OP = {
   SEGMENTOP: 67, CPOOLREF: 68, NEW: 69, INSERT: 70, EXTRACT: 71, POPCOUNT: 72, LZCOUNT: 73, SPULL: 74,
 } as const;
 
-/** Flux de jetons « packed ». Les valeurs > 2^53 sont rendues en BigInt. */
+/** “packed” token stream. Values > 2^53 are returned as BigInt. */
 export class SlaReader {
   buf: Uint8Array;
   pos = 0;
   constructor(file: Uint8Array) {
-    if (file[0] !== 0x73 || file[1] !== 0x6c || file[2] !== 0x61) throw new Error('En-tête SLA absent');
-    if (file[3] !== 4) throw new Error(`Version SLA ${file[3]} non prise en charge (4 attendue)`);
+    if (file[0] !== 0x73 || file[1] !== 0x6c || file[2] !== 0x61) throw new Error('SLA header missing');
+    if (file[3] !== 4) throw new Error(`SLA version ${file[3]} not supported (4 expected)`);
     this.buf = inflateSync(file.subarray(4));
   }
   #int(len: number): number | bigint {
@@ -69,7 +69,7 @@ export class SlaReader {
     for (; len > 0; len--) r = (r << 7n) | BigInt(this.buf[this.pos++] & 0x7f);
     return r <= 9007199254740991n ? Number(r) : r;
   }
-  /** 0 si le prochain jeton n'est pas une ouverture d'élément. */
+  /** 0 if the next token is not an element opening. */
   peek(): number {
     const h = this.buf[this.pos];
     if ((h & 0xc0) !== 0x40) return 0;
@@ -77,10 +77,10 @@ export class SlaReader {
   }
   open(): number {
     const h = this.buf[this.pos++];
-    if ((h & 0xc0) !== 0x40) throw new Error('SLA : élément attendu');
+    if ((h & 0xc0) !== 0x40) throw new Error('SLA: element expected');
     return h & 0x20 ? ((h & 0x1f) << 7) | (this.buf[this.pos++] & 0x7f) : h & 0x1f;
   }
-  /** Lit tous les attributs de l'élément courant. Les espaces sont rendus en index. */
+  /** Reads all the attributes of the current element. Spaces are returned as indices. */
   attrs(): any[] {
     const out: any[] = [];
     for (;;) {
@@ -102,7 +102,7 @@ export class SlaReader {
           this.pos += n;
           break;
         }
-        default: throw new Error(`SLA : type d'attribut inconnu ${code}`);
+        default: throw new Error(`SLA: unknown attribute type ${code}`);
       }
       out[id] = v;
     }
@@ -110,7 +110,7 @@ export class SlaReader {
   }
   close(): void {
     const h = this.buf[this.pos++];
-    if ((h & 0xc0) !== 0x80) throw new Error('SLA : fermeture attendue');
+    if ((h & 0xc0) !== 0x80) throw new Error('SLA: closing expected');
     if (h & 0x20) this.pos++;
   }
   skip(): void {
@@ -127,17 +127,17 @@ const HANDLE_SEL = ['space', 'offset', 'size', 'offset_plus'];
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 const hex = (v: number | bigint) => '0x' + v.toString(16);
 
-/** Emplacements nécessaires à la correction du drapeau de dépassement x86. */
+/** Locations needed to correct the x86 overflow flag. */
 export interface OverflowFix { space: string; of: number; shadow: number }
 /**
- * Convertit un .sla v4 (binaire) vers l'ancien format XML v3 attendu par le
- * décompilateur Ghidra embarqué. Conversion en flux, sans arbre intermédiaire.
+ * Converts a v4 (binary) .sla to the old v3 XML format expected by the
+ * embedded Ghidra decompiler. Streaming conversion, without an intermediate tree.
  *
- * Correction x86 : la règle RuleSborrow du décompilateur réduit à tort sborrow(0, V) à « faux »
- * (c'est vrai quand V vaut le minimum signé). Rust compile ainsi ses tests de niche
- * (« xor r,r ; cmp r,[x] ; jno » ou « neg ; jo »), dont les branches disparaissaient.
- * On calcule donc le dépassement une seconde fois par une formule équivalente, dans un
- * drapeau réservé que seuls les conditions O / NO lisent.
+ * x86 fix: the decompiler rule RuleSborrow wrongly reduces sborrow(0, V) to “false”
+ * (it is true when V is the signed minimum). Rust compiles its niche tests this way
+ * (“xor r,r ; cmp r,[x] ; jno” or “neg ; jo”), whose branches used to disappear.
+ * So the overflow is computed a second time through an equivalent formula, in a
+ * reserved flag that only the O / NO conditions read.
  */
 export function slaToXmlV3(file: Uint8Array, fix?: OverflowFix): Buffer {
   const r = new SlaReader(file);
@@ -251,7 +251,7 @@ export function slaToXmlV3(file: Uint8Array, fix?: OverflowFix): Buffer {
       case E.NAMETAB: tag(a[A.NAME] !== undefined ? ` name="${esc(a[A.NAME])}"` : ''); break;
       case E.VALUETAB: tag(` val="${a[A.VAL]}"`); break;
       case E.VAR: tag(` id="${hex(a[A.ID])}"`); break;
-      default: tag(''); // expressions binaires/unaires, null, motifs : même nom, sans attribut
+      default: tag(''); // binary/unary expressions, null, patterns: same name, without attributes
     }
     r.close();
   };

@@ -1,24 +1,24 @@
-# Composants tiers
+# Third-party components
 
-Revelix est une réécriture indépendante sous licence MIT. L'idée et le périmètre viennent de [REA](https://github.com/morluto/rea) (MIT) ; aucun de ses fichiers n'est repris.
+Revelix is an independent rewrite under the MIT license. The idea and the scope come from [REA](https://github.com/morluto/rea) (MIT); none of its files is reused.
 
-## Moteurs embarqués (`engines/`)
+## Embedded engines (`engines/`)
 
-| Composant | Licence | Usage |
+| Component | License | Use |
 |---|---|---|
-| [Ghidra](https://github.com/NationalSecurityAgency/ghidra), décompilateur compilé en WebAssembly (paquet `romdev-analysis-decompiler`), modifié par `scripts/patch-ghidra.mjs` | Apache-2.0 (`engines/ghidra/LICENSE-APACHE-2.0`, `engines/ghidra/NOTICE-romdev.txt`) | pseudo-C |
-| Spécifications SLEIGH de Ghidra | Apache-2.0 | 137 spécifications de processeur |
-| GhidraBoy (SM83) et ghidra-snes (65816), cités dans `NOTICE-romdev.txt` | Apache-2.0, MIT | processeurs de consoles |
-| [windows-bindgen](https://github.com/microsoft/windows-rs), métadonnées des API Windows | MIT (`engines/types/LICENSE-windows-bindgen-MIT.txt`) | prototypes et constantes Win32 |
-| Tables d'instructions de CPython | PSF-2.0 | bytecode Python |
-| Tables d'instructions de Hermes | MIT | bytecode Hermes |
-| Tables d'instructions d'Erlang/OTP | Apache-2.0 | bytecode BEAM |
+| [Ghidra](https://github.com/NationalSecurityAgency/ghidra) decompiler compiled to WebAssembly (`romdev-analysis-decompiler` package), modified by `scripts/patch-ghidra.mjs` | Apache-2.0 (`engines/ghidra/LICENSE-APACHE-2.0`, `engines/ghidra/NOTICE-romdev.txt`) | pseudo-C |
+| Ghidra's SLEIGH specifications | Apache-2.0 | 137 processor specifications |
+| GhidraBoy (SM83) and ghidra-snes (65816), credited in `NOTICE-romdev.txt` | Apache-2.0, MIT | console processors |
+| [windows-bindgen](https://github.com/microsoft/windows-rs) Windows API metadata | MIT (`engines/types/LICENSE-windows-bindgen-MIT.txt`) | Win32 prototypes and constants |
+| CPython instruction tables | PSF-2.0 | Python bytecode |
+| Hermes instruction tables | MIT | Hermes bytecode |
+| Erlang/OTP instruction tables | Apache-2.0 | BEAM bytecode |
 
-Le fichier WebAssembly du décompilateur est modifié : le script `scripts/patch-ghidra.mjs` décrit exactement les octets changés.
+The decompiler's WebAssembly file is modified: the `scripts/patch-ghidra.mjs` script describes exactly which bytes are changed.
 
-## Dépendances npm
+## npm dependencies
 
-| Paquet | Licence |
+| Package | License |
 |---|---|
 | [@run-slicer/vf](https://www.npmjs.com/package/@run-slicer/vf) (Vineflower) | Apache-2.0, MIT |
 | [@virustotal/yara-x](https://github.com/VirusTotal/yara-x) | BSD-3-Clause |
@@ -27,54 +27,55 @@ Le fichier WebAssembly du décompilateur est modifié : le script `scripts/patch
 | [evmole](https://github.com/cdump/evmole) | MIT |
 | [iced-x86](https://github.com/icedland/iced) | MIT |
 | [z3-solver](https://github.com/Z3Prover/z3) | MIT |
-| esbuild, typescript, @types/node, [fast-check](https://github.com/dubzzz/fast-check) (développement et essais) | MIT, Apache-2.0, MIT, MIT |
+| esbuild, typescript, @types/node, [fast-check](https://github.com/dubzzz/fast-check) (development and tests) | MIT, Apache-2.0, MIT, MIT |
 
-## Formats décrits par d'autres projets
+## Formats described by other projects
 
-Les lecteurs de formats sont écrits pour ce projet. Les dispositions suivantes ont été vérifiées à l'aide de la documentation ou du code publié par :
+The format readers are written for this project. The following layouts were checked against the documentation or the code published by:
 
-| Projet | Licence | Formats |
+| Project | License | Formats |
 |---|---|---|
-| [unblob](https://github.com/onekey-sec/unblob) | MIT | en-têtes de micrologiciels de constructeurs, systèmes de fichiers embarqués |
-| [LZFSE](https://github.com/lzfse/lzfse) | BSD-3-Clause | compression Apple |
-| [UPX](https://github.com/upx/upx) | GPL-2.0 (format seulement, aucun code repris) | exécutables paquetés |
+| [unblob](https://github.com/onekey-sec/unblob) | MIT | vendor firmware headers, embedded file systems |
+| [LZFSE](https://github.com/lzfse/lzfse) | BSD-3-Clause | Apple compression |
+| [UPX](https://github.com/upx/upx) | GPL-2.0 (format only, no code reused) | packed executables |
 | [libyal](https://github.com/libyal) (documentation) | — | EWF, VHDX, ESE, EVT |
-| [sigrok](https://sigrok.org) (documentation des protocoles) | — | signaux logiques |
-| [Khronos SPIR-V](https://registry.khronos.org/SPIR-V/), LLVM Bitcode, Adobe AVM2 et SWF, Apache Parquet, Avro, ORC, Arrow, HDF5 (spécifications publiques) | — | formats correspondants |
-| [OCaml](https://github.com/ocaml/ocaml) (`runtime/caml/instruct.h`) | LGPL-2.1 avec exception (jeu d'instructions seulement, aucun code repris) | bytecode OCaml |
-| Spécification JNI (Oracle) et `jni.h` | — (interface publique) | prototypes des fonctions JNI |
-| [Bun](https://github.com/oven-sh/bun) (`StandaloneModuleGraph`, étiquettes 1.0.0 à 1.4.5) | MIT | graphe de modules des exécutables `bun build --compile` (sept dispositions) |
-| [pkg](https://github.com/vercel/pkg) et [yao-pkg](https://github.com/yao-pkg/pkg), [nexe](https://github.com/nexe/nexe), [Node.js](https://github.com/nodejs/node) (SEA), [.NET runtime](https://github.com/dotnet/runtime) (lots « single-file ») | MIT | applications Node.js et .NET emportées dans un exécutable |
-| [Inno Setup](https://github.com/jrsoftware/issrc) (`Shared.Struct.pas`, `Compression.Base.pas` de chaque version publiée) et [innoextract](https://github.com/dscharrer/innoextract) | licence d'Inno Setup ; zlib (format seulement, aucun code repris) | installeurs Inno Setup : table de lancement, blocs, en-tête ; `src/formats/innotab.ts` reprend les noms et l'ordre des champs, générés par un script |
-| [WiX Toolset](https://github.com/wixtoolset/wix) (`burn/engine/section.cpp`), [PS2EXE](https://github.com/MScholtes/PS2EXE), [AutoHotkey Ahk2Exe](https://github.com/AutoHotkey/Ahk2Exe) | MS-RL (WiX), MS-LPL 1.1 (PS2EXE), WTFPL (Ahk2Exe) — format seulement, aucun code repris | installeurs Burn, scripts PowerShell et AutoHotkey compilés |
-| Spécifications [MS-ONESTORE], [MS-EMF] et [MS-WMF] (Microsoft), format DFM de Delphi, format `.resources` de .NET | spécifications publiques | sections OneNote, métafichiers, formulaires et ressources |
+| [sigrok](https://sigrok.org) (protocol documentation) | — | logic signals |
+| [Khronos SPIR-V](https://registry.khronos.org/SPIR-V/), LLVM Bitcode, Adobe AVM2 and SWF, Apache Parquet, Avro, ORC, Arrow, HDF5 (public specifications) | — | the corresponding formats |
+| [OCaml](https://github.com/ocaml/ocaml) (`runtime/caml/instruct.h`) | LGPL-2.1 with linking exception (instruction set only, no code reused) | OCaml bytecode |
+| JNI specification (Oracle) and `jni.h` | — (public interface) | JNI function prototypes |
+| [Bun](https://github.com/oven-sh/bun) (`StandaloneModuleGraph`, tags 1.0.0 to 1.4.5) | MIT | module graph of `bun build --compile` executables (seven layouts) |
+| [pkg](https://github.com/vercel/pkg) and [yao-pkg](https://github.com/yao-pkg/pkg), [nexe](https://github.com/nexe/nexe), [Node.js](https://github.com/nodejs/node) (SEA), [.NET runtime](https://github.com/dotnet/runtime) (single-file bundles) | MIT | Node.js and .NET applications bundled into an executable |
+| [Inno Setup](https://github.com/jrsoftware/issrc) (`Shared.Struct.pas`, `Compression.Base.pas` of each published version) and [innoextract](https://github.com/dscharrer/innoextract) | Inno Setup license; zlib (format only, no code reused) | Inno Setup installers: loader offset table, blocks, header; `src/formats/innotab.ts` reuses the field names and order, generated by a script |
+| [WiX Toolset](https://github.com/wixtoolset/wix) (`burn/engine/section.cpp`), [PS2EXE](https://github.com/MScholtes/PS2EXE), [AutoHotkey Ahk2Exe](https://github.com/AutoHotkey/Ahk2Exe) | MS-RL (WiX), MS-LPL 1.1 (PS2EXE), WTFPL (Ahk2Exe) — format only, no code reused | Burn installers, compiled PowerShell and AutoHotkey scripts |
+| [MS-ONESTORE], [MS-EMF] and [MS-WMF] specifications (Microsoft), the Delphi DFM format, the .NET `.resources` format | public specifications | OneNote sections, metafiles, forms and resources |
+| [Sigma](https://github.com/SigmaHQ/sigma-specification) 2.0 specification and [pySigma](https://github.com/SigmaHQ/pySigma) processing pipelines (the semantics of modifiers such as `windash` and `base64offset` follow pySigma) | public specification; pySigma under LGPL-2.1 (behavior only, no code reused) | `sigma`: rules, modifiers, pipelines; no rule is bundled |
 
-## Algorithmes repris ou réimplémentés
+## Algorithms reused or reimplemented
 
-| Projet | Licence | Usage |
+| Project | License | Use |
 |---|---|---|
-| [TLSH](https://github.com/trendmicro/tlsh), Copyright 2013 Trend Micro Incorporated | Apache-2.0 ou BSD-3-Clause, au choix : Revelix suit l’Apache-2.0 (texte : `engines/ghidra/LICENSE-APACHE-2.0`) | `src/native/fuzzy.ts` en est une traduction en TypeScript (seule modification) ; `src/native/tlshtables.ts` reprend ses tables (`v_table`, `topval`) extraites automatiquement de `tlsh_impl.cpp` et `tlsh_util.cpp`. Résultats identiques au jeu d'essai de référence. |
-| [ssdeep](https://github.com/ssdeep-project/ssdeep) (algorithme CTPH de J. Kornblum, d'après spamsum d'A. Tridgell) | GPL-2.0 (aucun code repris) | `src/native/fuzzy.ts` est une implémentation indépendante de l'algorithme publié, vérifiée sur les vecteurs de la documentation de python-ssdeep. |
-| FIPS-197 (AES), RFC 8439 (ChaCha20), Salsa20 (D. J. Bernstein, domaine public), TEA et XTEA (Wheeler et Needham), RC4, Base58 et Bech32 (BIP-173, BIP-350), STIX 2.1 (OASIS), syntaxe des règles Suricata (OISF) | spécifications publiques | `transform`, `iocs`, `find_keys` |
-| Authenticode (spécification Microsoft), signature de code Apple (structures publiées dans les sources libres de Security et de ld64), signature des modules du noyau Linux (`scripts/sign-file.c`, GPL-2.0, format seulement, aucun code repris), signature JAR (spécification du format JAR d'Oracle), CMS (RFC 5652), horodatage (RFC 3161) | spécifications publiques | `verify_signature` |
-| [CycloneDX](https://cyclonedx.org) 1.5, [SPDX](https://spdx.dev) 2.3, [Package URL](https://github.com/package-url/purl-spec) | spécifications publiques | exports de `sbom` |
-| Empreintes d'API : ROR13 et `block_api` de Metasploit (BSD-3-Clause, algorithme seulement), noms d'algorithmes repris des catalogues [shellcode_hashes](https://github.com/mandiant/flare-ida) (Apache-2.0) et [HashDB](https://github.com/OALabs/hashdb) | algorithmes publiés, aucun code repris | `api_hashes` |
-| [JA3 et JA3S](https://github.com/salesforce/ja3), Copyright (c) 2017, Salesforce.com, Inc. | BSD-3-Clause (méthode seulement, aucun code repris) | empreintes TLS de `pcap view=tls` |
-| [JA4](https://github.com/FoxIO-LLC/ja4) (empreinte du ClientHello), Copyright (c) 2023, FoxIO, LLC | BSD-3-Clause (méthode seulement, aucun code repris). Les autres méthodes « JA4+ » (JA4S, JA4H, JA4X…), sous FoxIO License 1.1, ne sont **pas** implémentées. | empreinte JA4 de `pcap view=tls` |
-| QUIC : RFC 9000, 9001 (protection des paquets Initial) et 9369 (version 2) de l'IETF ; vecteurs de l'annexe A de la RFC 9001 repris dans les essais | spécifications publiques ; extraits de code des RFC sous licence BSD révisée (IETF Trust) | déchiffrement des paquets Initial de `pcap view=tls` |
-| Comparaison des versions de dpkg (`verrevcmp`), d'apk-tools et de rpm (`rpmvercmp`) | algorithmes publiés (GPL-2.0 et LGPL-2.1 pour leurs implémentations, aucun code repris) | `sbom` : versions corrigées des paquets de distributions |
-| Format d'événement [MISP](https://www.misp-project.org) (MISP core format) | spécification publique | `iocs format=misp` |
-| [AutoIt-Ripper](https://github.com/nazywam/AutoIt-Ripper), Copyright (c) 2020 Michał Praszmo | MIT | `src/formats/autoittab.ts` reprend ses tables de jetons (mots-clés, fonctions, macros) générées par un script ; `src/formats/autoit.ts` réécrit en TypeScript ses générateurs de clés (Mersenne Twister d'AutoIt, « LAME »), ses décompresseurs (EA05/EA06/JB00, Huffman de JB01) et sa lecture des conteneurs et des jetons. Le cœur MT19937 est vérifié sur les valeurs de référence (graine 5489). |
+| [TLSH](https://github.com/trendmicro/tlsh), Copyright 2013 Trend Micro Incorporated | Apache-2.0 or BSD-3-Clause, at the user's choice: Revelix follows Apache-2.0 (text: `engines/ghidra/LICENSE-APACHE-2.0`) | `src/native/fuzzy.ts` is a translation of it into TypeScript (the only modification); `src/native/tlshtables.ts` reuses its tables (`v_table`, `topval`), extracted automatically from `tlsh_impl.cpp` and `tlsh_util.cpp`. Results are identical on the reference test set. |
+| [ssdeep](https://github.com/ssdeep-project/ssdeep) (CTPH algorithm by J. Kornblum, after A. Tridgell's spamsum) | GPL-2.0 (no code reused) | `src/native/fuzzy.ts` is an independent implementation of the published algorithm, checked against the vectors of the python-ssdeep documentation. |
+| FIPS-197 (AES), RFC 8439 (ChaCha20), Salsa20 (D. J. Bernstein, public domain), TEA and XTEA (Wheeler and Needham), RC4, Base58 and Bech32 (BIP-173, BIP-350), STIX 2.1 (OASIS), Suricata rule syntax (OISF) | public specifications | `transform`, `iocs`, `find_keys` |
+| Authenticode (Microsoft specification), Apple code signing (structures published in the open sources of Security and ld64), Linux kernel module signing (`scripts/sign-file.c`, GPL-2.0, format only, no code reused), JAR signing (Oracle's JAR file specification), CMS (RFC 5652), time-stamping (RFC 3161) | public specifications | `verify_signature` |
+| [CycloneDX](https://cyclonedx.org) 1.5, [SPDX](https://spdx.dev) 2.3, [Package URL](https://github.com/package-url/purl-spec) | public specifications | `sbom` exports |
+| API hashes: ROR13 and Metasploit's `block_api` (BSD-3-Clause, algorithm only), algorithm names taken from the [shellcode_hashes](https://github.com/mandiant/flare-ida) (Apache-2.0) and [HashDB](https://github.com/OALabs/hashdb) catalogs | published algorithms, no code reused | `api_hashes` |
+| [JA3 and JA3S](https://github.com/salesforce/ja3), Copyright (c) 2017, Salesforce.com, Inc. | BSD-3-Clause (method only, no code reused) | TLS fingerprints of `pcap view=tls` |
+| [JA4](https://github.com/FoxIO-LLC/ja4) (ClientHello fingerprint), Copyright (c) 2023, FoxIO, LLC | BSD-3-Clause (method only, no code reused). The other “JA4+” methods (JA4S, JA4H, JA4X…), under the FoxIO License 1.1, are **not** implemented. | JA4 fingerprint of `pcap view=tls` |
+| QUIC: IETF RFC 9000, 9001 (Initial packet protection) and 9369 (version 2); the vectors of RFC 9001 Appendix A are reused in the tests | public specifications; code extracts of the RFCs under the Revised BSD License (IETF Trust) | decryption of the Initial packets in `pcap view=tls` |
+| Version comparison of dpkg (`verrevcmp`), apk-tools and rpm (`rpmvercmp`) | published algorithms (GPL-2.0 and LGPL-2.1 for their implementations, no code reused) | `sbom`: fixed versions of distribution packages |
+| [MISP](https://www.misp-project.org) event format (MISP core format) | public specification | `iocs format=misp` |
+| [AutoIt-Ripper](https://github.com/nazywam/AutoIt-Ripper), Copyright (c) 2020 Michał Praszmo | MIT | `src/formats/autoittab.ts` reuses its token tables (keywords, functions, macros), generated by a script; `src/formats/autoit.ts` rewrites in TypeScript its key generators (AutoIt's Mersenne Twister, “LAME”), its decompressors (EA05/EA06/JB00, JB01 Huffman) and its reading of containers and tokens. The MT19937 core is checked against the reference values (seed 5489). |
 
-## Données et services
+## Data and services
 
-| Source | Conditions | Usage |
+| Source | Terms | Use |
 |---|---|---|
-| [MITRE ATT&CK®](https://attack.mitre.org) | © The MITRE Corporation. Ce travail reproduit des identifiants et des noms de techniques d'ATT&CK avec l'autorisation de The MITRE Corporation ([conditions d'utilisation](https://attack.mitre.org/resources/legal-and-branding/terms-of-use/)). | techniques rattachées aux capacités (`triage`, `report`, `api_hashes`) |
-| [OSV.dev](https://osv.dev) (Google, base ouverte de vulnérabilités) | API publique ; données sous les licences de leurs sources ([conditions](https://google.github.io/osv.dev/faq/)) | `sbom vulns=true`, sur autorisation réseau : seuls les noms et versions des composants sont envoyés |
-| [Catalogue KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) de la CISA (failles activement exploitées) et son miroir officiel [cisagov/kev-data](https://github.com/cisagov/kev-data) | œuvre du gouvernement des États-Unis, domaine public ; miroir sous CC0 1.0 | `sbom vulns=true` : priorisation ; le catalogue est téléchargé, rien n'est envoyé |
-| [EPSS](https://www.first.org/epss) de FIRST (probabilité d'exploitation) | API publique et gratuite ; FIRST demande de citer la source : « FIRST, Exploit Prediction Scoring System (EPSS), https://www.first.org/epss » | `sbom vulns=true` : seuls des identifiants CVE sont envoyés |
-| Tables des appels système de Linux 6.12 (`arch/*/entry/syscalls/*.tbl`, `scripts/syscall.tbl`, tables MIPS et PowerPC) | GPL-2.0 WITH Linux-syscall-note ; seuls les numéros et les noms sont repris, extraits par `scripts/gen-syscalls.mjs` dans `src/native/syscalltab.ts` | `syscalls` |
-| Table des appels système de XNU (`bsd/kern/syscalls.master`, Apple) | APSL-2.0 ; seuls les numéros et les noms sont repris | `syscalls` (macOS) |
+| [MITRE ATT&CK®](https://attack.mitre.org) | © The MITRE Corporation. This work reproduces ATT&CK technique identifiers and names with the permission of The MITRE Corporation ([terms of use](https://attack.mitre.org/resources/legal-and-branding/terms-of-use/)). | techniques linked to capabilities (`triage`, `report`, `api_hashes`) |
+| [OSV.dev](https://osv.dev) (Google, open vulnerability database) | public API; data under the licenses of their sources ([terms](https://google.github.io/osv.dev/faq/)) | `sbom vulns=true`, with network permission: only component names and versions are sent |
+| CISA's [KEV catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) (actively exploited vulnerabilities) and its official mirror [cisagov/kev-data](https://github.com/cisagov/kev-data) | work of the United States government, public domain; mirror under CC0 1.0 | `sbom vulns=true`: prioritization; the catalog is downloaded, nothing is sent |
+| FIRST's [EPSS](https://www.first.org/epss) (exploitation probability) | free public API; FIRST asks that the source be cited: “FIRST, Exploit Prediction Scoring System (EPSS), https://www.first.org/epss” | `sbom vulns=true`: only CVE identifiers are sent |
+| Linux 6.12 system call tables (`arch/*/entry/syscalls/*.tbl`, `scripts/syscall.tbl`, MIPS and PowerPC tables) | GPL-2.0 WITH Linux-syscall-note; only the numbers and names are reused, extracted by `scripts/gen-syscalls.mjs` into `src/native/syscalltab.ts` | `syscalls` |
+| XNU system call table (`bsd/kern/syscalls.master`, Apple) | APSL-2.0; only the numbers and names are reused | `syscalls` (macOS) |
 
-Les marques citées appartiennent à leurs propriétaires.
+The trademarks mentioned belong to their owners.

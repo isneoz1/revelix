@@ -1,4 +1,4 @@
-// Décompilation Java par Vineflower embarqué (aucun Java requis).
+// Java decompilation by the embedded Vineflower (no Java required).
 import { Worker } from 'node:worker_threads';
 import { workerUrl } from '../util/workers.ts';
 
@@ -22,22 +22,22 @@ class Vf {
     });
     const dead = (e: Error) => { if (this.#w === w) this.#w = undefined; for (const [id, j] of this.#jobs) { this.#jobs.delete(id); clearTimeout(j.timer); j.rej(e); } };
     w.on('error', (e) => dead(e instanceof Error ? e : new Error(String(e))));
-    w.on('exit', (c) => { if (this.#w === w) dead(new Error(`moteur Java arrêté (${c})`)); });
+    w.on('exit', (c) => { if (this.#w === w) dead(new Error(`Java engine stopped (${c})`)); });
     return (this.#w = w);
   }
   run(names: string[], source: ClassSource, o: { timeoutMs?: number; signal?: AbortSignal; options?: Record<string, string>; resources?: string[] } = {}): Promise<{ code: Record<string, string>; messages: string[] }> {
     const go = () => new Promise<{ code: Record<string, string>; messages: string[] }>((res, rej) => {
-      if (o.signal?.aborted) { rej(new Error('annulé')); return; }
+      if (o.signal?.aborted) { rej(new Error('cancelled')); return; }
       const w = this.#worker(), id = ++this.#n;
       w.ref();
       const j: Job = { source, res: (r) => { w.unref(); res(r); }, rej: (e) => { w.unref(); rej(e); } };
       const kill = (why: string) => { this.#jobs.delete(id); clearTimeout(j.timer); if (this.#w === w) this.#w = undefined; void w.terminate(); rej(new Error(why)); };
-      j.timer = setTimeout(() => kill(`décompilation Java trop longue (> ${Math.round((o.timeoutMs ?? 120000) / 1000)} s)`), o.timeoutMs ?? 120_000);
-      o.signal?.addEventListener('abort', () => { if (this.#jobs.has(id)) kill('annulé'); }, { once: true });
+      j.timer = setTimeout(() => kill(`Java decompilation too long (> ${Math.round((o.timeoutMs ?? 120000) / 1000)} s)`), o.timeoutMs ?? 120_000);
+      o.signal?.addEventListener('abort', () => { if (this.#jobs.has(id)) kill('cancelled'); }, { once: true });
       this.#jobs.set(id, j);
       w.postMessage({ type: 'run', job: id, names, options: { ...OPTIONS, ...o.options }, resources: o.resources ?? [] });
     });
-    // Un seul travail à la fois par moteur
+    // Only one job at a time per engine
     const p = this.#tail.then(go, go);
     this.#tail = p.catch(() => undefined);
     return p;
@@ -47,6 +47,6 @@ class Vf {
 const pool: Vf[] = [];
 let next = 0;
 const size = Math.max(1, Math.min(4, Number(process.env.REVELIX_VF_WORKERS) || 2));
-/** Décompile des classes (noms internes, ex. « java/lang/Object »). */
+/** Decompiles classes (internal names, e.g. “java/lang/Object”). */
 export function decompileJava(names: string[], source: ClassSource, o: { timeoutMs?: number; signal?: AbortSignal; options?: Record<string, string>; resources?: string[] } = {}) { if (pool.length < size) pool.push(new Vf()); const v = pool[next++ % pool.length]; return v.run(names, source, o); }
 export function closeJava() { for (const p of pool.splice(0)) p.close(); }

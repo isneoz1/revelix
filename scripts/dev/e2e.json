@@ -216,15 +216,15 @@
     "annotate",
     {
      "at": "0x140021324",
-     "name": "imprimer",
-     "comment": "essai"
+     "name": "print_text",
+     "comment": "test"
     }
    ],
    [
     "decompile",
     {
      "func": [
-      "imprimer"
+      "print_text"
      ]
     }
    ],
@@ -277,7 +277,7 @@
    [
     "unknown",
     {
-     "add": "que fait imprimer ?"
+     "add": "what does print_text do?"
     }
    ],
    [
@@ -1162,7 +1162,7 @@
      "func": "0x1400206b4",
      "other": "C:/Windows/SysWOW64/notepad.exe"
     },
-    "précisez other_func"
+    "give other_func"
    ],
    [
     "port_names",
@@ -1203,7 +1203,7 @@
    [
     "external",
     {
-     "filter": "natif"
+     "filter": "native"
     }
    ],
    [
@@ -1234,7 +1234,7 @@
      "tool": "upx",
      "preset": "test"
     },
-    "politique de sécurité"
+    "security policy"
    ],
    [
     "process",
@@ -1278,8 +1278,8 @@
     {
      "func": "knuth_morris_pratt",
      "args": [
-      "str:bonjour le monde",
-      "str:monde",
+      "str:hello world",
+      "str:world",
       "5",
       "buf:8"
      ]
@@ -1884,7 +1884,7 @@
     {
      "out": "x.json"
     },
-    "demande un format"
+    "needs an export format"
    ]
   ]
  ],
@@ -1897,7 +1897,7 @@
     {
      "vulns": true
     },
-    "politique de sécurité"
+    "security policy"
    ],
    [
     "sbom",
@@ -1906,7 +1906,7 @@
      "vulns": true,
      "out": "esbuild.cdx.json"
     },
-    "politique de sécurité"
+    "security policy"
    ],
    [
     "verify_signature",
@@ -1941,7 +1941,7 @@
     {
      "vulns": true
     },
-    "politique de sécurité"
+    "security policy"
    ],
    [
     "api_hashes",
@@ -2334,7 +2334,7 @@
    [
     "yara",
     {
-     "rules": "rule gltf : modele { meta: note = \"essai\" strings: $a = \"glTF\" $b = \"COLLADA\" condition: all of them }"
+     "rules": "rule gltf : model { meta: note = \"test\" strings: $a = \"glTF\" $b = \"COLLADA\" condition: all of them }"
     }
    ]
   ]
@@ -3065,7 +3065,7 @@
    [
     "unpack",
     {
-     "filter": "_valeurs"
+     "filter": "_values"
     }
    ]
   ]
@@ -3374,35 +3374,35 @@
   ]
  ],
  [
-  "v25-sigma-refus",
+  "v25-sigma-refusals",
   "sigmacorpus/apache.log",
   [
    [
     "sigma",
     {},
-    "Indiquez rules"
+    "Give rules"
    ],
    [
     "sigma",
     {
-     "file": "dossier-inexistant"
+     "file": "missing-folder"
     },
-    "Introuvable"
+    "Not found"
    ],
    [
     "sigma",
     {
      "rules": "title: x",
      "pipeline": [
-      "pipeline-inexistant.yml"
+      "missing-pipeline.yml"
      ]
     },
-    "Pipeline introuvable"
+    "Pipeline not found"
    ]
   ]
  ],
  [
-  "v25-sigma-binaire",
+  "v25-sigma-binary",
   "C:/Windows/System32/notepad.exe",
   [
    [
@@ -3410,7 +3410,7 @@
     {
      "rules": "title: x\nlogsource:\n    product: windows\ndetection:\n    kw:\n        - x\n    condition: kw\n"
     },
-    "Journal illisible pour Sigma"
+    "Log unreadable for Sigma"
    ]
   ]
  ]

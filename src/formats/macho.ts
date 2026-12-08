@@ -1,7 +1,8 @@
-// Analyse complète du format Mach-O (macOS, iOS) : universel, dyld, Objective-C, Swift, signature.
+// Complete analysis of the Mach-O format (macOS, iOS): universal, dyld, Objective-C, Swift, signature.
 import { Bin, hex, entropy, sha256 } from '../util/bin.ts';
 import { parseEhFrame, type FdeRange } from './elf.ts';
 import { pkcs7Summary } from './asn1.ts';
+import { plural } from '../util/cut.ts';
 
 export interface MSection { name: string; seg: string; addr: number; size: number; off: number; flags: number; type: number; reserved1: number; reserved2: number; entropy: number }
 export interface MSegment { name: string; vmaddr: number; vmsize: number; off: number; fsize: number; init: number; max: number; sections: MSection[] }
@@ -12,9 +13,9 @@ export interface MachO {
   segments: MSegment[]; sections: MSection[]; symbols: MSymbol[]; exports: { name: string; addr: number; reexport?: string }[]; binds: MBind[]; rebases: { addr: number; target: number }[];
   dylibs: { name: string; kind: string; version: string; compat: string }[]; rpaths: string[]; id: string; uuid: string; minos: string; sdk: string; platform: string; source: string; entry?: number; encrypted: any | null;
   functionStarts: number[]; codeSign: any | null; fdes: FdeRange[]; objc: ObjcInfo; commands: { cmd: string; size: number }[]; dylinker: string; warnings: string[]; stubs: Map<number, string>; vaToOff(va: number): number; initFuncs: number[]; swift: boolean;
-  /** LC_DATA_IN_CODE : plages de données au milieu du code (décalage depuis l'en-tête, longueur, nature) */
+  /** LC_DATA_IN_CODE: data ranges in the middle of the code (offset from the header, length, kind) */
   dataInCode: { off: number; length: number; kind: number }[];
-  /** Emplacement des tables de __LINKEDIT lues (débuts de fonctions, données dans le code) et nombre de commandes vues */
+  /** Location of the __LINKEDIT tables read (function starts, data in code) and number of commands seen */
   linkTables: { fstarts?: { off: number; size: number; count: number; truncated: boolean }; dic?: { off: number; size: number; count: number } };
 }
 export interface ObjcMethod { name: string; types: string; imp: number; cls: boolean }
@@ -37,13 +38,13 @@ export function isFat(b: Uint8Array): boolean {
   if (b.length < 8) return false;
   const m = ((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0;
   const n = ((b[4] << 24) | (b[5] << 16) | (b[6] << 8) | b[7]) >>> 0;
-  return (m === 0xcafebabe || m === 0xcafebabf) && n > 0 && n < 20; // évite les .class Java (version ≥ 45)
+  return (m === 0xcafebabe || m === 0xcafebabf) && n > 0 && n < 20; // avoids Java .class files (version ≥ 45)
 }
 export function fatSlices(data: Uint8Array): { arch: string; cputype: number; cpusub: number; off: number; size: number }[] {
   const b = new Bin(data, false), is64 = b.u32(0) === 0xcafebabf, n = b.u32(4), out = [];
   for (let i = 0; i < n; i++) {
     const o = 8 + i * (is64 ? 32 : 20), c = b.u32(o), s = b.u32(o + 4) & 0xffffff;
-    // Variantes nommées comme lipo : arm64e, x86_64h (Haswell), armv7/armv7s/armv7k…
+    // Variants named like lipo: arm64e, x86_64h (Haswell), armv7/armv7s/armv7k…
     const arm32: Record<number, string> = { 5: 'armv4t', 6: 'armv6', 7: 'armv5', 9: 'armv7', 10: 'armv7f', 11: 'armv7s', 12: 'armv7k', 14: 'armv6m', 15: 'armv7m', 16: 'armv7em' };
     const arch = c === 0x0100000c && s === 2 ? 'arm64e' : c === 0x01000007 && s === 8 ? 'x86_64h' : c === 12 && arm32[s] ? arm32[s] : CPU[c] ?? hex(c);
     out.push({ arch, cputype: c, cpusub: s, off: is64 ? b.n64(o + 8) : b.u32(o + 8), size: is64 ? b.n64(o + 16) : b.u32(o + 12) });
@@ -54,7 +55,7 @@ export function fatSlices(data: Uint8Array): { arch: string; cputype: number; cp
 export function parseMacho(data: Uint8Array, opts: { entropies?: boolean; objc?: boolean } = {}): MachO {
   const m0 = new Bin(data, false).u32(0), le = m0 === 0xcefaedfe || m0 === 0xcffaedfe, is64 = m0 === 0xfeedfacf || m0 === 0xcffaedfe;
   const b = new Bin(data, le), warnings: string[] = [];
-  const guard = <T>(what: string, f: () => T, d: T): T => { try { return f(); } catch (e: any) { warnings.push(`${what} : ${e.message}`); return d; } };
+  const guard = <T>(what: string, f: () => T, d: T): T => { try { return f(); } catch (e: any) { warnings.push(`${what}: ${e.message}`); return d; } };
   const cputype = b.u32(4), cpusub = b.u32(8) & 0xffffff, ft = b.u32(12), ncmds = b.u32(16), fl = b.u32(24), P = is64 ? 8 : 4;
   const r: MachO = {
     arch: (CPU[cputype] ?? hex(cputype)) + (cputype === 0x0100000c && cpusub === 2 ? 'e' : ''), cputype, cpusub, is64, le, fileType: FT[ft] ?? hex(ft), flags: MF.filter(([m]) => fl & m).map((x) => x[1]), base: 0,
@@ -64,7 +65,7 @@ export function parseMacho(data: Uint8Array, opts: { entropies?: boolean; objc?:
   let symtab: any, dysym: any, dyldInfo: any, trie: any, chained: any, fstarts: any, dic: any, sig: any, entryOff: number | undefined, nfs = 0, ndic = 0;
   let p = is64 ? 32 : 28;
   for (let i = 0; i < Math.min(ncmds, 4096); i++) {
-    if (!b.has(p, 8)) { warnings.push('Commandes de chargement tronquées'); break; }
+    if (!b.has(p, 8)) { warnings.push('Truncated load commands'); break; }
     const cmd = b.u32(p), size = b.u32(p + 4);
     if (size < 8) break;
     r.commands.push({ cmd: LC[cmd] ?? hex(cmd), size });
@@ -75,8 +76,8 @@ export function parseMacho(data: Uint8Array, opts: { entropies?: boolean; objc?:
           const s64 = cmd === 0x19, q = s64 ? 8 : 4;
           const seg: MSegment = { name: b.fixstr(c + 8, 16), vmaddr: b.ptr(c + 24, q), vmsize: b.ptr(c + 24 + q, q), off: b.ptr(c + 24 + 2 * q, q), fsize: b.ptr(c + 24 + 3 * q, q), max: b.u32(c + 24 + 4 * q), init: b.u32(c + 28 + 4 * q), sections: [] };
           const ns = b.u32(c + 32 + 4 * q), ss = s64 ? 80 : 68, room = Math.max(0, Math.floor((size - 40 - 4 * q) / ss));
-          // Les sections tiennent dans leur commande : un nombre abîmé ne fait pas lire tout le fichier comme des sections
-          if (ns > room) warnings.push(`segment ${seg.name} : ${ns} sections annoncées, ${room} tiennent dans la commande`);
+          // Sections fit in their command: a damaged count does not make the whole file read as sections
+          if (ns > room) warnings.push(`segment ${seg.name}: ${plural(ns, 'section')} announced, ${room} fit in the command`);
           for (let k = 0, o = c + 40 + 4 * q; k < Math.min(ns, room) && b.has(o, ss); k++, o += ss) {
             const f = b.u32(o + (s64 ? 64 : 56));
             const sec: MSection = { name: b.fixstr(o, 16), seg: b.fixstr(o + 16, 16), addr: b.ptr(o + 32, q), size: b.ptr(o + 32 + q, q), off: b.u32(o + 32 + 2 * q), flags: f, type: f & 0xff, reserved1: b.u32(o + (s64 ? 68 : 60)), reserved2: b.u32(o + (s64 ? 72 : 64)), entropy: 0 };
@@ -84,19 +85,19 @@ export function parseMacho(data: Uint8Array, opts: { entropies?: boolean; objc?:
             seg.sections.push(sec);
             r.sections.push(sec);
           }
-          // Taille abîmée : une section ne déborde ni sur la suivante ni hors de son segment (sinon des données
-          // seraient prises pour du code, ou la section avalerait ses voisines)
+          // Damaged size: a section overflows neither onto the next one nor out of its segment (otherwise data
+          // would be taken for code, or the section would swallow its neighbors)
           const sorted = [...seg.sections].sort((x, y) => x.addr - y.addr), segEnd = seg.vmaddr + seg.vmsize;
           sorted.forEach((sec, k) => {
             const lim = Math.min(k + 1 < sorted.length ? sorted[k + 1].addr : segEnd, segEnd) - sec.addr;
-            if (seg.vmsize && lim >= 0 && sec.size > lim) { warnings.push(`section ${sec.seg}.${sec.name} : taille 0x${sec.size.toString(16)} ramenée à 0x${lim.toString(16)} (elle débordait)`); sec.size = lim; }
+            if (seg.vmsize && lim >= 0 && sec.size > lim) { warnings.push(`section ${sec.seg}.${sec.name}: size 0x${sec.size.toString(16)} reduced to 0x${lim.toString(16)} (it overflowed)`); sec.size = lim; }
           });
           r.segments.push(seg);
           break;
         }
         case 2: symtab = { symoff: b.u32(c + 8), n: b.u32(c + 12), stroff: b.u32(c + 16) }; break;
         case 0xb: dysym = { indoff: b.u32(c + 56), nind: b.u32(c + 60) }; break;
-        case 0xc: case 0x20: case 0x80000018: case 0x8000001f: case 0x80000023: r.dylibs.push({ name: b.cstr(c + b.u32(c + 8), size), kind: cmd === 0xc ? 'normal' : cmd === 0x80000018 ? 'faible' : cmd === 0x8000001f ? 'réexportée' : cmd === 0x20 ? 'paresseuse' : 'ascendante', version: ver(b.u32(c + 16)), compat: ver(b.u32(c + 20)) }); break;
+        case 0xc: case 0x20: case 0x80000018: case 0x8000001f: case 0x80000023: r.dylibs.push({ name: b.cstr(c + b.u32(c + 8), size), kind: cmd === 0xc ? 'normal' : cmd === 0x80000018 ? 'weak' : cmd === 0x8000001f ? 'reexported' : cmd === 0x20 ? 'lazy' : 'upward', version: ver(b.u32(c + 16)), compat: ver(b.u32(c + 20)) }); break;
         case 0xd: r.id = b.cstr(c + b.u32(c + 8), size); break;
         case 0xe: r.dylinker = b.cstr(c + b.u32(c + 8), size); break;
         case 0x1b: r.uuid = b.slice(c + 8, 16).toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5').toUpperCase(); break;
@@ -110,7 +111,7 @@ export function parseMacho(data: Uint8Array, opts: { entropies?: boolean; objc?:
         case 0x32: r.platform = PLAT[b.u32(c + 8)] ?? `#${b.u32(c + 8)}`; r.minos = ver(b.u32(c + 12)); r.sdk = ver(b.u32(c + 16)); break;
         case 0x8000001c: r.rpaths.push(b.cstr(c + b.u32(c + 8), size)); break;
         case 0x80000028: entryOff = b.n64(c + 8); break;
-        case 5: { // état initial des registres
+        case 5: { // initial register state
           const flavor = b.u32(c + 8);
           if (cputype === 0x01000007 && flavor === 4) r.entry = b.n64(c + 16 + 16 * 8);
           else if (cputype === 7) r.entry = b.u32(c + 16 + 10 * 4);
@@ -128,8 +129,8 @@ export function parseMacho(data: Uint8Array, opts: { entropies?: boolean; objc?:
   r.base = text?.vmaddr ?? 0;
   if (entryOff !== undefined) r.entry = r.base + entryOff;
   const vaToOff = (r.vaToOff = (va: number): number => { for (const s of r.segments) if (va >= s.vmaddr && va < s.vmaddr + s.fsize) return s.off + va - s.vmaddr; return -1; });
-  // Symboles
-  guard('symboles', () => {
+  // Symbols
+  guard('symbols', () => {
     if (!symtab) return;
     for (let i = 0; i < Math.min(symtab.n, 4_000_000); i++) {
       const o = symtab.symoff + i * (is64 ? 16 : 12);
@@ -139,7 +140,7 @@ export function parseMacho(data: Uint8Array, opts: { entropies?: boolean; objc?:
     }
   }, undefined);
   const libName = (o: number) => (o === 0 ? 'self' : o === -1 ? 'main' : o === -2 ? 'flat' : o === -3 ? 'weak' : r.dylibs[o - 1]?.name.split('/').pop() ?? `#${o}`);
-  // Opcodes dyld classiques
+  // Classic dyld opcodes
   const bindOps = (off: number, size: number, lazy: boolean, weakT: boolean) => {
     let q = off, seg = 0, so = 0, name = '', ord = 0, add = 0, weak = weakT;
     const emit = () => { const s = r.segments[seg]; if (s && r.binds.length < 1_000_000) r.binds.push({ addr: s.vmaddr + so, name, lib: libName(ord), weak, lazy, addend: add }); so += P; };
@@ -164,14 +165,14 @@ export function parseMacho(data: Uint8Array, opts: { entropies?: boolean; objc?:
       }
     }
   };
-  guard('liaisons dyld', () => {
+  guard('dyld bindings', () => {
     if (!dyldInfo) return;
     bindOps(dyldInfo.bind[0], dyldInfo.bind[1], false, false);
     bindOps(dyldInfo.weak[0], dyldInfo.weak[1], false, true);
     bindOps(dyldInfo.lazy[0], dyldInfo.lazy[1], true, false);
     if (dyldInfo.exp[1]) trie ??= { off: dyldInfo.exp[0], size: dyldInfo.exp[1] };
   }, undefined);
-  // Rebase dyld classique
+  // Classic dyld rebase
   guard('rebase', () => {
     if (!dyldInfo?.rebase[1]) return;
     let q = dyldInfo.rebase[0], seg = 0, so = 0;
@@ -193,8 +194,8 @@ export function parseMacho(data: Uint8Array, opts: { entropies?: boolean; objc?:
       }
     }
   }, undefined);
-  // Corrections chaînées (macOS 12+, iOS 15+)
-  guard('corrections chaînées', () => {
+  // Chained fixups (macOS 12+, iOS 15+)
+  guard('chained fixups', () => {
     if (!chained) return;
     const o = chained.off, starts = o + b.u32(o + 4), impOff = o + b.u32(o + 8), symOff = o + b.u32(o + 12), nimp = b.u32(o + 16), fmt = b.u32(o + 20);
     const imps: { name: string; ord: number; weak: boolean; add: number }[] = [];
@@ -239,7 +240,7 @@ export function parseMacho(data: Uint8Array, opts: { entropies?: boolean; objc?:
       }
     }
   }, undefined);
-  // Arbre des exports
+  // Export trie
   guard('exports', () => {
     if (!trie?.size) return;
     const end = trie.off + trie.size;
@@ -258,7 +259,7 @@ export function parseMacho(data: Uint8Array, opts: { entropies?: boolean; objc?:
     };
     walk(trie.off, '', 0);
   }, undefined);
-  // Débuts de fonctions
+  // Function starts
   guard('function starts', () => {
     if (!fstarts) return;
     let a = r.base, q = fstarts.off, truncated = false;
@@ -266,20 +267,20 @@ export function parseMacho(data: Uint8Array, opts: { entropies?: boolean; objc?:
     while (q < end) { if (!b.has(q, 1)) { truncated = true; break; } const [d, n] = b.uleb(q); if (n > end) { truncated = true; break; } q = n; if (!d) break; a += d; r.functionStarts.push(a); }
     r.linkTables.fstarts = { off: fstarts.off, size: fstarts.size, count: nfs, truncated: truncated || fstarts.off + fstarts.size > b.length };
   }, undefined);
-  // Données dans le code (LC_DATA_IN_CODE) : décalage depuis l'en-tête (u32), longueur (u16), nature (u16)
+  // Data in code (LC_DATA_IN_CODE): offset from the header (u32), length (u16), kind (u16)
   guard('data in code', () => {
     if (!dic) return;
     r.linkTables.dic = { off: dic.off, size: dic.size, count: ndic };
     for (let q = dic.off; q + 8 <= dic.off + dic.size && b.has(q, 8); q += 8) r.dataInCode.push({ off: b.u32(q), length: b.u16(q + 4), kind: b.u16(q + 6) });
   }, undefined);
-  // Talons (stubs) via la table indirecte
-  guard('talons', () => {
+  // Stubs via the indirect table
+  guard('stubs', () => {
     if (!dysym) return;
     const bound = new Set(r.binds.map((x) => x.addr));
     for (const s of r.sections) {
       const sz = s.type === 8 ? s.reserved2 : s.type === 6 || s.type === 7 ? P : 0;
       if (!sz) continue;
-      // Autant d'entrées que la section en contient, sans dépasser la table indirecte (taille abîmée : pas de boucle sans fin)
+      // As many entries as the section holds, without going past the indirect table (damaged size: no endless loop)
       const n = Math.min(Math.floor(s.size / sz), Math.max(0, dysym.nind - s.reserved1));
       for (let i = 0; i < n; i++) {
         const at = dysym.indoff + (s.reserved1 + i) * 4;
@@ -297,9 +298,9 @@ export function parseMacho(data: Uint8Array, opts: { entropies?: boolean; objc?:
   const ro = new Map(r.rebases.map((x) => [x.addr, x.target]));
   const bindAt = new Map(r.binds.map((x) => [x.addr, x.name]));
   const ptrAt = (va: number): number => { const t = ro.get(va); if (t !== undefined) return t; const o = vaToOff(va); return o >= 0 && b.has(o, P) ? b.ptr(o, P) : 0; };
-  guard('initialiseurs', () => {
+  guard('initializers', () => {
     for (const s of r.sections) {
-      // Pas plus d'entrées que d'octets présents dans le fichier (taille de section abîmée : pas de boucle sans fin)
+      // No more entries than bytes present in the file (damaged section size: no endless loop)
       const bytes = Math.min(s.size, Math.max(0, b.length - s.off));
       if (s.type === 9) for (let i = 0; i < Math.floor(bytes / P); i++) { const a = ptrAt(s.addr + i * P); if (a) r.initFuncs.push(a); }
       if (s.type === 0x16) for (let i = 0; i < Math.floor(bytes / 4); i++) r.initFuncs.push(r.base + b.u32(s.off + i * 4));
@@ -322,7 +323,7 @@ function parseObjc(b: Bin, r: MachO, ptrAt: (va: number) => number, bindAt: Map<
   const mlist = (va: number, cls: boolean): ObjcMethod[] => {
     if (!va) return [];
     const ent = u32(va), n = Math.min(u32(va + 4), 20000), out: ObjcMethod[] = [];
-    if (ent & 0x80000000) { // listes relatives
+    if (ent & 0x80000000) { // relative lists
       for (let i = 0; i < n; i++) {
         const e = va + 8 + i * 12, nref = e + i32(e);
         const name = ent & 0x40000000 ? str(nref) : str(ptrAt(nref)) || str(nref);
@@ -363,10 +364,10 @@ function parseObjc(b: Bin, r: MachO, ptrAt: (va: number) => number, bindAt: Map<
   for (const s of sec('__objc_classrefs')) for (let i = 0; i < s.size / P && i < 500000; i++) { const a = s.addr + i * P, n = bindAt.get(a)?.replace(/^_OBJC_CLASS_\$_/, '') || className(ptrAt(a)); if (n) r.objc.classrefs.push({ addr: a, name: n }); }
 }
 
-/** SuperBlob de signature Apple : CodeDirectory, droits (entitlements), CMS. */
+/** Apple signature SuperBlob: CodeDirectory, entitlements, CMS. */
 export function parseCodeSign(blob: Uint8Array): any {
   const b = new Bin(blob, false);
-  if (b.u32(0) !== 0xfade0cc0) return { error: 'SuperBlob absent' };
+  if (b.u32(0) !== 0xfade0cc0) return { error: 'no SuperBlob' };
   const out: any = { blobs: [], directories: [] };
   for (let i = 0; i < Math.min(b.u32(8), 64); i++) {
     const type = b.u32(12 + i * 8), o = b.u32(16 + i * 8), magic = b.u32(o), len = b.u32(o + 4);
@@ -374,7 +375,7 @@ export function parseCodeSign(blob: Uint8Array): any {
     if (magic === 0xfade0c02) {
       const fl = b.u32(o + 12), hs = b.u8(o + 36), ht = b.u8(o + 37), v = b.u32(o + 8);
       out.directories.push({
-        version: hex(v), identifier: b.cstr(o + b.u32(o + 20), 512), hashType: ['?', 'SHA-1', 'SHA-256', 'SHA-256 tronqué', 'SHA-384', 'SHA-512'][ht], hashSize: hs, codeSlots: b.u32(o + 28), specialSlots: b.u32(o + 24), codeLimit: b.u32(o + 32), pageSize: 1 << b.u8(o + 39),
+        version: hex(v), identifier: b.cstr(o + b.u32(o + 20), 512), hashType: ['?', 'SHA-1', 'SHA-256', 'truncated SHA-256', 'SHA-384', 'SHA-512'][ht], hashSize: hs, codeSlots: b.u32(o + 28), specialSlots: b.u32(o + 24), codeLimit: b.u32(o + 32), pageSize: 1 << b.u8(o + 39),
         team: v >= 0x20200 && b.u32(o + 48) ? b.cstr(o + b.u32(o + 48), 64) : undefined,
         flags: [[1, 'HOST'], [2, 'ADHOC'], [0x100, 'HARD'], [0x200, 'KILL'], [0x400, 'EXPIRES'], [0x800, 'RESTRICT'], [0x1000, 'ENFORCEMENT'], [0x2000, 'LIBRARY_VALIDATION'], [0x10000, 'RUNTIME (hardened)'], [0x20000, 'LINKER_SIGNED']].filter(([m]) => fl & (m as number)).map((x) => x[1]), cdhash: sha256(b.slice(o, len)).slice(0, 40),
       });

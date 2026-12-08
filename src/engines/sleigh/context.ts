@@ -1,12 +1,12 @@
-// Contexte SLEIGH par adresse : certaines instructions changent le décodage des suivantes
-// (bloc IT en Thumb, largeur des registres du 65816, boucles matérielles…).
+// SLEIGH context per address: some instructions change the decoding of the following ones
+// (IT block in Thumb, register width of the 65816, hardware loops…).
 import type { Sleigh, Commit } from './sleigh.ts';
 
 export class Contexts {
   readonly sl: Sleigh;
-  /** Valables pour une seule adresse. */
+  /** Valid for a single address. */
   #once = new Map<number, Uint32Array>();
-  /** Propagés d'une instruction à la suivante. */
+  /** Propagated from one instruction to the next. */
   #flow = new Map<number, Uint32Array>();
   #mode: { word: number; mask: number } | null;
   constructor(sl: Sleigh) {
@@ -19,9 +19,9 @@ export class Contexts {
     return this.#once.get(a) ?? this.#flow.get(a) ?? base;
   }
   has(a: number) { return this.#once.has(a) || this.#flow.has(a); }
-  /** L'instruction change-t-elle le mode Thumb d'une adresse ? */
+  /** Does the instruction change the Thumb mode of an address? */
   mode(c: Commit): number | null { const m = this.#mode; return m && c.word === m.word && (c.mask & m.mask) >>> 0 ? ((c.value & m.mask) >>> 0 ? 1 : 0) : null; }
-  /** Enregistre les effets d'une instruction ; renvoie les adresses dont le contexte a changé. */
+  /** Records the effects of an instruction; returns the addresses whose context changed. */
   note(a: number, len: number, commits: Commit[], base: Uint32Array, toOff: (x: bigint) => number, targets: number[] = []): number[] {
     const changed: number[] = [], cur = this.#flow.get(a);
     const put = (map: Map<number, Uint32Array>, t: number, v: Uint32Array) => { const o = map.get(t); if (o && o.every((w, i) => w === v[i])) return; map.set(t, v); changed.push(t); };

@@ -1,5 +1,5 @@
-// Assemble le registre complet des outils et la session.
-import './util/env.ts'; // en premier : anciennes variables REA2_*
+// Builds the complete tool registry and the session.
+import './util/env.ts'; // first: old REA2_* variables
 import { Registry } from './core/registry.ts';
 import { Session } from './core/session.ts';
 import { Db } from './core/db.ts';

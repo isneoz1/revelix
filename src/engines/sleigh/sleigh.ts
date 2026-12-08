@@ -1,6 +1,6 @@
-// Moteur SLEIGH en TypeScript : désassemblage et traduction en p-code pour tous les
-// processeurs de Ghidra, à partir des .sla officiels. Algorithmes d'après Ghidra
-// (Apache-2.0) : sleigh.cc, slghsymbol.cc, semantics.cc, context.cc.
+// SLEIGH engine in TypeScript: disassembly and translation into p-code for all the
+// Ghidra processors, from the official .sla files. Algorithms after Ghidra
+// (Apache-2.0): sleigh.cc, slghsymbol.cc, semantics.cc, context.cc.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SlaReader, A, E, OP, OPCODE_NAMES } from './sla.ts';
@@ -28,7 +28,7 @@ const arith = (a: Num, b: Num, f: (x: number, y: number) => number, g: (x: bigin
 };
 const bits32 = (a: Num) => typeof a === 'number' && a >= 0 && a <= 0x7fffffff;
 
-// ---------- Expressions de motif ----------
+// ---------- Pattern expressions ----------
 interface Expr { ev(w: Walker): Num; min(): Num; max(): Num }
 class TokenField implements Expr {
   be: boolean; signed: boolean; bs: number; be2: number; ys: number; ye: number; sh: number;
@@ -118,7 +118,7 @@ class OperandExp implements Expr {
   max() { return 0; }
 }
 
-// ---------- Motifs ----------
+// ---------- Patterns ----------
 interface Pattern { match(w: Walker): boolean }
 class PatBlock {
   off: number; nz: number; mask: number[] = []; val: number[] = [];
@@ -146,7 +146,7 @@ class PatBlock {
   }
 }
 
-// ---------- Symboles ----------
+// ---------- Symbols ----------
 interface Triple { kind: string; name: string; patval?: Expr }
 class Operand { kind = 'operand'; name = ''; triple?: any; reloff = 0; base = -1; minlen = 0; code = false; index = 0; local?: Expr; defexp?: Expr; patval?: Expr }
 class Subtable { kind = 'subtable'; name = ''; ctors: Ctor[] = []; tree!: Decision }
@@ -199,7 +199,7 @@ export class Sleigh {
   regByLoc = new Map<string, string>();
   ctxVars = new Map<string, { word: number; shift: number; mask: number; flow: boolean; startbit: number; endbit: number }>();
   defaultCtx: Uint32Array = new Uint32Array(2);
-  /** Registres à valeur imposée par le pspec (ex. DF=0). */
+  /** Registers with a value imposed by the pspec (e.g. DF=0). */
   tracked: { reg: string; val: bigint }[] = [];
   pc = '';
   #root!: Subtable;
@@ -221,12 +221,12 @@ export class Sleigh {
     return s;
   }
 
-  // ---------- Chargement du .sla ----------
+  // ---------- Loading the .sla ----------
   #load(r: SlaReader) {
     r.open();
     const a = r.attrs();
     this.bigEndian = a[A.BIGENDIAN]; this.align = a[A.ALIGN]; this.uniqBase = Number(a[A.UNIQBASE]); this.uniqMask = Number(a[A.UNIQMASK] ?? 0);
-    r.skip(); // fichiers sources
+    r.skip(); // source files
     r.open();
     const def = r.attrs()[A.DEFAULTSPACE];
     while (r.peek()) {
@@ -241,7 +241,7 @@ export class Sleigh {
     r.close();
     r.open(); r.attrs(); // symbol_table
     while (r.peek() === E.SCOPE) r.skip();
-    // Passe 1 : en-têtes
+    // Pass 1: headers
     const KIND: Record<number, string> = { [E.USEROP_HEAD]: 'userop', [E.EPSILON_SYM_HEAD]: 'epsilon', [E.VALUE_SYM_HEAD]: 'value', [E.VALUEMAP_SYM_HEAD]: 'valuemap', [E.NAME_SYM_HEAD]: 'name', [E.VARNODE_SYM_HEAD]: 'varnode', [E.CONTEXT_SYM_HEAD]: 'context', [E.VARLIST_SYM_HEAD]: 'varlist', [E.OPERAND_SYM_HEAD]: 'operand', [E.START_SYM_HEAD]: 'start', [E.END_SYM_HEAD]: 'end', [E.NEXT2_SYM_HEAD]: 'next2', [E.SUBTABLE_SYM_HEAD]: 'subtable' };
     const scopeOf: number[] = [];
     for (;;) {
@@ -257,10 +257,10 @@ export class Sleigh {
       scopeOf[x[A.ID]] = x[A.SCOPE];
       if (k === 'subtable' && s.name === 'instruction' && x[A.SCOPE] === 0) this.#root = s;
     }
-    // Passe 2 : corps
+    // Pass 2: bodies
     while (r.peek()) this.#symbol(r, scopeOf);
     r.close();
-    // Registre : nom par emplacement exact
+    // Register: name by exact location
     for (const reg of this.registers.values()) this.regByLoc.set(`${reg.space}:${reg.off}:${reg.size}`, reg.name);
   }
 
@@ -402,13 +402,13 @@ export class Sleigh {
     words[v.word] = ((words[v.word] & ~(v.mask << v.shift)) | ((val & v.mask) << v.shift)) >>> 0;
   }
   getCtx(words: Uint32Array, name: string): number { const v = this.ctxVars.get(name); return v ? (words[v.word] >>> v.shift) & v.mask : 0; }
-  /** Contexte par défaut, éventuellement modifié (ex. { TMode: 1 }). */
+  /** Default context, possibly modified (e.g. { TMode: 1 }). */
   context(over: Record<string, number> = {}): Uint32Array { const w = this.defaultCtx.slice(); for (const [k, v] of Object.entries(over)) this.setCtx(w, k, v); return w; }
 
-  // ---------- Analyse d'une instruction ----------
+  // ---------- Instruction analysis ----------
   #resolveSub(sub: Subtable, w: Walker): Ctor {
     let d = sub.tree;
-    if (!d) throw new DecodeError('table vide');
+    if (!d) throw new DecodeError('empty table');
     while (d.size) {
       let v: number;
       if (d.ctxd) {
@@ -431,16 +431,16 @@ export class Sleigh {
         }
       }
       d = d.kids[v];
-      if (!d) throw new DecodeError('instruction invalide');
+      if (!d) throw new DecodeError('invalid instruction');
     }
     for (const { p, ct } of d.list) if (p.match(w)) return ct;
-    throw new DecodeError('instruction invalide');
+    throw new DecodeError('invalid instruction');
   }
   #resolveTriple(t: any, w: Walker): Ctor | null {
     switch (t.kind) {
       case 'subtable': return this.#resolveSub(t, w);
-      case 'valuemap': { const i = Number(t.patval.ev(w)); if (i < 0 || i >= t.table.length || t.table[i] === 0xbadbeef) throw new DecodeError('valeur hors table'); return null; }
-      case 'name': case 'varlist': { const i = Number(t.patval.ev(w)); if (i < 0 || i >= t.table.length || t.table[i] === undefined) throw new DecodeError('valeur hors table'); return null; }
+      case 'valuemap': { const i = Number(t.patval.ev(w)); if (i < 0 || i >= t.table.length || t.table[i] === 0xbadbeef) throw new DecodeError('value outside the table'); return null; }
+      case 'name': case 'varlist': { const i = Number(t.patval.ev(w)); if (i < 0 || i >= t.table.length || t.table[i] === undefined) throw new DecodeError('value outside the table'); return null; }
       default: return null;
     }
   }
@@ -454,7 +454,7 @@ export class Sleigh {
   }
   parse(addr: bigint, ctxWords: Uint32Array, fetch: Fetch): ParserCtx {
     const buf = fetch(addr, 16);
-    if (!buf || !buf.length) throw new DecodeError('mémoire absente');
+    if (!buf || !buf.length) throw new DecodeError('memory missing');
     const pc = new ParserCtx(this, addr, buf, ctxWords.slice(), fetch);
     const w = new Walker(pc);
     const mk = (parent: State | null): State => ({ ct: null, parent, resolve: [], offset: 0, length: 0, hand: null });
@@ -465,7 +465,7 @@ export class Sleigh {
     this.#applyCtx(ct0, w);
     let guard = 0;
     while (w.point) {
-      if (++guard > 400) throw new DecodeError('récursion excessive');
+      if (++guard > 400) throw new DecodeError('excessive recursion');
       const ct = w.point.ct!;
       let oper = w.crumbs[w.depth];
       const n = ct.operands.length;
@@ -494,12 +494,12 @@ export class Sleigh {
       w.pop();
     }
     pc.len = pc.root.length;
-    if (pc.len <= 0 || pc.len > buf.length) throw new DecodeError('longueur invalide');
+    if (pc.len <= 0 || pc.len > buf.length) throw new DecodeError('invalid length');
     pc.naddr = addr + B(pc.len);
     return pc;
   }
 
-  // ---------- Affichage ----------
+  // ---------- Display ----------
   #hex(v: Num): string { return typeof v === 'bigint' ? (v < 0n ? '-0x' + (-v).toString(16) : '0x' + v.toString(16)) : v < 0 ? '-0x' + (-v).toString(16) : '0x' + v.toString(16); }
   #printTriple(t: any, w: Walker): string {
     switch (t.kind) {
@@ -545,7 +545,7 @@ export class Sleigh {
     return { mnemonic: mnemonic.trim(), body: body.trim() };
   }
 
-  // ---------- Sémantique ----------
+  // ---------- Semantics ----------
   #resolveHandles(pc: ParserCtx) {
     const w = new Walker(pc);
     w.base();
@@ -612,7 +612,7 @@ export class Sleigh {
       case T.SPACEID: return B(c.space);
       case T.FLOWREF: case T.FLOWDEST: return w.ctx.addr;
       case T.FLOWREF_SIZE: case T.FLOWDEST_SIZE: return B(this.codeSpace.size);
-      default: throw new DecodeError('constante SLEIGH inconnue');
+      default: throw new DecodeError('unknown SLEIGH constant');
     }
   }
   #fixSpace(c: TplConst, w: Walker): number {
@@ -757,7 +757,7 @@ export class Sleigh {
     if (pc.commits.length) { this.#resolveHandles(pc); commits = this.#commits(pc); }
     return { addr, len: pc.len, delay: pc.delay, ...this.#print(pc), commits };
   }
-  /** Changements de contexte demandés par l'instruction. */
+  /** Context changes requested by the instruction. */
   #commits(pc: ParserCtx): Commit[] {
     const commits: Commit[] = [];
     for (const c of pc.commits) {

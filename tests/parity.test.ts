@@ -1,15 +1,15 @@
-// Parité avec l'outil d'origine : chaque outil cité existe, chaque vue ou action citée est acceptée, document à jour.
+// Parity with the original tool: every cited tool exists, every cited view or action is accepted, document up to date.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT, reg } from './helpers.ts';
-// @ts-expect-error module JavaScript sans types
+// @ts-expect-error JavaScript module without types
 import { parityRows, parityMarkdown } from '../scripts/parity.mjs';
 
-const rows: any[] = parityRows(readFileSync(join(ROOT, 'docs', 'parite.txt'), 'utf8'));
-test('274 outils d’origine (263 de REA 6.10.1, 11 de REA 7.0.0), sans doublon', () => { assert.equal(rows.length, 274); assert.equal(new Set(rows.map((r) => r.name)).size, 274); });
-test('chaque correspondance désigne un outil et une vue qui existent', () => {
+const rows: any[] = parityRows(readFileSync(join(ROOT, 'docs', 'parity.txt'), 'utf8'));
+test('274 original tools (263 from REA 6.10.1, 11 from REA 7.0.0), no duplicates', () => { assert.equal(rows.length, 274); assert.equal(new Set(rows.map((r) => r.name)).size, 274); });
+test('every mapping names a tool and a view that exist', () => {
   const bad: string[] = [];
   for (const r of rows) {
     if (r.kind === '-') { assert.equal(r.to.length, 0); continue; }
@@ -21,5 +21,5 @@ test('chaque correspondance désigne un outil et une vue qui existent', () => {
   }
   assert.deepEqual(bad, []);
 });
-test('au moins 240 outils repris nativement', () => { const n = rows.filter((r) => r.kind === '=').length; assert.ok(n >= 240, `${n}`); });
-test('docs/PARITE.md est à jour', () => { const f = join(ROOT, 'docs', 'PARITE.md'); assert.ok(existsSync(f)); assert.equal(readFileSync(f, 'utf8').replace(/\r\n/g, '\n'), parityMarkdown(rows)); });
+test('at least 240 tools taken over natively', () => { const n = rows.filter((r) => r.kind === '=').length; assert.ok(n >= 240, `${n}`); });
+test('docs/PARITY.md is up to date', () => { const f = join(ROOT, 'docs', 'PARITY.md'); assert.ok(existsSync(f)); assert.equal(readFileSync(f, 'utf8').replace(/\r\n/g, '\n'), parityMarkdown(rows)); });

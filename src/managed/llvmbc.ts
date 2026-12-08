@@ -1,5 +1,6 @@
-// Bitcode LLVM (.bc, sections .llvmbc, DXIL, Metal AIR) : module, types, fonctions, métadonnées, code intermédiaire lisible.
+// LLVM bitcode (.bc, .llvmbc sections, DXIL, Metal AIR): module, types, functions, metadata, readable intermediate code.
 import { Bin } from '../util/bin.ts';
+import { cutList, cutText } from '../util/cut.ts';
 
 type V = number | bigint;
 interface AbbrevOp { k: 'lit' | 'fixed' | 'vbr' | 'array' | 'char6' | 'blob'; v: number; big?: bigint }
@@ -10,12 +11,12 @@ const CH6 = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._';
 class Bits {
   b: Buffer; p = 0; end: number;
   constructor(b: Buffer) { this.b = b; this.end = b.length * 8; }
-  read(n: number): number { if (this.p + n > this.end) throw new RangeError('bitcode tronqué'); let v = 0, g = 0; while (g < n) { const k = this.p & 7, t = Math.min(8 - k, n - g); v += ((this.b[this.p >>> 3] >>> k) & ((1 << t) - 1)) * 2 ** g; g += t; this.p += t; } return v; }
+  read(n: number): number { if (this.p + n > this.end) throw new RangeError('truncated bitcode'); let v = 0, g = 0; while (g < n) { const k = this.p & 7, t = Math.min(8 - k, n - g); v += ((this.b[this.p >>> 3] >>> k) & ((1 << t) - 1)) * 2 ** g; g += t; this.p += t; } return v; }
   fixed(n: number): V { if (n <= 32) return this.read(n); const lo = this.read(32), hi = this.read(n - 32); return hi < 0x200000 ? hi * 4294967296 + lo : (BigInt(hi) << 32n) | BigInt(lo); }
-  vbr(n: number): V { const hi = 2 ** (n - 1); let v = 0, m = 1, sh = 0; for (;;) { const x = this.read(n), c = x >= hi ? x - hi : x; if (sh + n - 1 > 52) { let bv = BigInt(v) + (BigInt(c) << BigInt(sh)), s = sh + n - 1, y = x; while (y >= hi) { y = this.read(n); bv += BigInt(y >= hi ? y - hi : y) << BigInt(s); s += n - 1; if (s > 140) throw new RangeError('entier trop long'); } bv = BigInt.asUintN(64, bv); return bv < 9007199254740992n ? Number(bv) : bv; } v += c * m; if (x < hi) return v; m *= hi; sh += n - 1; } }
+  vbr(n: number): V { const hi = 2 ** (n - 1); let v = 0, m = 1, sh = 0; for (;;) { const x = this.read(n), c = x >= hi ? x - hi : x; if (sh + n - 1 > 52) { let bv = BigInt(v) + (BigInt(c) << BigInt(sh)), s = sh + n - 1, y = x; while (y >= hi) { y = this.read(n); bv += BigInt(y >= hi ? y - hi : y) << BigInt(s); s += n - 1; if (s > 140) throw new RangeError('integer too long'); } bv = BigInt.asUintN(64, bv); return bv < 9007199254740992n ? Number(bv) : bv; } v += c * m; if (x < hi) return v; m *= hi; sh += n - 1; } }
   align() { this.p = (this.p + 31) & ~31; }
 }
-/** Flux de bits LLVM → arbre de blocs et d'enregistrements. */
+/** LLVM bitstream → tree of blocks and records. */
 function parseStream(b: Buffer): Block {
   const r = new Bits(b), info = new Map<number, AbbrevOp[][]>(), root: Block = { id: -1, recs: [], subs: [], seq: [] };
   const N = (v: V) => Number(v);
@@ -28,7 +29,7 @@ function parseStream(b: Buffer): Block {
       if (id === 0) { r.align(); return; }
       if (id === 1) {
         const bid = N(r.vbr(8)), nw = N(r.vbr(4)); r.align(); const len = r.read(32), e = r.p + len * 32;
-        if (depth > 12 || e > r.end + 32) throw new RangeError('bloc hors limites');
+        if (depth > 12 || e > r.end + 32) throw new RangeError('block beyond the limits');
         const c: Block = { id: bid, recs: [], subs: [], seq: [] };
         if (bid === 0) blockInfo(nw, e); else block(c, nw, e, depth + 1, [...(info.get(bid) ?? [])]);
         r.p = e; blk.subs.push(c); blk.seq.push(c);
@@ -41,7 +42,7 @@ function parseStream(b: Buffer): Block {
   };
   const record = (id: number, abbrevs: AbbrevOp[][]): Rec => {
     if (id === 3) { const code = N(r.vbr(6)), n = N(r.vbr(6)), ops: V[] = []; for (let i = 0; i < n; i++) ops.push(r.vbr(6)); return { code, ops }; }
-    const a = abbrevs[id - 4]; if (!a) throw new RangeError(`abréviation ${id} inconnue`);
+    const a = abbrevs[id - 4]; if (!a) throw new RangeError(`unknown abbreviation ${id}`);
     const vals: V[] = []; let blob: Buffer | undefined;
     for (let i = 0; i < a.length; i++) {
       const o = a[i];
@@ -54,7 +55,7 @@ function parseStream(b: Buffer): Block {
   const blockInfo = (w: number, end: number) => { let cur = -1; const local: AbbrevOp[][] = []; while (r.p < end) { const id = r.read(w); if (id === 0) { r.align(); return; } if (id === 1) { r.vbr(8); r.vbr(4); r.align(); const len = r.read(32); r.p += len * 32; continue; } if (id === 2) { const a = defAbbrev(); if (cur >= 0) { const l = info.get(cur) ?? []; l.push(a); info.set(cur, l); } continue; } const rec = record(id, local); if (rec.code === 1) cur = N(rec.ops[0]); } };
   r.p = 32;
   while (r.p + 32 < r.end) {
-    // Plusieurs modules à la suite : sauter le remplissage
+    // Several modules in a row: skip the padding
     const id = r.read(2);
     if (id !== 1) break;
     const bid = N(r.vbr(8)), nw = N(r.vbr(4)); r.align(); const len = r.read(32), e = r.p + len * 32, c: Block = { id: bid, recs: [], subs: [], seq: [] };
@@ -80,13 +81,13 @@ export class LlvmModule {
   constructor(raw: Buffer) {
     let b = raw;
     if (b.readUInt32LE(0) === 0x0b17c0de) b = b.subarray(b.readUInt32LE(8), b.readUInt32LE(8) + b.readUInt32LE(12));
-    if (b.readUInt32LE(0) !== 0xdec04342) throw new Error('Bitcode LLVM attendu');
+    if (b.readUInt32LE(0) !== 0xdec04342) throw new Error('LLVM bitcode expected');
     const top = parseStream(Buffer.from(b));
     for (const s of top.subs) { if (s.id === 23 && s.recs[0]?.blob) this.#strtab = s.recs[0].blob; if (s.id === 13) { for (const r of s.recs) if (r.code === 1) this.ident = str(r.ops); else if (r.code === 2) this.epoch = Number(r.ops[0]); } }
     const m = top.subs.find((s) => s.id === 8);
-    if (!m) throw new Error('Bitcode sans module');
+    if (!m) throw new Error('Bitcode without a module');
     this.#mod = m;
-    try { this.#module(m); } catch (e: any) { if (e instanceof TypeError || e instanceof RangeError) throw new Error('Bitcode incohérent ou tronqué'); throw e; }
+    try { this.#module(m); } catch (e: any) { if (e instanceof TypeError || e instanceof RangeError) throw new Error('Inconsistent or truncated bitcode'); throw e; }
   }
   #name(o: V[]): [string, V[]] { if (this.version < 2) return ['', o]; const off = Number(o[0]), n = Number(o[1]); return [this.#strtab.toString('utf8', off, off + n), o.slice(2)]; }
   ty(i: number, d = 0): string { const t = this.types[i]; if (!t || d > 24) return `?${i}`; switch (t.k) { case 'int': return `i${t.w}`; case 'ptr': return t.e ? `${this.ty(t.e[0], d + 1)}${t.as ? ` addrspace(${t.as})` : ''}*` : `ptr${t.as ? ` addrspace(${t.as})` : ''}`; case 'array': return `[${t.n} x ${this.ty(t.e![0], d + 1)}]`; case 'vec': return `<${t.n} x ${this.ty(t.e![0], d + 1)}>`; case 'struct': return t.name ? `%${t.name}` : `${t.packed ? '<' : ''}{ ${t.e!.map((x) => this.ty(x, d + 1)).join(', ')} }${t.packed ? '>' : ''}`; case 'fn': return `${this.ty(t.e![0], d + 1)} (${[...t.e!.slice(1).map((x) => this.ty(x, d + 1)), ...(t.va ? ['...'] : [])].join(', ')})`; default: return t.k; } }
@@ -105,7 +106,7 @@ export class LlvmModule {
       if ('subs' in x) { if (x.id === 17 || x.id === 10 || x.id === 9) { if (x.id === 17) this.#typesBlock(x); } else if (x.id === 22) { for (const r of x.recs) if (r.code === 6) this.#kinds.set(Number(r.ops[0]), str(r.ops.slice(1))); } continue; }
       switch (x.code) { case 1: this.version = Number(x.ops[0]); break; case 2: this.triple = str(x.ops); break; case 3: this.layout = str(x.ops); break; case 4: this.asm = str(x.ops); break; case 5: this.sections.push(str(x.ops)); break; case 16: this.source = str(x.ops); break; }
     }
-    // Valeurs globales, dans l'ordre des enregistrements
+    // Global values, in the order of the records
     for (const x of m.recs) {
       if (x.code === 7) { const [nm, o] = this.#name(x.ops), ex = Number(o[1]) & 2, t = Number(o[0]); const vt = ex ? t : this.types[t]?.e?.[0] ?? t, as = ex ? Number(o[1]) >> 2 : 0; this.globals.push({ name: nm, type: this.ty(vt), konst: !!(Number(o[1]) & 1), linkage: LINK[Number(o[3])] ?? '', id: this.#vals.length, init: Number(o[2]) - 1, decl: !Number(o[2]) }); this.#vals.push({ t: ex ? this.#ptrType(t, as) : t, s: `@${nm}` }); }
       else if (x.code === 8) { const [nm, o] = this.#name(x.ops); let ft = Number(o[0]); if (this.types[ft]?.k === 'ptr' && this.types[ft].e) ft = this.types[ft].e![0]; const t = this.types[ft]; this.funcs.push({ name: nm, type: ft, ret: this.ty(t?.e?.[0] ?? -1), params: (t?.e ?? []).slice(1).map((q) => this.ty(q)).concat(t?.va ? ['...'] : []), proto: !!Number(o[2]), linkage: LINK[Number(o[3])] ?? '', id: this.#vals.length, section: this.sections[Number(o[6]) - 1] }); this.#vals.push({ t: this.#ptrType(ft), s: `@${nm}` }); }
@@ -146,7 +147,7 @@ export class LlvmModule {
         case 21: set(() => `blockaddress(${at(n[1])}, %bb${n[2]})`); break;
         case 22: { const et = this.types[t.e?.[0] ?? -1], one = (v: V): string => (et?.k === 'int' ? BigInt.asIntN(et.w!, BigInt(v)).toString() : et ? this.#fp(et, [v]) : String(v)); if (t.k === 'array' && et?.k === 'int' && et.w === 8) { const bf = Buffer.from(n); me.s = `c"${bf.toString('latin1').replace(/[^\x20-\x21\x23-\x5b\x5d-\x7e]/g, (c) => `\\${c.charCodeAt(0).toString(16).padStart(2, '0')}`)}"`; } else me.s = `${t.k === 'vec' ? '<' : '['}${o.map((v) => `${this.ty(t.e?.[0] ?? -1)} ${one(v)}`).join(', ')}${t.k === 'vec' ? '>' : ']'}`; break; }
         case 18: case 23: case 28: case 30: { let i = r.code === 30 ? 1 : 0; i++; const al = n[i++], s = Buffer.from(n.slice(i, i + al)).toString('latin1'); i += al; const cl = n[i++], c = Buffer.from(n.slice(i, i + cl)).toString('latin1');
-          // Comme le texte LLVM : guillemet, barre oblique inverse et octets non imprimables en \XX
+          // Like LLVM text: quote, backslash and non-printable bytes as \XX
           const q = (x: string) => x.replace(/[^\x20-\x21\x23-\x5b\x5d-\x7e]/g, (ch) => `\\${ch.charCodeAt(0).toString(16).padStart(2, '0')}`);
           me.s = `asm "${q(s)}", "${q(c)}"`; break; }
         default: me.s = `constexpr_${r.code}`;
@@ -174,19 +175,19 @@ export class LlvmModule {
     const by = new Map<string, LFunc>(this.funcs.map((f) => [f.name, f]));
     const fileOf = (i: number): string => { const f = this.#md[i - 1]; return f?.c === 16 ? this.#mstr(Number(f.o[1])) : ''; };
     for (const m of this.#md) {
-      if (m.c === 20) this.#cu.push({ producteur: this.#mstr(Number(m.o[3])), fichier: fileOf(Number(m.o[2])), langage: Number(m.o[1]) });
+      if (m.c === 20) this.#cu.push({ producer: this.#mstr(Number(m.o[3])), file: fileOf(Number(m.o[2])), language: Number(m.o[1]) });
       else if (m.c === 21) { const o = m.o.map(Number), nm = this.#mstr(o[2]), ln = this.#mstr(o[3]), f = by.get(ln) ?? by.get(nm); if (f && !f.line) f.line = `${fileOf(o[4])}:${o[5]}${ln && nm && ln !== nm ? ` ${nm}` : ''}`; }
     }
   }
-  /** Métadonnée mise en texte, sur quelques niveaux. */
-  mdText(i: number, d = 0): any { const m = this.#md[i]; if (!m) return null; if (m.s !== undefined) return m.s; if (m.c === 2) { const v = this.#vals[Number(m.o[1])]; return v ? `${this.ty(v.t)} ${v.s}` : '?'; } if (m.c === 3 || m.c === 5 || m.c === 8) return d > 5 ? '…' : m.o.map((x: V) => (Number(x) ? this.mdText(Number(x) - 1, d + 1) : null)); return `(métadonnée ${m.c})`; }
+  /** Metadata rendered as text, over a few levels. */
+  mdText(i: number, d = 0): any { const m = this.#md[i]; if (!m) return null; if (m.s !== undefined) return m.s; if (m.c === 2) { const v = this.#vals[Number(m.o[1])]; return v ? `${this.ty(v.t)} ${v.s}` : '?'; } if (m.c === 3 || m.c === 5 || m.c === 8) return d > 5 ? '…' : m.o.map((x: V) => (Number(x) ? this.mdText(Number(x) - 1, d + 1) : null)); return `(metadata ${m.c})`; }
   overview(): any {
     const defs = this.funcs.filter((f) => !f.proto), dx = this.named.filter((n) => /^(dx\.|air\.|llvm\.ident|llvm\.module\.flags|nvvm|opencl|spirv)/.test(n.name));
-    return { format: 'Bitcode LLVM', cible: this.triple, source: this.source || undefined, producteur: this.ident || undefined, version: this.version, agencement: this.layout || undefined, fonctions: defs.length, declarations: this.funcs.length - defs.length, globales: this.globals.length, alias: this.aliases.length || undefined, types: this.types.length, structures: this.types.filter((t) => t.k === 'struct' && t.name).length, unites: this.#cu.slice(0, 20), assembleur_global: this.asm ? this.asm.slice(0, 500) : undefined, sections: this.sections.length ? this.sections : undefined, metadonnees_nommees: this.named.map((n) => n.name).slice(0, 80), ...(dx.length ? { details: Object.fromEntries(dx.slice(0, 24).map((n) => [n.name, n.nodes.slice(0, 40).map((x) => this.mdText(x))])) } : {}) };
+    return { format: 'LLVM bitcode', target: this.triple, source: this.source || undefined, producer: this.ident || undefined, version: this.version, layout: this.layout || undefined, functions: defs.length, declarations: this.funcs.length - defs.length, globals: this.globals.length, alias: this.aliases.length || undefined, types: this.types.length, structures: this.types.filter((t) => t.k === 'struct' && t.name).length, units: cutList(this.#cu, 50), global_assembly: this.asm ? cutText(this.asm, 2000) : undefined, sections: this.sections.length ? this.sections : undefined, named_metadata: cutList(this.named.map((n) => n.name), 100), ...(dx.length ? { details: Object.fromEntries([...dx.slice(0, 24).map((n): [string, unknown] => [n.name, cutList(n.nodes.map((x) => this.mdText(x)), 40)]), ...(dx.length > 24 ? [[`(${dx.length - 24} more named metadata)`, 'not detailed'] as [string, unknown]] : [])]) } : {}) };
   }
   globalText(g: LGlobal): string { const v = g.init >= 0 ? this.#vals[g.init] : undefined; return `${this.#vals[g.id].s} = ${g.decl ? 'external ' : g.linkage}${g.konst ? 'constant' : 'global'} ${g.type}${v ? ` ${v.s}` : ''}`; }
-  /** Code intermédiaire d'une fonction. */
-  func(f: LFunc): string { try { return this.#func(f); } catch (e: any) { return `; ${f.name} : code illisible (${e.message})`; } }
+  /** Intermediate code of a function. */
+  func(f: LFunc): string { try { return this.#func(f); } catch (e: any) { return `; ${f.name}: unreadable code (${e.message})`; } }
   #func(f: LFunc): string {
     const ft = this.types[f.type], ps = (ft?.e ?? []).slice(1), sig = `${f.linkage}${this.ty(ft?.e?.[0] ?? -1)} ${this.#vals[f.id].s}`;
     if (!f.body) return `declare ${sig}(${f.params.join(', ')})`;
@@ -261,29 +262,29 @@ export class LlvmModule {
           case 52: { const a = val(), n = N(), l: string[] = []; for (let i = 0; i < n; i++) l.push(BB(N())); const s = `catchswitch within ${at(a)} [${l.join(', ')}] unwind ${p < o.length ? BB(N()) : 'to caller'}`; result(T.findIndex((x) => x.k === 'token'), s); bb++; open = false; break; }
           case 23: { const t = N(), v = val(), rt = N(); void t; result(rt, `va_arg ${at(v)}, ${this.ty(rt)}`); break; }
           case 58: { const a = pair(); result(ty(a), `freeze ${tp(a)}`); break; }
-          case 35: dbg = `; ligne ${Number(o[0])}${Number(o[1]) ? ':' + Number(o[1]) : ''}`; if (lines.length && !lines[lines.length - 1].includes('; ligne')) lines[lines.length - 1] += `  ${dbg}`; break;
+          case 35: dbg = `; line ${Number(o[0])}${Number(o[1]) ? ':' + Number(o[1]) : ''}`; if (lines.length && !lines[lines.length - 1].includes('; line')) lines[lines.length - 1] += `  ${dbg}`; break;
           case 33: case 55: case 60: case 61: case 62: case 63: case 64: case 65: break;
-          default: line(`; enregistrement ${r.code} [${o.map(String).join(', ')}]`);
+          default: line(`; record ${r.code} [${o.map(String).join(', ')}]`);
         }
-      } catch (e: any) { line(`; enregistrement ${r.code} illisible : ${e.message}`); }
+      } catch (e: any) { line(`; record ${r.code} unreadable: ${e.message}`); }
     }
     f.calls = [...calls];
     return `define ${sig}(${ps.map((t, i) => `${this.ty(t)} ${vals[arg0 + i].s}`).concat(ft?.va ? ['...'] : []).join(', ')})${f.section ? ` section "${f.section}"` : ''} {${f.line ? ` ; ${f.line}` : ''}\n${lines.join('\n')}\n}`;
   }
-  /** Module entier. */
-  text(max = 5000): string { const o = [`; source : ${this.source}`, `target datalayout = "${this.layout}"`, `target triple = "${this.triple}"`, '', ...this.structs(), '', ...this.globals.map((g) => this.globalText(g)), '']; let n = 0; for (const f of this.funcs) { if (n++ >= max) { o.push(`; … ${this.funcs.length - max} fonctions de plus`); break; } o.push(this.func(f), ''); } return o.join('\n'); }
+  /** Whole module. */
+  text(max = 5000): string { const o = [`; source: ${this.source}`, `target datalayout = "${this.layout}"`, `target triple = "${this.triple}"`, '', ...this.structs(), '', ...this.globals.map((g) => this.globalText(g)), '']; let n = 0; for (const f of this.funcs) { if (n++ >= max) { o.push(`; … ${this.funcs.length - max} more functions`); break; } o.push(this.func(f), ''); } return o.join('\n'); }
 }
 const fmtF = (v: number, single = false): string => (Number.isNaN(v) ? 'nan' : !Number.isFinite(v) ? (v < 0 ? '-inf' : 'inf') : Number.isInteger(v) && Math.abs(v) < 1e15 ? v.toFixed(1) : single ? String(Number(v.toPrecision(9))) : String(v));
 
-/** Bitcode présent dans un fichier : brut, enveloppé, section .llvmbc, conteneur DXIL, bibliothèque Metal. */
+/** Bitcode present in a file: raw, wrapped, .llvmbc section, DXIL container, Metal library. */
 export function findBitcode(b: Buffer): { name: string; data: Buffer }[] {
   const out: { name: string; data: Buffer }[] = [], at = (o: number, name: string, end = b.length) => { const s = b.subarray(o, end); out.push({ name, data: s }); };
   if (b.length > 4 && (b.readUInt32LE(0) === 0xdec04342 || b.readUInt32LE(0) === 0x0b17c0de)) { at(0, 'module'); return out; }
   const r = new Bin(b);
   for (let p = b.indexOf('BC\xc0\xde', 0, 'latin1'), n = 0; p >= 0 && n < 4000; p = b.indexOf('BC\xc0\xde', p + 4, 'latin1'), n++) {
     let size = b.length - p;
-    // Taille réelle : suite de blocs de premier niveau
-    try { let q = p + 4; while (q + 12 <= b.length) { const w = r.u32(q); if ((w & 3) !== 1) break; const id = (w >>> 2) & 255; if (id > 30) break; const n2 = r.u32(q + 4); if (q + 8 + n2 * 4 > b.length) break; q += 8 + n2 * 4; } size = q - p; } catch { /* fin de fichier */ }
+    // Real size: sequence of top-level blocks
+    try { let q = p + 4; while (q + 12 <= b.length) { const w = r.u32(q); if ((w & 3) !== 1) break; const id = (w >>> 2) & 255; if (id > 30) break; const n2 = r.u32(q + 4); if (q + 8 + n2 * 4 > b.length) break; q += 8 + n2 * 4; } size = q - p; } catch { /* end of file */ }
     if (size >= 64) { out.push({ name: `module_${p.toString(16)}`, data: b.subarray(p, p + size) }); p += size - 4; }
   }
   return out;

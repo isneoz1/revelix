@@ -1,93 +1,93 @@
-# Référence des outils
+# Tool reference
 
-Les 136 outils de Revelix, groupe par groupe. Chacun s'appelle de la même façon depuis une IA (MCP), la ligne de commande (`revelix <outil> <fichier> --paramètre valeur`) et l'interface web. Document produit par `npm run docs` à partir du registre : il suit toujours le code.
+The 136 tools of Revelix, group by group. Each one is called the same way from an AI (MCP), the command line (`revelix <tool> <file> --parameter value`) and the web interface. Document produced by `npm run docs` from the registry: it always follows the code.
 
-**Légende** — ⭐ présent dans le profil MCP par défaut (les autres restent joignables par `find_tools` puis `call_tool`, ou avec `--profile full`) · ⏳ long (progression, annulable) · ✍️ écrit un fichier ou la base locale · 🔒 demande un droit (`revelix policy allow …`).
+**Legend** — ⭐ in the default MCP profile (the others stay reachable through `find_tools` then `call_tool`, or with `--profile full`) · ⏳ long (progress, cancellable) · ✍️ writes a file or the local database · 🔒 requires a permission (`revelix policy allow …`).
 
-## Sommaire
+## Contents
 
-- [Session et cibles](#session-et-cibles) —[`open`](#open), [`targets`](#targets), [`close`](#close), [`status`](#status), [`languages`](#languages), [`settings`](#settings), [`tools`](#tools)
-- [Code natif](#code-natif) —[`inspect`](#inspect), [`functions`](#functions), [`function`](#function), [`decompile`](#decompile), [`decompile_all`](#decompile_all), [`disassemble`](#disassemble), [`pcode`](#pcode), [`instruction`](#instruction), [`go`](#go), [`signature`](#signature)
-- [Flot et graphes](#flot-et-graphes) —[`xrefs`](#xrefs), [`callgraph`](#callgraph), [`cfg`](#cfg), [`call_args`](#call_args), [`calls`](#calls), [`trace`](#trace), [`slice`](#slice)
-- [Données et recherche](#données-et-recherche) —[`read`](#read), [`search_bytes`](#search_bytes), [`strings`](#strings), [`search_code`](#search_code), [`demangle`](#demangle), [`address`](#address), [`deps`](#deps), [`stack_strings`](#stack_strings), [`xor_search`](#xor_search), [`transform`](#transform)
-- [Types et annotations](#types-et-annotations) —[`annotate`](#annotate), [`types`](#types), [`symbols`](#symbols), [`pdb`](#pdb), [`dwarf`](#dwarf), [`classes`](#classes), [`export_names`](#export_names), [`infer_struct`](#infer_struct)
-- [Protections des binaires](#protections-des-binaires) —[`hardening`](#hardening), [`exposure`](#exposure), [`verify_signature`](#verify_signature), [`sbom`](#sbom), [`secrets`](#secrets)
-- [Triage et identification](#triage-et-identification) —[`identify`](#identify), [`cpu_guess`](#cpu_guess), [`hashes`](#hashes), [`yara_gen`](#yara_gen), [`deobfuscate`](#deobfuscate), [`iocs`](#iocs), [`find_keys`](#find_keys), [`api_hashes`](#api_hashes), [`syscalls`](#syscalls), [`yara`](#yara), [`sigma`](#sigma), [`crypto`](#crypto), [`triage`](#triage)
-- [Émulation](#émulation) —[`coverage`](#coverage), [`hooks`](#hooks), [`emulate`](#emulate), [`solve`](#solve)
+- [Session and targets](#session-and-targets) —[`open`](#open), [`targets`](#targets), [`close`](#close), [`status`](#status), [`languages`](#languages), [`settings`](#settings), [`tools`](#tools)
+- [Native code](#native-code) —[`inspect`](#inspect), [`functions`](#functions), [`function`](#function), [`decompile`](#decompile), [`decompile_all`](#decompile_all), [`disassemble`](#disassemble), [`pcode`](#pcode), [`instruction`](#instruction), [`go`](#go), [`signature`](#signature)
+- [Flow and graphs](#flow-and-graphs) —[`xrefs`](#xrefs), [`callgraph`](#callgraph), [`cfg`](#cfg), [`call_args`](#call_args), [`calls`](#calls), [`trace`](#trace), [`slice`](#slice)
+- [Data and search](#data-and-search) —[`read`](#read), [`search_bytes`](#search_bytes), [`strings`](#strings), [`search_code`](#search_code), [`demangle`](#demangle), [`address`](#address), [`deps`](#deps), [`stack_strings`](#stack_strings), [`xor_search`](#xor_search), [`transform`](#transform)
+- [Types and annotations](#types-and-annotations) —[`annotate`](#annotate), [`types`](#types), [`symbols`](#symbols), [`pdb`](#pdb), [`dwarf`](#dwarf), [`classes`](#classes), [`export_names`](#export_names), [`infer_struct`](#infer_struct)
+- [Binary protections](#binary-protections) —[`hardening`](#hardening), [`exposure`](#exposure), [`verify_signature`](#verify_signature), [`sbom`](#sbom), [`secrets`](#secrets)
+- [Triage and identification](#triage-and-identification) —[`identify`](#identify), [`cpu_guess`](#cpu_guess), [`hashes`](#hashes), [`yara_gen`](#yara_gen), [`deobfuscate`](#deobfuscate), [`iocs`](#iocs), [`find_keys`](#find_keys), [`api_hashes`](#api_hashes), [`syscalls`](#syscalls), [`yara`](#yara), [`sigma`](#sigma), [`crypto`](#crypto), [`triage`](#triage)
+- [Emulation](#emulation) —[`coverage`](#coverage), [`hooks`](#hooks), [`emulate`](#emulate), [`solve`](#solve)
 - [Modification](#modification) —[`assemble`](#assemble), [`patch`](#patch)
-- [Comparaison](#comparaison) —[`image_diff`](#image_diff), [`har_diff`](#har_diff), [`diff`](#diff), [`diff_function`](#diff_function), [`similar`](#similar), [`port_names`](#port_names)
-- [Formats et conteneurs](#formats-et-conteneurs) —[`app`](#app), [`package`](#package), [`unpack`](#unpack), [`decode`](#decode), [`sqlite`](#sqlite), [`pdf`](#pdf), [`ole`](#ole), [`windows_artifact`](#windows_artifact), [`model`](#model), [`gpu`](#gpu)
-- [Langages gérés](#langages-gérés) —[`dotnet`](#dotnet), [`java`](#java), [`python`](#python), [`wasm`](#wasm), [`evm`](#evm), [`lua`](#lua), [`hermes`](#hermes), [`beam`](#beam), [`il2cpp`](#il2cpp), [`dart`](#dart), [`v8cache`](#v8cache), [`swf`](#swf), [`llvm`](#llvm)
+- [Comparison](#comparison) —[`image_diff`](#image_diff), [`har_diff`](#har_diff), [`diff`](#diff), [`diff_function`](#diff_function), [`similar`](#similar), [`port_names`](#port_names)
+- [Formats and containers](#formats-and-containers) —[`app`](#app), [`package`](#package), [`unpack`](#unpack), [`decode`](#decode), [`sqlite`](#sqlite), [`pdf`](#pdf), [`ole`](#ole), [`windows_artifact`](#windows_artifact), [`model`](#model), [`gpu`](#gpu)
+- [Managed languages](#managed-languages) —[`dotnet`](#dotnet), [`java`](#java), [`python`](#python), [`wasm`](#wasm), [`evm`](#evm), [`lua`](#lua), [`hermes`](#hermes), [`beam`](#beam), [`il2cpp`](#il2cpp), [`dart`](#dart), [`v8cache`](#v8cache), [`swf`](#swf), [`llvm`](#llvm)
 - [Rust](#rust) —[`rust_info`](#rust_info), [`rust_decompile`](#rust_decompile), [`rust_functions`](#rust_functions), [`rust_project`](#rust_project)
 - [Mobile](#mobile) —[`android`](#android), [`ios`](#ios), [`apple_resources`](#apple_resources), [`harmony`](#harmony)
-- [Web et JavaScript](#web-et-javascript) —[`har`](#har), [`js`](#js)
-- [Réseau et protocoles](#réseau-et-protocoles) —[`endpoints`](#endpoints), [`pcap`](#pcap), [`signal`](#signal), [`protobuf_schemas`](#protobuf_schemas)
-- [Micrologiciels](#micrologiciels) —[`firmware`](#firmware), [`scan_embedded`](#scan_embedded), [`extract_firmware`](#extract_firmware), [`uefi`](#uefi), [`linux_kernel`](#linux_kernel)
-- [Exécution et appareils](#exécution-et-appareils) —[`console`](#console), [`browser`](#browser), [`device`](#device), [`process`](#process)
-- [Outils externes](#outils-externes) —[`external`](#external), [`external_install`](#external_install), [`external_run`](#external_run), [`federate`](#federate)
-- [Pilotage automatique](#pilotage-automatique) —[`appgraph`](#appgraph), [`report`](#report), [`batch`](#batch), [`job`](#job), [`explain`](#explain), [`guide`](#guide), [`check`](#check)
-- [Connaissances](#connaissances) —[`evidence`](#evidence), [`evidence_export`](#evidence_export), [`unknown`](#unknown), [`progress`](#progress), [`evidence_import`](#evidence_import), [`forget`](#forget), [`evidence_compare`](#evidence_compare)
+- [Web and JavaScript](#web-and-javascript) —[`har`](#har), [`js`](#js)
+- [Network and protocols](#network-and-protocols) —[`endpoints`](#endpoints), [`pcap`](#pcap), [`signal`](#signal), [`protobuf_schemas`](#protobuf_schemas)
+- [Firmware](#firmware) —[`firmware`](#firmware), [`scan_embedded`](#scan_embedded), [`extract_firmware`](#extract_firmware), [`uefi`](#uefi), [`linux_kernel`](#linux_kernel)
+- [Execution and devices](#execution-and-devices) —[`console`](#console), [`browser`](#browser), [`device`](#device), [`process`](#process)
+- [External tools](#external-tools) —[`external`](#external), [`external_install`](#external_install), [`external_run`](#external_run), [`federate`](#federate)
+- [Automation](#automation) —[`appgraph`](#appgraph), [`report`](#report), [`batch`](#batch), [`job`](#job), [`explain`](#explain), [`guide`](#guide), [`check`](#check)
+- [Knowledge](#knowledge) —[`evidence`](#evidence), [`evidence_export`](#evidence_export), [`unknown`](#unknown), [`progress`](#progress), [`evidence_import`](#evidence_import), [`forget`](#forget), [`evidence_compare`](#evidence_compare)
 
-## Session et cibles
+## Session and targets
 
 <a id="open"></a>
-### `open` — Ouvrir une cible ⭐
+### `open` — Open a target ⭐
 
-Ouvre un fichier (tout format) : identité, empreintes, architecture et étapes conseillées. Binaire brut : préciser lang (ex. ARM:LE:32:Cortex) et base.
+Opens a file (any format): identity, hashes, architecture and recommended steps. Raw binary: give lang (e.g. ARM:LE:32:Cortex) and base.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `path` *(obligatoire)* | string |  | chemin du fichier |
-| `arch` | string |  | tranche d’un Mach-O universel (arm64, x86_64) |
-| `lang` | string |  | langage SLEIGH pour un binaire brut (voir languages) |
-| `base` | integer |  | adresse de base d’un binaire brut |
-| `entry` | integer |  | point d’entrée d’un binaire brut |
+| `path` *(required)* | string |  | file path |
+| `arch` | string |  | slice of a universal Mach-O (arm64, x86_64) |
+| `lang` | string |  | SLEIGH language for a raw binary (see languages) |
+| `base` | integer |  | base address of a raw binary |
+| `entry` | integer |  | entry point of a raw binary |
 
 ```sh
 revelix open --path …
 ```
 
 <a id="targets"></a>
-### `targets` — Cibles ⭐
+### `targets` — Targets ⭐
 
-Liste les cibles ouvertes et celles déjà vues.
+Lists the open targets and those already seen.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `known` | boolean | `false` | inclure les cibles des sessions passées |
+| `known` | boolean | `false` | include the targets of past sessions |
 
 ```sh
 revelix targets
 ```
 
 <a id="close"></a>
-### `close` — Fermer une cible
+### `close` — Close a target
 
-Ferme une cible et libère sa mémoire (annotations et preuves conservées).
+Closes a target and frees its memory (annotations and evidence kept).
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 
 ```sh
-revelix close cible
+revelix close target
 ```
 
 <a id="status"></a>
-### `status` — État
+### `status` — Status
 
-État de Revelix : cibles, base de connaissances, moteurs, politique.
+Revelix status: targets, knowledge base, engines, policy.
 
 ```sh
 revelix status
 ```
 
 <a id="languages"></a>
-### `languages` — Processeurs
+### `languages` — Processors
 
-Processeurs (langages SLEIGH) pris en charge, pour ouvrir un binaire brut.
+Supported processors (SLEIGH languages), to open a raw binary.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
 | `filter` | string |  | regex |
 
@@ -96,1015 +96,1015 @@ revelix languages
 ```
 
 <a id="settings"></a>
-### `settings` — Réglages
+### `settings` — Settings
 
-Réglages durables : processus parallèles, longueur des résultats, durée d’analyse, mémoire, profil MCP, serveurs de symboles. Les droits (exécution, réseau, appareil, écriture) ne se changent que par « revelix policy ».
+Persistent settings: parallel processes, result length, analysis time, memory, MCP profile, symbol servers. Permissions (execution, network, device, writing) only change through “revelix policy”.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
 | `action` | `list` · `set` · `reset` | `"list"` | action |
-| `key` | string |  | réglage |
-| `value` | string |  | valeur (set) |
+| `key` | string |  | setting |
+| `value` | string |  | value (set) |
 
 ```sh
 revelix settings --action list
 ```
 
 <a id="tools"></a>
-### `tools` — Catalogue
+### `tools` — Catalog
 
-Liste tous les outils par groupe.
+Lists every tool by group.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `group` | string |  | groupe |
+| `group` | string |  | group |
 
 ```sh
 revelix tools
 ```
 
-## Code natif
+## Native code
 
 <a id="inspect"></a>
-### `inspect` — Inspecter un binaire ⭐
+### `inspect` — Inspect a binary ⭐
 
-Structures d’un PE/ELF/Mach-O/COFF selon la vue : sections, imports, exports, ressources, signatures, protections, Objective-C…
+Structures of a PE/ELF/Mach-O/COFF by view: sections, imports, exports, resources, signatures, protections, Objective-C…
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `sections` · `imports` · `exports` · `symbols` · `relocations` · `resources` · `version` · `manifest` · `certificates` · `debug` · `rich` · `loadconfig` · `tls` · `dependencies` · `notes` · `dynamic` · `hardening` · `objc` · `codesign` · `slices` · `unwind` · `entropy` · `overlay` · `function_starts` · `data_in_code` | `"overview"` | vue |
-| `filter` | string |  | filtre (regex) |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `sections` · `imports` · `exports` · `symbols` · `relocations` · `resources` · `version` · `manifest` · `certificates` · `debug` · `rich` · `loadconfig` · `tls` · `dependencies` · `notes` · `dynamic` · `hardening` · `objc` · `codesign` · `slices` · `unwind` · `entropy` · `overlay` · `function_starts` · `data_in_code` | `"overview"` | view |
+| `filter` | string |  | filter (regex) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix inspect cible --view overview
+revelix inspect target --view overview
 ```
 
 <a id="functions"></a>
-### `functions` — Lister les fonctions ⭐
+### `functions` — List the functions ⭐
 
-Fonctions découvertes, avec filtre, tri et mesures.
+Discovered functions, with filter, sort and metrics.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `filter` | string |  | regex sur le nom |
-| `sort` | `address` · `size` · `complexity` · `callers` · `name` | `"address"` | tri |
-| `named` | boolean | `false` | seulement celles qui ont un vrai nom |
-| `min_size` | integer |  | taille minimale |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `filter` | string |  | regex on the name |
+| `sort` | `address` · `size` · `complexity` · `callers` · `name` | `"address"` | sort order |
+| `named` | boolean | `false` | only those with a real name |
+| `min_size` | integer |  | minimum size |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix functions cible --sort address
+revelix functions target --sort address
 ```
 
 <a id="function"></a>
-### `function` — Dossier d’une fonction ⭐
+### `function` — Function overview ⭐
 
-Tout sur une fonction : pseudo-C, appelants, appelés, chaînes, mesures.
+Everything about a function: pseudo-C, callers, callees, strings, metrics.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `func` *(obligatoire)* | string |  | nom ou adresse |
-| `code` | boolean | `true` | inclure le pseudo-C |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `func` *(required)* | string |  | name or address |
+| `code` | boolean | `true` | include the pseudo-C |
 
 ```sh
-revelix function cible --func …
+revelix function target --func …
 ```
 
 <a id="decompile"></a>
-### `decompile` — Décompiler ⭐
+### `decompile` — Decompile ⭐
 
-Pseudo-C (moteur Ghidra embarqué, 180 processeurs) d’une ou plusieurs fonctions natives, avec l’adresse de chaque ligne au besoin.
+Pseudo-C (embedded Ghidra engine, 180 processors) of one or more native functions, with each line's address if needed.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `func` *(obligatoire)* | liste de string |  | noms ou adresses |
-| `addresses` | boolean | `false` | afficher l’adresse de chaque ligne |
-| `timeout` | integer | `60` | secondes par fonction |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `func` *(required)* | list of string |  | names or addresses |
+| `addresses` | boolean | `false` | show each line's address |
+| `timeout` | integer | `60` | seconds per function |
 
 ```sh
-revelix decompile cible --func …
+revelix decompile target --func …
 ```
 
 <a id="decompile_all"></a>
-### `decompile_all` — Tout décompiler ⏳ ✍️
+### `decompile_all` — Decompile everything ⏳ ✍️
 
-Décompile toutes les fonctions en parallèle et écrit des fichiers C dans un nouveau dossier.
+Decompiles every function in parallel and writes C files into a new folder.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `out` *(obligatoire)* | string |  | dossier de sortie (ne doit pas exister) |
-| `filter` | string |  | regex sur le nom |
-| `max` | integer | `20000` | nombre maximal de fonctions |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `out` *(required)* | string |  | output folder (must not exist) |
+| `filter` | string |  | regex on the name |
+| `max` | integer | `20000` | maximum number of functions |
 
 ```sh
-revelix decompile_all cible --out …
+revelix decompile_all target --out …
 ```
 
 <a id="disassemble"></a>
-### `disassemble` — Désassembler ⭐
+### `disassemble` — Disassemble ⭐
 
-Assembleur d’une fonction ou d’une adresse (180 processeurs), avec noms, chaînes et vos commentaires en regard des instructions.
+Assembly of a function or an address (180 processors), with names, strings and your comments next to the instructions.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `at` *(obligatoire)* | string |  | fonction ou adresse |
-| `count` | integer |  | instructions (sinon toute la fonction) |
-| `bytes` | boolean | `false` | afficher les octets |
-| `syntax` | `intel` · `nasm` · `masm` · `gas` | `"intel"` | syntaxe x86 |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `at` *(required)* | string |  | function or address |
+| `count` | integer |  | instructions (otherwise the whole function) |
+| `bytes` | boolean | `false` | show the bytes |
+| `syntax` | `intel` · `nasm` · `masm` · `gas` | `"intel"` | x86 syntax |
 
 ```sh
-revelix disassemble cible --at …
+revelix disassemble target --at …
 ```
 
 <a id="pcode"></a>
 ### `pcode` — P-code
 
-Représentation intermédiaire SLEIGH (p-code) d’une plage, pour tout processeur.
+SLEIGH intermediate representation (p-code) of a range, for any processor.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `at` *(obligatoire)* | string |  | adresse ou fonction |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `at` *(required)* | string |  | address or function |
 | `count` | integer | `40` | instructions (max 2000) |
 
 ```sh
-revelix pcode cible --at …
+revelix pcode target --at …
 ```
 
 <a id="instruction"></a>
-### `instruction` — Détail d’une instruction
+### `instruction` — Instruction details
 
-Une instruction en détail : octets, opérandes lus et écrits, drapeaux, jeu d’instructions requis, effet sur la pile, p-code.
+One instruction in detail: bytes, operands read and written, flags, required instruction set, stack effect, p-code.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `at` *(obligatoire)* | string |  | adresse |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `at` *(required)* | string |  | address |
 
 ```sh
-revelix instruction cible --at …
+revelix instruction target --at …
 ```
 
 <a id="go"></a>
 ### `go` — Go
 
-Binaire Go : version, modules et versions, options de construction, fonctions par paquet avec fichier:ligne, types (structures, interfaces, méthodes), implémentations.
+Go binary: version, modules and versions, build options, functions by package with file:line, types (structures, interfaces, methods), implementations.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `packages` · `functions` · `files` · `types` · `type` · `itabs` | `"overview"` | vue |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `packages` · `functions` · `files` · `types` · `type` · `itabs` | `"overview"` | view |
 | `name` | string |  | type |
 | `filter` | string |  | regex |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix go cible --view overview
+revelix go target --view overview
 ```
 
 <a id="signature"></a>
-### `signature` — Signature d’octets
+### `signature` — Byte signature
 
-Signature d’octets la plus courte qui désigne une fonction ou une adresse de façon unique, les octets dépendant des adresses remplacés par des jokers : écritures IDA, x64dbg / Cheat Engine, C (octets + masque) et YARA. in= la cherche dans une autre version ; find= cherche une signature existante.
+Shortest byte signature that designates a function or an address uniquely, with address-dependent bytes replaced by wildcards: IDA, x64dbg / Cheat Engine, C (bytes + mask) and YARA notations. in= looks for it in another version; find= looks for an existing signature.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `at` | string |  | fonction ou adresse |
-| `find` | string |  | signature à chercher (IDA « 48 8B ? ? », x64dbg « 48 8B ?? ?? » ou YARA « { 48 8B [2] } ») |
-| `in` | string |  | autre cible où chercher la signature |
-| `mode` | `strict` · `normal` · `loose` | `"normal"` | jokers : strict (adresses et appels lointains), normal (+ tous les sauts), loose (+ toutes les constantes) |
-| `max` | integer | `96` | longueur maximale (octets) (min 8, max 1024) |
-| `limit` | integer | `20` | résultats d’une recherche (min 1, max 1000) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `at` | string |  | function or address |
+| `find` | string |  | signature to look for (IDA “48 8B ? ?”, x64dbg “48 8B ?? ??” or YARA “{ 48 8B [2] }”) |
+| `in` | string |  | other target where to look for the signature |
+| `mode` | `strict` · `normal` · `loose` | `"normal"` | wildcards: strict (addresses and far calls), normal (+ all jumps), loose (+ all constants) |
+| `max` | integer | `96` | maximum length (bytes) (min 8, max 1024) |
+| `limit` | integer | `20` | results of a search (min 1, max 1000) |
 
 ```sh
-revelix signature cible
+revelix signature target
 ```
 
-## Flot et graphes
+## Flow and graphs
 
 <a id="xrefs"></a>
-### `xrefs` — Références croisées ⭐
+### `xrefs` — Cross-references ⭐
 
-Qui utilise une adresse, une fonction, un import ou une chaîne (ou ce qu’une fonction utilise).
+Who uses an address, a function, an import or a string (or what a function uses).
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `at` *(obligatoire)* | string |  | adresse, nom, import, ou texte d’une chaîne |
-| `direction` | `to` · `from` | `"to"` | vers ou depuis |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `at` *(required)* | string |  | address, name, import, or text of a string |
+| `direction` | `to` · `from` | `"to"` | to or from |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix xrefs cible --at … --direction to
+revelix xrefs target --at … --direction to
 ```
 
 <a id="callgraph"></a>
-### `callgraph` — Graphe d’appels ⭐
+### `callgraph` — Call graph ⭐
 
-Appelants/appelés sur plusieurs niveaux, ou chemins entre deux fonctions.
+Callers/callees over several levels, or paths between two functions.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `func` *(obligatoire)* | string |  | fonction de départ |
-| `to` | string |  | fonction d’arrivée : cherche les chemins |
-| `direction` | `callees` · `callers` | `"callees"` | sens |
-| `depth` | integer | `3` | profondeur (min 1, max 12) |
-| `max` | integer | `200` | nœuds |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `func` *(required)* | string |  | starting function |
+| `to` | string |  | target function: looks for the paths |
+| `direction` | `callees` · `callers` | `"callees"` | direction |
+| `depth` | integer | `3` | depth (min 1, max 12) |
+| `max` | integer | `200` | nodes |
 
 ```sh
-revelix callgraph cible --func …
+revelix callgraph target --func …
 ```
 
 <a id="cfg"></a>
-### `cfg` — Graphe de flot
+### `cfg` — Control flow graph
 
-Blocs de base et arêtes d’une fonction (texte, DOT ou Mermaid).
+Basic blocks and edges of a function (text, DOT or Mermaid).
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `func` *(obligatoire)* | string |  | fonction |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `func` *(required)* | string |  | function |
 | `format` | `text` · `dot` · `mermaid` | `"text"` | format |
 
 ```sh
-revelix cfg cible --func … --format text
+revelix cfg target --func … --format text
 ```
 
 <a id="call_args"></a>
-### `call_args` — Arguments des appels ⭐ ⏳
+### `call_args` — Call arguments ⭐ ⏳
 
-Valeurs passées à chaque appel d’une fonction ou d’un import (chaînes, constantes, noms), lues dans le pseudo-C des appelants : ce que reçoivent GetProcAddress, dlsym, LoadLibrary, open, RegOpenKeyEx, CreateFile…
+Values passed to each call of a function or an import (strings, constants, names), read in the callers' pseudo-C: what GetProcAddress, dlsym, LoadLibrary, open, RegOpenKeyEx, CreateFile… receive.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `func` *(obligatoire)* | string |  | fonction ou import appelé |
-| `filter` | string |  | regex sur les arguments |
-| `limit` | integer | `30` | fonctions appelantes décompilées (min 1, max 500) |
-| `offset` | integer | `0` | décalage dans la liste des appelants (min 0) |
-| `timeout` | integer | `120` | secondes par fonction (min 5, max 900) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `func` *(required)* | string |  | called function or import |
+| `filter` | string |  | regex on the arguments |
+| `limit` | integer | `30` | calling functions decompiled (min 1, max 500) |
+| `offset` | integer | `0` | offset in the list of callers (min 0) |
+| `timeout` | integer | `120` | seconds per function (min 5, max 900) |
 
 ```sh
-revelix call_args cible --func …
+revelix call_args target --func …
 ```
 
 <a id="calls"></a>
-### `calls` — Sites d’appel
+### `calls` — Call sites
 
-Tous les appels d’une fonction : cible directe, import, calculée par registre ; pour les appels indirects, candidats tirés des tables virtuelles et des tables de pointeurs.
+All the calls of a function: direct target, import, computed through a register; for indirect calls, candidates drawn from virtual tables and pointer tables.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `func` *(obligatoire)* | string |  | fonction |
-| `candidates` | integer | `8` | candidats par appel indirect |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `func` *(required)* | string |  | function |
+| `candidates` | integer | `8` | candidates per indirect call |
 
 ```sh
-revelix calls cible --func …
+revelix calls target --func …
 ```
 
 <a id="trace"></a>
-### `trace` — Suivre une fonctionnalité ⭐
+### `trace` — Follow a feature ⭐
 
-Part d’un mot (texte affiché, nom, import, constante) et remonte : chaînes et symboles correspondants, fonctions qui les utilisent, appelants jusqu’aux points d’entrée et exports.
+Starts from a word (displayed text, name, import, constant) and walks back: matching strings and symbols, functions that use them, callers up to the entry points and exports.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `query` *(obligatoire)* | string |  | texte, regex, nom ou import |
-| `depth` | integer | `6` | niveaux d’appelants (min 1, max 20) |
-| `limit` | integer | `20` | fonctions au maximum |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `query` *(required)* | string |  | text, regex, name or import |
+| `depth` | integer | `6` | levels of callers (min 1, max 20) |
+| `limit` | integer | `20` | maximum number of functions |
 
 ```sh
-revelix trace cible --query …
+revelix trace target --query …
 ```
 
 <a id="slice"></a>
-### `slice` — Flot de données
+### `slice` — Data flow
 
-Suit une variable ou un paramètre dans le pseudo-C d’une fonction : d’où vient sa valeur (backward) ou ce qu’elle influence (forward). Approximation textuelle, sans analyse d’alias.
+Follows a variable or a parameter in a function's pseudo-C: where its value comes from (backward) or what it influences (forward). Textual approximation, without alias analysis.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `func` *(obligatoire)* | string |  | fonction |
-| `variable` | string |  | variable ou paramètre (sinon : liste) |
-| `direction` | `backward` · `forward` | `"backward"` | sens |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `func` *(required)* | string |  | function |
+| `variable` | string |  | variable or parameter (otherwise: list) |
+| `direction` | `backward` · `forward` | `"backward"` | direction |
 
 ```sh
-revelix slice cible --func …
+revelix slice target --func …
 ```
 
-## Données et recherche
+## Data and search
 
 <a id="read"></a>
-### `read` — Lire des octets ⭐
+### `read` — Read bytes ⭐
 
-Lit la mémoire ou le fichier : hexadécimal, entiers, chaînes, pointeurs ; ou applique un type C à l’adresse (type=« IMAGE_DOS_HEADER », « struct foo[4] »…) et montre chaque champ.
+Reads memory or the file: hexadecimal, integers, strings, pointers; or applies a C type at the address (type=“IMAGE_DOS_HEADER”, “struct foo[4]”…) and shows each field.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `at` *(obligatoire)* | string |  | adresse, nom, ou file:0x… (décalage dans le fichier) |
-| `size` | integer | `128` | octets (min 1, max 65536) |
-| `as` | `hex` · `u8` · `u16` · `u32` · `u64` · `f32` · `f64` · `ptr` · `string` · `utf16` · `base64` | `"hex"` | interprétation |
-| `type` | string |  | type C appliqué à l’adresse (struct, union, tableau, pointeur, énumération…) ; types définis par « types » ou connus (Win32, libc, JNI) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `at` *(required)* | string |  | address, name, or file:0x… (offset in the file) |
+| `size` | integer | `128` | bytes (min 1, max 65536) |
+| `as` | `hex` · `u8` · `u16` · `u32` · `u64` · `f32` · `f64` · `ptr` · `string` · `utf16` · `base64` | `"hex"` | interpretation |
+| `type` | string |  | C type applied at the address (struct, union, array, pointer, enumeration…); types defined with “types” or known ones (Win32, libc, JNI) |
 
 ```sh
-revelix read cible --at …
+revelix read target --at …
 ```
 
 <a id="search_bytes"></a>
-### `search_bytes` — Chercher des octets
+### `search_bytes` — Search bytes
 
-Cherche un motif hexadécimal (?? = libre), un texte ASCII/UTF-16 ou un entier dans le fichier.
+Looks for a hexadecimal pattern (?? = any), an ASCII/UTF-16 text or an integer in the file.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `hex` | string |  | motif, ex. « 48 8b ?? 05 » |
-| `text` | string |  | texte |
-| `utf16` | boolean | `false` | texte en UTF-16 |
-| `limit` | integer | `50` | résultats |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `hex` | string |  | pattern, e.g. “48 8b ?? 05” |
+| `text` | string |  | text |
+| `utf16` | boolean | `false` | text in UTF-16 |
+| `limit` | integer | `50` | results |
 
 ```sh
-revelix search_bytes cible
+revelix search_bytes target
 ```
 
 <a id="strings"></a>
-### `strings` — Chaînes ⭐
+### `strings` — Strings ⭐
 
-Chaînes de la cible (tout format), classées (url, chemin, clé, format…), avec leur fonction utilisatrice.
+Strings of the target (any format), classified (url, path, key, format…), with the function that uses them.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 | `filter` | string |  | regex |
-| `kind` | string |  | classe : url, ip, email, path, registry, domain, guid, base64, format, sql, crypto, command, key, error |
-| `min` | integer | `5` | longueur minimale (min 2) |
-| `xrefs` | boolean | `false` | fonctions qui l’utilisent |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `kind` | string |  | class: url, ip, email, path, registry, domain, guid, base64, format, sql, crypto, command, key, error |
+| `min` | integer | `5` | minimum length (min 2) |
+| `xrefs` | boolean | `false` | functions that use it |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix strings cible
+revelix strings target
 ```
 
 <a id="search_code"></a>
-### `search_code` — Chercher dans le code
+### `search_code` — Search the code
 
-Regex dans les noms de fonctions, imports, chaînes, dans les instructions de toutes les fonctions (instructions : mnémonique, opérandes et cible résolue, ex. « rdtsc|cpuid », « call.*VirtualAlloc ») ou dans le pseudo-C (decompiled).
+Regex over function names, imports, strings, over the instructions of every function (instructions: mnemonic, operands and resolved target, e.g. “rdtsc|cpuid”, “call.*VirtualAlloc”) or over the pseudo-C (decompiled).
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `query` *(obligatoire)* | string |  | regex |
-| `where` | `names` · `imports` · `strings` · `all` · `instructions` · `decompiled` | `"all"` | où chercher |
-| `max_functions` | integer | `400` | fonctions à décompiler |
-| `limit` | integer | `60` | résultats |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `query` *(required)* | string |  | regex |
+| `where` | `names` · `imports` · `strings` · `all` · `instructions` · `decompiled` | `"all"` | where to search |
+| `max_functions` | integer | `400` | functions to decompile |
+| `limit` | integer | `60` | results |
 
 ```sh
-revelix search_code cible --query … --where all
+revelix search_code target --query … --where all
 ```
 
 <a id="demangle"></a>
-### `demangle` — Démangler
+### `demangle` — Demangle
 
-Démangle des noms C++ (Itanium/MSVC), Rust, D, Swift.
+Demangles C++ (Itanium/MSVC), Rust, D and Swift names.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `names` *(obligatoire)* | liste de string |  | noms |
+| `names` *(required)* | list of string |  | names |
 
 ```sh
 revelix demangle --names …
 ```
 
 <a id="address"></a>
-### `address` — Contexte d’une adresse ⭐
+### `address` — Context of an address ⭐
 
-Tout sur une ou plusieurs adresses : VA, RVA, position dans le fichier, segment, fonction, nom, chaîne, pointeur, références, annotations ; signets de la cible sans argument.
+Everything about one or more addresses: VA, RVA, position in the file, segment, function, name, string, pointer, references, annotations; the target's bookmarks without an argument.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `at` | liste de string |  | adresses, noms, file:0x400, rva:0x1000 |
-| `step` | integer | `0` | avance (+n) ou recule (-n) de n objets analysés (fonctions, noms, chaînes) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `at` | list of string |  | addresses, names, file:0x400, rva:0x1000 |
+| `step` | integer | `0` | moves forward (+n) or back (-n) by n analyzed objects (functions, names, strings) |
 
 ```sh
-revelix address cible
+revelix address target
 ```
 
 <a id="deps"></a>
-### `deps` — Dépendances natives
+### `deps` — Native dependencies
 
-Arbre des bibliothèques d’un PE, ELF ou Mach-O, résolues comme le ferait le chargeur (dossier, RUNPATH/$ORIGIN, @rpath, système) ; signale les manquantes.
+Library tree of a PE, ELF or Mach-O, resolved as the loader would (folder, RUNPATH/$ORIGIN, @rpath, system); flags the missing ones.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `depth` | integer | `3` | niveaux (min 1, max 8) |
-| `roots` | liste de string |  | dossiers supplémentaires où chercher (racine d’un système, Frameworks…) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `depth` | integer | `3` | levels (min 1, max 8) |
+| `roots` | list of string |  | extra folders to search (root of a system, Frameworks…) |
 
 ```sh
-revelix deps cible
+revelix deps target
 ```
 
 <a id="stack_strings"></a>
-### `stack_strings` — Chaînes construites sur la pile
+### `stack_strings` — Strings built on the stack
 
-Chaînes écrites octet par octet dans le cadre de pile (mov [rsp+n], imm ; registre chargé puis copié ; push imm32), invisibles pour strings : x86 et x64. Par fonction, avec l’adresse de la première écriture.
+Strings written byte by byte into the stack frame (mov [rsp+n], imm; register loaded then copied; push imm32), invisible to strings: x86 and x64. Per function, with the address of the first write.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `func` | string |  | fonction (sinon : toutes) |
-| `min` | integer | `4` | caractères au moins (min 2, max 64) |
-| `filter` | string |  | regex sur le texte |
-| `limit` | integer | `200` | résultats (min 1, max 20000) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `func` | string |  | function (otherwise: all) |
+| `min` | integer | `4` | characters at least (min 2, max 64) |
+| `filter` | string |  | regex on the text |
+| `limit` | integer | `200` | results (min 1, max 20000) |
 
 ```sh
-revelix stack_strings cible
+revelix stack_strings target
 ```
 
 <a id="xor_search"></a>
-### `xor_search` — Chaînes masquées par XOR
+### `xor_search` — XOR-masked strings
 
-Texte masqué par un XOR ou une addition d’un octet (adresses, URL, API, chemins, en-tête PE « This program… ») : clé, position et texte décodé. Une seule passe quel que soit le nombre de clés.
+Text masked by a one-byte XOR or addition (addresses, URLs, APIs, paths, PE header “This program…”): key, position and decoded text. A single pass whatever the number of keys.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `min` | integer | `6` | caractères au moins (min 4, max 200) |
-| `filter` | string |  | regex sur le texte décodé |
-| `limit` | integer | `100` | résultats (min 1, max 5000) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `min` | integer | `6` | characters at least (min 4, max 200) |
+| `filter` | string |  | regex on the decoded text |
+| `limit` | integer | `100` | results (min 1, max 5000) |
 
 ```sh
-revelix xor_search cible
+revelix xor_search target
 ```
 
 <a id="transform"></a>
-### `transform` — Transformer des données ⭐
+### `transform` — Transform data ⭐
 
-Décode, déchiffre et décompresse en chaîne, à la manière de CyberChef : Base64 (alphabet libre), Base32, Base58, Ascii85, hexadécimal, URL, échappements, codes de caractères, XOR, ROT, RC4, AES (ECB, CBC, CTR, CFB, OFB, GCM), DES, 3DES, ChaCha20, Salsa20, TEA, XTEA, empreintes, zlib, gzip, LZMA, XZ, bzip2, LZ4, Zstandard, Brotli, Snappy, LZNT1, Xpress, LZO, LZFSE, LZVN, LZW. « auto » retire seul les couches reconnues. Sur un texte (data=), la cible ou une plage (at=, size=) ; open=true analyse le résultat comme une nouvelle cible.
+Decodes, decrypts and decompresses in a chain, CyberChef style: Base64 (any alphabet), Base32, Base58, Ascii85, hexadecimal, URL, escapes, character codes, XOR, ROT, RC4, AES (ECB, CBC, CTR, CFB, OFB, GCM), DES, 3DES, ChaCha20, Salsa20, TEA, XTEA, hashes, zlib, gzip, LZMA, XZ, bzip2, LZ4, Zstandard, Brotli, Snappy, LZNT1, Xpress, LZO, LZFSE, LZVN, LZW. “auto” removes the recognized layers by itself. On a text (data=), the target or a range (at=, size=); open=true analyzes the result as a new target.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `ops` *(obligatoire)* | string |  | opérations séparées par « \| », ex. « base64 \| xor 0x5a \| zlib » ; « auto » devine les couches ; « list » donne la liste |
-| `data` | string |  | texte à transformer (au lieu de la cible) |
-| `at` | string |  | début dans la cible : adresse, nom ou file:0x… (défaut : début du fichier) |
-| `size` | integer |  | octets à lire (défaut : jusqu’à la fin du segment ou du fichier ; 512 Mio au plus, le reste est signalé) (min 1) |
-| `as` | `auto` · `text` · `hex` · `base64` · `strings` | `"auto"` | affichage du résultat |
-| `limit` | integer | `4096` | octets affichés (min 16, max 1048576) |
-| `out` | string |  | fichier où écrire le résultat |
-| `open` | boolean | `false` | ouvrir le résultat comme une nouvelle cible |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `ops` *(required)* | string |  | operations separated by “\|”, e.g. “base64 \| xor 0x5a \| zlib”; “auto” guesses the layers; “list” gives the list |
+| `data` | string |  | text to transform (instead of the target) |
+| `at` | string |  | start in the target: address, name or file:0x… (default: start of the file) |
+| `size` | integer |  | bytes to read (default: up to the end of the segment or of the file; 512 MiB at most, the rest is reported) (min 1) |
+| `as` | `auto` · `text` · `hex` · `base64` · `strings` | `"auto"` | result display |
+| `limit` | integer | `4096` | bytes shown (min 16, max 1048576) |
+| `out` | string |  | file where to write the result |
+| `open` | boolean | `false` | open the result as a new target |
 
 ```sh
-revelix transform cible --ops …
+revelix transform target --ops …
 ```
 
-## Types et annotations
+## Types and annotations
 
 <a id="annotate"></a>
-### `annotate` — Annoter ⭐
+### `annotate` — Annotate ⭐
 
-Renomme, commente, type ou prototypes : persistant, réappliqué à la décompilation. undo annule.
+Renames, comments, types or prototypes: persistent, applied again when decompiling. undo cancels.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `at` | string |  | adresse ou fonction |
-| `name` | string |  | nouveau nom (vide = retirer) |
-| `comment` | string |  | commentaire (vide = retirer) |
-| `prototype` | string |  | ex. « int connecter(char *hote, ushort port); » |
-| `type` | string |  | type C d’une donnée, ex. « struct config * » |
-| `var` | string |  | variable locale à modifier |
-| `var_name` | string |  | nouveau nom de la variable |
-| `var_type` | string |  | nouveau type de la variable |
-| `noreturn` | boolean |  | la fonction ne revient pas |
-| `bookmark` | string |  | signet |
-| `undo` | integer |  | annule les n dernières annotations |
-| `batch` | liste de object |  | plusieurs annotations d’un coup |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `at` | string |  | address or function |
+| `name` | string |  | new name (empty = remove) |
+| `comment` | string |  | comment (empty = remove) |
+| `prototype` | string |  | e.g. “int connect_to(char *host, ushort port);” |
+| `type` | string |  | C type of a data item, e.g. “struct config *” |
+| `var` | string |  | local variable to change |
+| `var_name` | string |  | new name of the variable |
+| `var_type` | string |  | new type of the variable |
+| `noreturn` | boolean |  | the function does not return |
+| `bookmark` | string |  | bookmark |
+| `undo` | integer |  | cancels the last n annotations |
+| `batch` | list of object |  | several annotations at once |
 
 ```sh
-revelix annotate cible
+revelix annotate target
 ```
 
 <a id="types"></a>
 ### `types` — Types C ⭐
 
-Définit des types C (struct, enum, typedef), les affiche, ou cherche une API/constante (20 000 fonctions Win32 + libc).
+Defines C types (struct, enum, typedef), shows them, or looks up an API/constant (20,000 Win32 + libc functions).
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `define` | string |  | déclarations C |
-| `show` | string |  | type ou fonction à afficher |
-| `search` | string |  | regex sur les API connues |
-| `constant` | string |  | valeur d’un code WM_/ERROR_/STATUS_/HRESULT à nommer |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `define` | string |  | C declarations |
+| `show` | string |  | type or function to show |
+| `search` | string |  | regex on the known APIs |
+| `constant` | string |  | value of a WM_/ERROR_/STATUS_/HRESULT code to name |
 
 ```sh
-revelix types cible
+revelix types target
 ```
 
 <a id="symbols"></a>
-### `symbols` — Symboles de débogage ⭐
+### `symbols` — Debug symbols ⭐
 
-Informations de débogage rattachées (PDB, DWARF, dSYM, Go, mini-symboles) ; load charge un fichier séparé (PDB, .debug, DWARF, ou fichier map MSVC, IDA, GNU ld, lld, ld64), fetch télécharge le PDB (droit réseau). Noms, types et prototypes servent ensuite au décompilateur.
+Attached debug information (PDB, DWARF, dSYM, Go, mini-symbols); load loads a separate file (PDB, .debug, DWARF, or MSVC, IDA, GNU ld, lld, ld64 map file), fetch downloads the PDB (network permission). Names, types and prototypes then feed the decompiler.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 | `action` | `status` · `load` · `fetch` | `"status"` | action |
-| `path` | string |  | fichier PDB, .debug, DWARF ou .map (load) |
+| `path` | string |  | PDB, .debug, DWARF or .map file (load) |
 
 ```sh
-revelix symbols cible --action status
+revelix symbols target --action status
 ```
 
 <a id="pdb"></a>
 ### `pdb` — PDB
 
-Contenu d’un PDB Windows (cible .pdb, ou PDB rattaché à un PE) : fonctions avec prototypes et variables, types, modules, lignes source ; PDB portable .NET : documents, méthodes, variables, lignes, sources intégrées.
+Content of a Windows PDB (.pdb target, or PDB attached to a PE): functions with prototypes and variables, types, modules, source lines; .NET portable PDB: documents, methods, variables, lines, embedded sources.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `functions` · `function` · `data` · `types` · `type` · `modules` · `lines` | `"overview"` | vue |
-| `name` | string |  | fonction, type ou module |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `functions` · `function` · `data` · `types` · `type` · `modules` · `lines` | `"overview"` | view |
+| `name` | string |  | function, type or module |
 | `filter` | string |  | regex |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix pdb cible --view overview
+revelix pdb target --view overview
 ```
 
 <a id="dwarf"></a>
 ### `dwarf` — DWARF
 
-Informations DWARF 2 à 5 : unités, fonctions avec prototypes, types, variables globales, lignes source, adresse → fichier:ligne.
+DWARF 2 to 5 information: units, functions with prototypes, types, global variables, source lines, address → file:line.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `units` · `functions` · `types` · `type` · `variables` · `lines` · `address` | `"overview"` | vue |
-| `name` | string |  | type, unité ou adresse |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `units` · `functions` · `types` · `type` · `variables` · `lines` · `address` | `"overview"` | view |
+| `name` | string |  | type, unit or address |
 | `filter` | string |  | regex |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix dwarf cible --view overview
+revelix dwarf target --view overview
 ```
 
 <a id="classes"></a>
 ### `classes` — Classes ⭐
 
-Classes retrouvées dans le code natif : C++ (RTTI MSVC et Itanium : héritage, tables virtuelles), Objective-C, Swift (champs, protocoles). apply=true nomme les méthodes virtuelles.
+Classes recovered from native code: C++ (MSVC and Itanium RTTI: inheritance, virtual tables), Objective-C, Swift (fields, protocols). apply=true names the virtual methods.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `list` · `class` · `hierarchy` | `"list"` | vue |
-| `lang` | `all` · `cpp` · `objc` · `swift` | `"all"` | langage |
-| `name` | string |  | classe |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `list` · `class` · `hierarchy` | `"list"` | view |
+| `lang` | `all` · `cpp` · `objc` · `swift` | `"all"` | language |
+| `name` | string |  | class |
 | `filter` | string |  | regex |
-| `apply` | boolean | `false` | nommer les méthodes virtuelles C++ |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `apply` | boolean | `false` | name the C++ virtual methods |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix classes cible --view list --lang all
+revelix classes target --view list --lang all
 ```
 
 <a id="export_names"></a>
-### `export_names` — Exporter vers d’autres outils ✍️
+### `export_names` — Export to other tools ✍️
 
-Noms, commentaires et prototypes (analyse et annotations) en script prêt à charger : IDA (IDC, IDAPython), Ghidra, Binary Ninja, rizin/radare2, base x64dbg, CSV. Adresses relatives à la base de l’image quand l’outil le permet. Sans path, le script est rendu.
+Names, comments and prototypes (analysis and annotations) as a ready-to-load script: IDA (IDC, IDAPython), Ghidra, Binary Ninja, rizin/radare2, x64dbg database, CSV. Addresses relative to the image base when the tool allows it. Without path, the script is shown.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 | `format` | `idc` · `idapython` · `ghidra` · `binja` · `rizin` · `x64dbg` · `csv` | `"idapython"` | format |
-| `source` | `all` · `annotations` | `"all"` | noms à reporter : tous les noms choisis, ou seulement les annotations |
-| `filter` | string |  | regex sur les noms et textes |
-| `path` | string |  | fichier de sortie (sinon : texte rendu) |
+| `source` | `all` · `annotations` | `"all"` | names to carry over: all chosen names, or only the annotations |
+| `filter` | string |  | regex on the names and texts |
+| `path` | string |  | output file (otherwise: rendered text) |
 
 ```sh
-revelix export_names cible --format idapython --source all
+revelix export_names target --format idapython --source all
 ```
 
 <a id="infer_struct"></a>
-### `infer_struct` — Reconstruire une structure ⏳
+### `infer_struct` — Reconstruct a structure ⏳
 
-Reconstruit la structure C pointée par un paramètre d’une fonction à partir de ses accès dans le pseudo-C (décalages, tailles, types, lectures/écritures, tableaux, table virtuelle), en suivant les fonctions appelées qui reçoivent ce pointeur ou une sous-structure. apply=true définit le type et l’applique au paramètre : le pseudo-C montre alors param->champ. Tous les processeurs.
+Reconstructs the C structure pointed to by a function parameter from its accesses in the pseudo-C (offsets, sizes, types, reads/writes, arrays, virtual table), following the called functions that receive this pointer or a sub-structure. apply=true defines the type and applies it to the parameter: the pseudo-C then shows param->field. All processors.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `func` *(obligatoire)* | string |  | fonction |
-| `param` | string | `"1"` | paramètre : numéro (1 = premier) ou nom (param_1) |
-| `depth` | integer | `2` | profondeur de suivi dans les fonctions appelées (min 0, max 4) |
-| `name` | string |  | nom de la structure (défaut : s_<fonction>_<paramètre>) |
-| `apply` | boolean | `false` | définir la structure et typer le paramètre |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `func` *(required)* | string |  | function |
+| `param` | string | `"1"` | parameter: number (1 = first) or name (param_1) |
+| `depth` | integer | `2` | tracking depth into the called functions (min 0, max 4) |
+| `name` | string |  | name of the structure (default: s_<function>_<parameter>) |
+| `apply` | boolean | `false` | define the structure and type the parameter |
 
 ```sh
-revelix infer_struct cible --func …
+revelix infer_struct target --func …
 ```
 
-## Protections des binaires
+## Binary protections
 
 <a id="hardening"></a>
 ### `hardening` — Protections ⭐
 
-Protections compilées dans un binaire : ASLR/PIE, DEP/NX, RELRO, CFG, CET, canari, signature.
+Protections compiled into a binary: ASLR/PIE, DEP/NX, RELRO, CFG, CET, canary, signature.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 
 ```sh
-revelix hardening cible
+revelix hardening target
 ```
 
 <a id="exposure"></a>
-### `exposure` — Traces dans une version livrée ⏳
+### `exposure` — Traces in a shipped build ⏳
 
-Ce qu’un fichier ou un dossier livré laisse voir et qu’il vaut mieux retirer avant publication : symboles et cartes source, chemins et noms d’utilisateur, clés, fichiers .env/.git, adresses internes, protections absentes.
+What a shipped file or folder reveals and should better be removed before release: symbols and source maps, paths and user names, keys, .env/.git files, internal addresses, missing protections.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `path` | string |  | dossier ou fichier (sinon : cible) |
-| `max` | integer | `2000` | fichiers au maximum |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `path` | string |  | folder or file (otherwise: the target) |
+| `max` | integer | `2000` | maximum number of files |
 
 ```sh
-revelix exposure cible
+revelix exposure target
 ```
 
 <a id="verify_signature"></a>
-### `verify_signature` — Vérifier la signature ⭐
+### `verify_signature` — Verify the signature ⭐
 
-Vérifie une signature de code : Authenticode des exécutables Windows (empreinte du fichier recalculée, signature contrôlée, chaîne de certificats, horodatage, signatures imbriquées), signature de code Apple (chaque page du code contre le CodeDirectory, puis le CMS), modules du noyau Linux, APK (schémas v2, v3 et v3.1 : empreintes SHA-256 et verity), archives JAR et APK v1 (comme jarsigner), et fichiers système Windows signés par catalogue (empreinte cherchée dans les quelque 5 000 catalogues du système, catalogue vérifié ; un fichier de Microsoft absent des catalogues est signalé). Dit si le fichier a été modifié après la signature. path= vérifie tout un dossier ; un fichier .cat se vérifie lui-même.
+Verifies a code signature: Authenticode of Windows executables (file hash recomputed, signature checked, certificate chain, timestamp, nested signatures), Apple code signature (each code page against the CodeDirectory, then the CMS), Linux kernel modules, APK (schemes v2, v3 and v3.1: SHA-256 digests and verity), JAR archives and APK v1 (like jarsigner), and Windows system files signed by catalog (hash looked up in the roughly 5,000 catalogs of the system, catalog verified; a Microsoft file missing from the catalogs is flagged). Says whether the file was modified after signing. path= checks a whole folder; a .cat file checks itself.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `path` | string |  | dossier : vérifier chaque fichier signable |
-| `max` | integer | `2000` | fichiers au plus (dossier) (min 1, max 100000) |
-| `catalogs` | string |  | dossier de catalogues .cat (par défaut, celui de Windows : CatRoot) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `path` | string |  | folder: verify every signable file |
+| `max` | integer | `2000` | maximum number of files (folder) (min 1, max 100000) |
+| `catalogs` | string |  | folder of .cat catalogs (default: the Windows one, CatRoot) |
 
 ```sh
-revelix verify_signature cible
+revelix verify_signature target
 ```
 
 <a id="sbom"></a>
-### `sbom` — Inventaire logiciel (SBOM) ⭐ ⏳ ✍️
+### `sbom` — Software inventory (SBOM) ⭐ ⏳ ✍️
 
-Inventaire des composants, avec leurs versions : crates Rust (cargo-auditable compris), modules Go, assemblées .NET référencées, bibliothèques Maven/AndroidX/Kotlin (JAR « fat » imbriqués compris), paquets npm, PyPI et NuGet, bibliothèques natives reconnues à leur chaîne de version (OpenSSL, zlib, SQLite, curl, FFmpeg, Qt, Electron, Unity…), dépendances dynamiques, outils de construction. Systèmes entiers : paquets installés (Debian/Ubuntu, Alpine, RPM, OpenWrt) et identité du système, d’une image de conteneur (docker save, OCI, couches superposées), d’un .deb, d’un tar ou d’un dossier (path=). Exports CycloneDX 1.5 et SPDX 2.3. vulns=true interroge OSV.dev (par paquet source et version de la distribution pour les systèmes) et priorise : failles activement exploitées (catalogue KEV de la CISA) et probabilité d’exploitation (EPSS de FIRST) ; seuls des noms, versions et identifiants CVE sortent, sur autorisation réseau.
+Inventory of components, with their versions: Rust crates (cargo-auditable included), Go modules, referenced .NET assemblies, Maven/AndroidX/Kotlin libraries (nested “fat” JARs included), npm, PyPI and NuGet packages, native libraries recognized by their version string (OpenSSL, zlib, SQLite, curl, FFmpeg, Qt, Electron, Unity…), dynamic dependencies, build tools. Whole systems: installed packages (Debian/Ubuntu, Alpine, RPM, OpenWrt) and system identity, of a container image (docker save, OCI, stacked layers), of a .deb, a tar or a folder (path=). CycloneDX 1.5 and SPDX 2.3 exports. vulns=true queries OSV.dev (by source package and distribution version for systems) and prioritizes: actively exploited flaws (CISA KEV catalog) and exploitation probability (FIRST EPSS); only names, versions and CVE identifiers leave the machine, with network permission.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `format` | `table` · `cyclonedx` · `spdx` | `"table"` | présentation ou export |
-| `vulns` | boolean | `false` | chercher les vulnérabilités connues et les prioriser (OSV.dev, CISA KEV, FIRST EPSS ; réseau) |
-| `out` | string |  | fichier d’export (cyclonedx ou spdx) |
-| `limit` | integer | `300` | composants affichés (min 1, max 100000) |
-| `path` | string |  | dossier : système de fichiers extrait, installation, image décompressée |
-| `max` | integer | `200000` | fichiers au plus (dossier) (min 1, max 5000000) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `format` | `table` · `cyclonedx` · `spdx` | `"table"` | display or export |
+| `vulns` | boolean | `false` | look up known vulnerabilities and prioritize them (OSV.dev, CISA KEV, FIRST EPSS; network) |
+| `out` | string |  | export file (cyclonedx or spdx) |
+| `limit` | integer | `300` | components shown (min 1, max 100000) |
+| `path` | string |  | folder: extracted file system, installation, unpacked image |
+| `max` | integer | `200000` | maximum number of files (folder) (min 1, max 5000000) |
 
 ```sh
-revelix sbom cible --format table
+revelix sbom target --format table
 ```
 
 <a id="secrets"></a>
-### `secrets` — Secrets oubliés
+### `secrets` — Leftover secrets
 
-Cherche des secrets laissés dans un fichier (clés privées, jetons, mots de passe) pour les faire retirer ; valeurs masquées. Accepte un dossier.
+Looks for secrets left in a file (private keys, tokens, passwords) so they can be removed; values masked. Accepts a folder.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `path` | string |  | dossier |
-| `max` | integer | `3000` | fichiers au maximum |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `path` | string |  | folder |
+| `max` | integer | `3000` | maximum number of files |
 
 ```sh
-revelix secrets cible
+revelix secrets target
 ```
 
-## Triage et identification
+## Triage and identification
 
 <a id="identify"></a>
 ### `identify` — Identifier ⭐
 
-Identifie un fichier ou un dossier entier : format, empreintes, entropie.
+Identifies a file or a whole folder: format, hashes, entropy.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `path` | string |  | dossier à inventorier |
-| `limit` | integer | `200` | nombre maximal de fichiers |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `path` | string |  | folder to inventory |
+| `limit` | integer | `200` | maximum number of files |
 
 ```sh
-revelix identify cible
+revelix identify target
 ```
 
 <a id="cpu_guess"></a>
-### `cpu_guess` — Deviner le processeur
+### `cpu_guess` — Guess the processor
 
-Code brut (micrologiciel, extrait mémoire, code sans en-tête) : processeur et boutisme les plus probables d’après les retours, prologues et appels caractéristiques de 25 architectures (ARM, Thumb, AArch64, MIPS, PowerPC, RISC-V, x86, SPARC, SuperH, 68000, AVR, MSP430, LoongArch, Xtensa, s390x…), au-delà du hasard ; langage à passer à open.
+Raw code (firmware, memory dump, headerless code): most likely processor and endianness from the returns, prologues and characteristic calls of 25 architectures (ARM, Thumb, AArch64, MIPS, PowerPC, RISC-V, x86, SPARC, SuperH, 68000, AVR, MSP430, LoongArch, Xtensa, s390x…), beyond chance; language to pass to open.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `offset` | integer | `0` | début de la zone dans le fichier (min 0) |
-| `size` | integer | `0` | octets examinés (0 : jusqu’à la fin, 64 Mo au plus) (min 0) |
-| `top` | integer | `5` | candidats (min 1, max 30) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `offset` | integer | `0` | start of the area in the file (min 0) |
+| `size` | integer | `0` | bytes examined (0: up to the end, 64 MiB at most) (min 0) |
+| `top` | integer | `5` | candidates (min 1, max 30) |
 
 ```sh
-revelix cpu_guess cible
+revelix cpu_guess target
 ```
 
 <a id="hashes"></a>
-### `hashes` — Empreintes
+### `hashes` — Hashes
 
-Toutes les empreintes d’un fichier : MD5, SHA-1, SHA-256, SHA-512, CRC32, ssdeep et TLSH (empreintes floues), imphash, authentihash et en-tête Rich (PE), identifiants de construction (PDB, build-id, UUID, Go). with= compare à une autre cible ou à une empreinte ssdeep/TLSH ; path= regroupe les fichiers semblables d’un dossier.
+All the hashes of a file: MD5, SHA-1, SHA-256, SHA-512, CRC32, ssdeep and TLSH (fuzzy hashes), imphash, authentihash and Rich header (PE), build identifiers (PDB, build-id, UUID, Go). with= compares with another target or with an ssdeep/TLSH hash; path= groups the similar files of a folder.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `with` | string |  | autre cible, ou empreinte ssdeep / TLSH, à comparer |
-| `path` | string |  | dossier : empreintes de chaque fichier et groupes de fichiers semblables |
-| `sections` | boolean | `false` | empreintes de chaque section |
-| `threshold` | integer | `70` | distance TLSH maximale pour regrouper (dossier) (min 0, max 400) |
-| `max` | integer | `500` | fichiers au maximum (dossier) (min 1, max 20000) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `with` | string |  | other target, or ssdeep / TLSH hash, to compare |
+| `path` | string |  | folder: hashes of each file and groups of similar files |
+| `sections` | boolean | `false` | hashes of each section |
+| `threshold` | integer | `70` | maximum TLSH distance to group (folder) (min 0, max 400) |
+| `max` | integer | `500` | maximum number of files (folder) (min 1, max 20000) |
 
 ```sh
-revelix hashes cible
+revelix hashes target
 ```
 
 <a id="yara_gen"></a>
-### `yara_gen` — Générer une règle YARA ⏳ ✍️
+### `yara_gen` — Generate a YARA rule ⏳ ✍️
 
-Écrit une règle YARA pour la cible : chaînes les plus caractéristiques (sans noms d’API ni chaînes des bibliothèques usuelles), motifs de code à jokers des fonctions qui les utilisent, en-tête et taille du fichier. La règle est compilée par YARA-X et vérifiée sur la cible ; exclude=dossier de fichiers sains écarte ce qui y figure aussi et y vérifie l’absence de faux positifs.
+Writes a YARA rule for the target: the most characteristic strings (no API names nor strings of common libraries), wildcard code patterns of the functions that use them, file header and size. The rule is compiled by YARA-X and checked against the target; exclude=folder of clean files sets aside what also appears there and checks it for false positives.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `name` | string |  | nom de la règle |
-| `strings` | integer | `10` | chaînes au plus (min 0, max 60) |
-| `code` | integer | `3` | motifs de code au plus (min 0, max 20) |
-| `funcs` | string |  | fonctions à signer, séparées par des virgules (sinon : choisies d’après les chaînes) |
-| `exclude` | string |  | dossier de fichiers sains (faux positifs à éviter) |
-| `condition` | `auto` · `all` · `any` | `"auto"` | condition : auto (moitié des chaînes ou les motifs de code), all, any |
-| `imphash` | boolean | `false` | ajouter « ou pe.imphash() == … » (PE) |
-| `mode` | `strict` · `normal` · `loose` | `"normal"` | jokers : strict (adresses et appels lointains), normal (+ tous les sauts), loose (+ toutes les constantes) |
-| `max` | integer | `1000` | fichiers sains au plus (min 1, max 100000) |
-| `out` | string |  | fichier .yar à écrire |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `name` | string |  | rule name |
+| `strings` | integer | `10` | maximum number of strings (min 0, max 60) |
+| `code` | integer | `3` | maximum number of code patterns (min 0, max 20) |
+| `funcs` | string |  | functions to sign, separated by commas (otherwise: chosen from the strings) |
+| `exclude` | string |  | folder of clean files (false positives to avoid) |
+| `condition` | `auto` · `all` · `any` | `"auto"` | condition: auto (half of the strings or the code patterns), all, any |
+| `imphash` | boolean | `false` | add “or pe.imphash() == …” (PE) |
+| `mode` | `strict` · `normal` · `loose` | `"normal"` | wildcards: strict (addresses and far calls), normal (+ all jumps), loose (+ all constants) |
+| `max` | integer | `1000` | maximum number of clean files (min 1, max 100000) |
+| `out` | string |  | .yar file to write |
 
 ```sh
-revelix yara_gen cible
+revelix yara_gen target
 ```
 
 <a id="deobfuscate"></a>
-### `deobfuscate` — Désobscurcir un script ✍️
+### `deobfuscate` — Deobfuscate a script ✍️
 
-Désobscurcit sans rien exécuter un script PowerShell, VBScript/VBA (macros d’un document Office comprises), batch ou JavaScript simple : concaténations, [char], -f, -join, -replace, inversions, Base64, flux compressés, -EncodedCommand, constantes propagées, $env:ComSpec[4,15,25], Chr(), StrReverse(), carets et %VAR:~n,m%. Les charges décodées deviennent des couches, désobscurcies à leur tour ; comportements et indicateurs relevés.
+Deobfuscates, without running anything, a PowerShell, VBScript/VBA (macros of an Office document included), batch or simple JavaScript script: concatenations, [char], -f, -join, -replace, reversals, Base64, compressed streams, -EncodedCommand, propagated constants, $env:ComSpec[4,15,25], Chr(), StrReverse(), carets and %VAR:~n,m%. Decoded payloads become layers, deobfuscated in turn; behaviors and indicators collected.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `data` | string |  | script à désobscurcir (au lieu de la cible) |
-| `lang` | `auto` · `powershell` · `vbscript` · `batch` · `javascript` | `"auto"` | langage |
-| `layer` | integer |  | couche à afficher en entier (0 = le script) (min 0, max 100) |
-| `limit` | integer | `8000` | caractères affichés par couche (min 200, max 4194304) |
-| `out` | string |  | fichier où écrire le résultat (script et couches) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `data` | string |  | script to deobfuscate (instead of the target) |
+| `lang` | `auto` · `powershell` · `vbscript` · `batch` · `javascript` | `"auto"` | language |
+| `layer` | integer |  | layer to show in full (0 = the script) (min 0, max 100) |
+| `limit` | integer | `8000` | characters shown per layer (min 200, max 4194304) |
+| `out` | string |  | file where to write the result (script and layers) |
 
 ```sh
-revelix deobfuscate cible --lang auto
+revelix deobfuscate target --lang auto
 ```
 
 <a id="iocs"></a>
-### `iocs` — Indicateurs de compromission ⭐ ⏳ ✍️
+### `iocs` — Indicators of compromise ⭐ ⏳ ✍️
 
-Indicateurs tirés de la cible ou d’un dossier : URL, domaines, IPv4/IPv6, courriels, clés de registre, chemins, mutex, tubes nommés, agents HTTP, portefeuilles (Bitcoin vérifiés par somme de contrôle, Ethereum, Monero), empreintes, CVE, y compris dans les chaînes masquées par XOR, construites sur la pile ou codées en Base64. Infrastructure bénigne et adresses privées écartées. Exports CSV, JSON, STIX 2.1 et règles Suricata.
+Indicators drawn from the target or a folder: URLs, domains, IPv4/IPv6, emails, registry keys, paths, mutexes, named pipes, HTTP user agents, wallets (Bitcoin verified by checksum, Ethereum, Monero), hashes, CVEs, including in strings masked by XOR, built on the stack or encoded in Base64. Benign infrastructure and private addresses set aside. CSV, JSON, STIX 2.1 and Suricata rule exports.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `path` | string |  | dossier à analyser (au lieu de la cible) |
-| `type` | string |  | types à garder, séparés par des virgules (url, domaine, ipv4, ipv6, courriel, registre, chemin, objet_nomme, tube_nomme, user_agent, bitcoin, ethereum, monero, empreinte, cve) |
-| `format` | `table` · `csv` · `json` · `stix` · `misp` · `suricata` | `"table"` | présentation ou export |
-| `defang` | boolean | `false` | neutraliser les valeurs (hxxp://, [.]) pour les partager sans lien actif |
-| `private` | boolean | `false` | garder les adresses IP privées ou réservées |
-| `benign` | boolean | `false` | garder l’infrastructure bénigne (Microsoft, autorités de certification, W3C…) |
-| `hidden` | boolean | `true` | chercher aussi dans les chaînes masquées (XOR, pile, Base64) |
-| `limit` | integer | `200` | valeurs affichées par type (min 1, max 100000) |
-| `max` | integer | `2000` | fichiers au plus (dossier) (min 1, max 100000) |
-| `out` | string |  | fichier d’export (csv, json, stix ou suricata) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `path` | string |  | folder to scan (instead of the target) |
+| `type` | string |  | types to keep, separated by commas (url, domain, ipv4, ipv6, email, registry, path, named_object, named_pipe, user_agent, bitcoin, ethereum, monero, hash, cve) |
+| `format` | `table` · `csv` · `json` · `stix` · `misp` · `suricata` | `"table"` | display or export |
+| `defang` | boolean | `false` | defang the values (hxxp://, [.]) to share them without a live link |
+| `private` | boolean | `false` | keep private or reserved IP addresses |
+| `benign` | boolean | `false` | keep benign infrastructure (Microsoft, certificate authorities, W3C…) |
+| `hidden` | boolean | `true` | also search the masked strings (XOR, stack, Base64) |
+| `limit` | integer | `200` | values shown per type (min 1, max 100000) |
+| `max` | integer | `2000` | maximum number of files (folder) (min 1, max 100000) |
+| `out` | string |  | export file (csv, json, stix or suricata) |
 
 ```sh
-revelix iocs cible
+revelix iocs target
 ```
 
 <a id="find_keys"></a>
-### `find_keys` — Clés cryptographiques ⏳ ✍️
+### `find_keys` — Cryptographic keys ⏳ ✍️
 
-Clés présentes dans un fichier ou un vidage mémoire : tables de clés AES-128/192/256 déroulées (ordre FIPS ou mots inversés), clés privées RSA, EC et Ed25519 (PKCS#1, PKCS#8, SEC1, PEM), certificats X.509, clés OpenSSH et PuTTY, clés Bitcoin WIF ; chacune validée. Valeurs masquées sauf reveal=true ; out=dossier les extrait (PEM, DER, hexadécimal).
+Keys present in a file or a memory dump: expanded AES-128/192/256 key schedules (FIPS order or reversed words), RSA, EC and Ed25519 private keys (PKCS#1, PKCS#8, SEC1, PEM), X.509 certificates, OpenSSH and PuTTY keys, Bitcoin WIF keys; each one validated. Values masked unless reveal=true; out=folder extracts them (PEM, DER, hexadecimal).
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `aes` | boolean | `true` | chercher les tables de clés AES |
-| `align` | `4` · `1` | `"4"` | pas de recherche AES : 4 (rapide, alignement usuel) ou 1 (tout décalage) |
-| `max_mb` | integer | `0` | mégaoctets examinés pour AES (0 = tout le fichier) (min 0, max 1048576) |
-| `reveal` | boolean | `false` | montrer les clés en entier |
-| `out` | string |  | dossier où extraire les clés trouvées |
-| `limit` | integer | `500` | résultats (min 1, max 100000) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `aes` | boolean | `true` | search for AES key schedules |
+| `align` | `4` · `1` | `"4"` | AES search step: 4 (fast, usual alignment) or 1 (every offset) |
+| `max_mb` | integer | `0` | megabytes examined for AES (0 = the whole file) (min 0, max 1048576) |
+| `reveal` | boolean | `false` | show the keys in full |
+| `out` | string |  | folder where the found keys are extracted |
+| `limit` | integer | `500` | results (min 1, max 100000) |
 
 ```sh
-revelix find_keys cible --align 4
+revelix find_keys target --align 4
 ```
 
 <a id="api_hashes"></a>
-### `api_hashes` — Empreintes d’API ⏳
+### `api_hashes` — API hashes ⏳
 
-Reconnaît les API Windows résolues par empreinte, procédé des codes d’injection et de nombreux logiciels malveillants : ROR13 (classique et Metasploit), CRC32, DJB2, FNV-1/1a, SDBM, ROL5/XOR, ROR7… calculées pour 20 600 API connues et cherchées dans les instructions et les données. Confiance forte quand plusieurs API partagent le même algorithme. apply=true commente chaque instruction concernée.
+Recognizes Windows APIs resolved by hash, a technique of injection code and of many malware families: ROR13 (classic and Metasploit), CRC32, DJB2, FNV-1/1a, SDBM, ROL5/XOR, ROR7… computed for 20,600 known APIs and searched in instructions and data. High confidence when several APIs share the same algorithm. apply=true comments each instruction involved.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `all` | boolean | `false` | montrer aussi les correspondances isolées (confiance faible) |
-| `apply` | boolean | `false` | commenter les instructions (API trouvée et algorithme) |
-| `limit` | integer | `300` | résultats (min 1, max 100000) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `all` | boolean | `false` | also show isolated matches (low confidence) |
+| `apply` | boolean | `false` | comment the instructions (API found and algorithm) |
+| `limit` | integer | `300` | results (min 1, max 100000) |
 
 ```sh
-revelix api_hashes cible
+revelix api_hashes target
 ```
 
 <a id="syscalls"></a>
-### `syscalls` — Appels système ⏳
+### `syscalls` — System calls ⏳
 
-Appels système directs du code (sans passer par une bibliothèque) : Linux x86, x86-64, ARM, arm64, MIPS, PowerPC, RISC-V, LoongArch et macOS, nommés d’après les tables officielles du noyau (Linux 6.12, XNU) ; Windows : appels directs signalés avec leur numéro de service (procédé de contournement des surveillances). Regroupés par appel, avec ce qui mérite l’attention (ptrace, chargement de module, exécution sans fichier, réseau…). Utile pour les binaires statiques, Go, le shellcode et les logiciels malveillants pour objets connectés.
+Direct system calls of the code (without going through a library): Linux x86, x86-64, ARM, arm64, MIPS, PowerPC, RISC-V, LoongArch and macOS, named from the official kernel tables (Linux 6.12, XNU); Windows: direct calls flagged with their service number (a technique to evade monitoring). Grouped by call, with what deserves attention (ptrace, module loading, fileless execution, network…). Useful for static binaries, Go, shellcode and IoT malware.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `all` | boolean | `false` | chaque site plutôt que le regroupement par appel |
-| `limit` | integer | `300` | lignes (min 1, max 100000) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `all` | boolean | `false` | each site rather than grouping by call |
+| `limit` | integer | `300` | rows (min 1, max 100000) |
 
 ```sh
-revelix syscalls cible
+revelix syscalls target
 ```
 
 <a id="yara"></a>
 ### `yara` — YARA ⭐
 
-Analyse avec des règles YARA (moteur YARA-X embarqué) : règles en texte, fichier ou dossier ; sur la cible ou sur tous les fichiers d’un dossier.
+Scan with YARA rules (embedded YARA-X engine): rules as text, file or folder; on the target or on every file of a folder.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `rules` | string |  | règles YARA |
-| `file` | string |  | fichier ou dossier de règles (.yar, .yara) |
-| `path` | string |  | dossier à analyser (au lieu de la cible) |
-| `max` | integer | `2000` | fichiers au maximum |
-| `timeout` | integer | `60` | secondes par fichier |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `rules` | string |  | YARA rules |
+| `file` | string |  | rule file or folder (.yar, .yara) |
+| `path` | string |  | folder to scan (instead of the target) |
+| `max` | integer | `2000` | maximum number of files |
+| `timeout` | integer | `60` | seconds per file |
 
 ```sh
-revelix yara cible
+revelix yara target
 ```
 
 <a id="sigma"></a>
-### `sigma` — Règles Sigma
+### `sigma` — Sigma rules
 
-Chasse hors ligne avec des règles Sigma (YAML : texte, fichier ou dossier, par exemple le dépôt SigmaHQ), et pipelines pySigma facultatifs (renommage de champs…), sur un journal : Windows (EVTX ; XML de Splunk ou wevtutil ; JSON evtx_dump, Velociraptor, Winlogbeat, NXLog), Sysmon pour Linux, auditd, audit Kubernetes, nuage en JSON (AWS CloudTrail, Google Cloud, Azure, Okta, Microsoft 365, GitHub, Bitbucket), Zeek, serveur web (Apache, Nginx, IIS), proxy (Squid, W3C), clé=valeur (FortiGate) ou texte ; gzip accepté. Correspondances par règle et niveau, techniques ATT&CK, événements en exemple ; règles non applicables, non prises en charge (agrégations, corrélations), sources et champs absents du journal, lignes non lues : tout est compté et dit.
+Offline hunting with Sigma rules (YAML: text, file or folder, for example the SigmaHQ repository) and optional pySigma pipelines (field renaming…), over a log: Windows (EVTX; Splunk or wevtutil XML; evtx_dump, Velociraptor, Winlogbeat, NXLog JSON), Sysmon for Linux, auditd, Kubernetes audit, cloud JSON (AWS CloudTrail, Google Cloud, Azure, Okta, Microsoft 365, GitHub, Bitbucket), Zeek, web server (Apache, Nginx, IIS), proxy (Squid, W3C), key=value (FortiGate) or text; gzip accepted. Matches by rule and level, ATT&CK techniques, example events; rules that do not apply, unsupported ones (aggregations, correlations), sources and fields absent from the log, unread lines: everything is counted and said.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `rules` | string |  | règles Sigma en YAML |
-| `file` | string |  | fichier ou dossier de règles (.yml, .yaml) |
-| `pipeline` | liste de string |  | pipelines pySigma (fichiers YAML) : renommage de champs, conditions ajoutées, changement de source |
-| `level` | `informational` · `low` · `medium` · `high` · `critical` | `"informational"` | niveau minimal |
-| `examples` | integer | `5` | événements montrés par règle |
-| `max` | integer | `50000` | fichiers de règles au maximum |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `rules` | string |  | Sigma rules in YAML |
+| `file` | string |  | rule file or folder (.yml, .yaml) |
+| `pipeline` | list of string |  | pySigma pipelines (YAML files): field renaming, added conditions, source change |
+| `level` | `informational` · `low` · `medium` · `high` · `critical` | `"informational"` | minimum level |
+| `examples` | integer | `5` | events shown per rule |
+| `max` | integer | `50000` | maximum number of rule files |
 
 ```sh
-revelix sigma cible
+revelix sigma target
 ```
 
 <a id="crypto"></a>
-### `crypto` — Cryptographie ⭐
+### `crypto` — Cryptography ⭐
 
-Constantes de chiffrement, d’empreinte, de contrôle, de codage et de compression, avec les fonctions qui les utilisent.
+Encryption, hash, checksum, encoding and compression constants, with the functions that use them.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 
 ```sh
-revelix crypto cible
+revelix crypto target
 ```
 
 <a id="triage"></a>
 ### `triage` — Triage ⭐
 
-Première lecture d’un binaire : compilateur, empaqueteur, capacités (réseau, fichiers, processus, registre…) avec les fonctions concernées et les techniques MITRE ATT&CK qu’elles trahissent.
+First look at a binary: compiler, packer, capabilities (network, files, processes, registry…) with the functions involved and the MITRE ATT&CK techniques they point to.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `family` | string |  | famille de capacités |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `family` | string |  | capability family |
 
 ```sh
-revelix triage cible
+revelix triage target
 ```
 
-## Émulation
+## Emulation
 
 <a id="coverage"></a>
-### `coverage` — Couverture d’exécution
+### `coverage` — Execution coverage
 
-Importe une trace (drcov de DynamoRIO/Frida/Lighthouse, ou liste d’adresses) et montre fonctions et blocs exécutés ; différence entre deux traces.
+Imports a trace (drcov from DynamoRIO/Frida/Lighthouse, or a list of addresses) and shows the functions and blocks executed; difference between two traces.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `path` *(obligatoire)* | string |  | fichier de trace |
-| `minus` | string |  | seconde trace à soustraire |
-| `limit` | integer | `60` | fonctions |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `path` *(required)* | string |  | trace file |
+| `minus` | string |  | second trace to subtract |
+| `limit` | integer | `60` | functions |
 
 ```sh
-revelix coverage cible --path …
+revelix coverage target --path …
 ```
 
 <a id="hooks"></a>
-### `hooks` — Scripts d’observation ✍️
+### `hooks` — Observation scripts ✍️
 
-Écrit un script prêt à lancer pour observer des fonctions pendant l’exécution, arguments et valeur de retour à chaque appel : Frida pour un binaire natif (ELF, PE, Mach-O, bibliothèque .so d’un APK) ou des méthodes Java d’un APK/DEX, GDB (Python) et LLDB pour le natif. Décalages calculés depuis la base du module, types des arguments tirés des prototypes connus (chaînes lues, entiers, pointeurs). Sans at=, suit les fonctions exportées.
+Writes a ready-to-run script to observe functions during execution, arguments and return value on each call: Frida for a native binary (ELF, PE, Mach-O, .so library of an APK) or Java methods of an APK/DEX, GDB (Python) and LLDB for native code. Offsets computed from the module base, argument types taken from known prototypes (strings read, integers, pointers). Without at=, follows the exported functions.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `at` | liste de string |  | fonctions ou adresses (natif), classes ou méthodes com.x.Classe[.methode] (Java) |
-| `format` | `frida` · `gdb` · `lldb` | `"frida"` | outil d’observation |
-| `args` | integer | `4` | arguments montrés quand le prototype est inconnu (min 0, max 8) |
-| `out` | string |  | fichier du script (sinon affiché) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `at` | list of string |  | functions or addresses (native), classes or methods com.x.Class[.method] (Java) |
+| `format` | `frida` · `gdb` · `lldb` | `"frida"` | observation tool |
+| `args` | integer | `4` | arguments shown when the prototype is unknown (min 0, max 8) |
+| `out` | string |  | script file (otherwise shown) |
 
 ```sh
-revelix hooks cible --format frida
+revelix hooks target --format frida
 ```
 
 <a id="emulate"></a>
-### `emulate` — Émuler une fonction ⭐
+### `emulate` — Emulate a function ⭐
 
-Exécute une fonction dans un émulateur isolé (tout processeur, sans lancer le binaire) : déchiffrer des chaînes, vérifier un calcul. Arguments : 42, 0x10, str:texte, wstr:texte, hex:0102, buf:64, ou un nom/adresse. Imports courants simulés (malloc, memcpy, strlen, printf…).
+Runs a function in an isolated emulator (any processor, without launching the binary): decrypt strings, check a computation. Arguments: 42, 0x10, str:text, wstr:text, hex:0102, buf:64, or a name/address. Common imports simulated (malloc, memcpy, strlen, printf…).
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `func` *(obligatoire)* | string |  | fonction ou adresse de départ |
-| `args` | liste de string |  | arguments |
-| `regs` | liste de string |  | registres, ex. « RAX=5 » |
-| `mem` | liste de string |  | mémoire à écrire, ex. « 0x404000=hex:0102 » |
-| `until` | string |  | adresse d’arrêt (au lieu du retour) |
-| `read` | liste de string |  | zones à relire à la fin, ex. « 0x404000:32 » |
-| `steps` | integer | `2000000` | instructions au maximum (max 100000000) |
-| `trace` | integer | `0` | instructions tracées (max 20000) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `func` *(required)* | string |  | starting function or address |
+| `args` | list of string |  | arguments |
+| `regs` | list of string |  | registers, e.g. “RAX=5” |
+| `mem` | list of string |  | memory to write, e.g. “0x404000=hex:0102” |
+| `until` | string |  | stop address (instead of the return) |
+| `read` | list of string |  | areas to read back at the end, e.g. “0x404000:32” |
+| `steps` | integer | `2000000` | maximum number of instructions (max 100000000) |
+| `trace` | integer | `0` | traced instructions (max 20000) |
 
 ```sh
-revelix emulate cible --func …
+revelix emulate target --func …
 ```
 
 <a id="solve"></a>
-### `solve` — Contraintes (Z3)
+### `solve` — Constraints (Z3)
 
-Solveur Z3 embarqué : prouve que deux expressions C sont équivalentes (MBA, prédicats opaques) ou résout un script SMT-LIB2.
+Embedded Z3 solver: proves that two C expressions are equivalent (MBA, opaque predicates) or solves an SMT-LIB2 script.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `left` | string |  | expression C, ex. « (x ^ y) + 2*(x & y) » |
-| `right` | string |  | seconde expression, ex. « x + y » |
-| `bits` | integer | `32` | largeur en bits (min 1, max 128) |
-| `signed` | boolean | `false` | comparaisons, divisions et décalages à droite signés |
-| `smt` | string |  | script SMT-LIB2 complet |
-| `timeout` | integer | `30` | secondes (max 600) |
+| `left` | string |  | C expression, e.g. “(x ^ y) + 2*(x & y)” |
+| `right` | string |  | second expression, e.g. “x + y” |
+| `bits` | integer | `32` | width in bits (min 1, max 128) |
+| `signed` | boolean | `false` | signed comparisons, divisions and right shifts |
+| `smt` | string |  | complete SMT-LIB2 script |
+| `timeout` | integer | `30` | seconds (max 600) |
 
 ```sh
 revelix solve
@@ -1115,602 +1115,602 @@ revelix solve
 <a id="assemble"></a>
 ### `assemble` — Assembler
 
-Traduit de l’assembleur en octets (x86, x86-64, ARM64) et vérifie le résultat en le désassemblant.
+Translates assembly into bytes (x86, x86-64, ARM64) and checks the result by disassembling it.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `code` *(obligatoire)* | string |  | instructions, séparées par des retours à la ligne ou « ; » |
-| `at` | string |  | adresse (sauts relatifs) |
-| `arch` | `auto` · `x64` · `x86` · `arm64` | `"auto"` | processeur |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `code` *(required)* | string |  | instructions, separated by line breaks or “;” |
+| `at` | string |  | address (relative jumps) |
+| `arch` | `auto` · `x64` · `x86` · `arm64` | `"auto"` | processor |
 
 ```sh
-revelix assemble cible --code …
+revelix assemble target --code …
 ```
 
 <a id="patch"></a>
-### `patch` — Modifier une copie ✍️
+### `patch` — Patch a copy ✍️
 
-Écrit une COPIE modifiée du fichier (l’original reste intact) : octets, assembleur, nop, inversion de saut, retour constant, texte. Corrige la somme de contrôle PE et signale les signatures rompues.
+Writes a patched COPY of the file (the original stays intact): bytes, assembly, nop, jump inversion, constant return, text. Fixes the PE checksum and reports broken signatures.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `out` *(obligatoire)* | string |  | fichier de sortie (ne doit pas exister) |
-| `edits` *(obligatoire)* | liste de object |  | modifications |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `out` *(required)* | string |  | output file (must not exist) |
+| `edits` *(required)* | list of object |  | modifications |
 
 ```sh
-revelix patch cible --out … --edits …
+revelix patch target --out … --edits …
 ```
 
-## Comparaison
+## Comparison
 
 <a id="image_diff"></a>
-### `image_diff` — Comparer deux images
+### `image_diff` — Compare two images
 
-Compare deux captures PNG pixel à pixel : proportion modifiée, zones, et image des différences (out).
+Compares two PNG screenshots pixel by pixel: changed proportion, areas, and difference image (out).
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `other` *(obligatoire)* | string |  | seconde image PNG |
-| `tolerance` | integer | `8` | écart toléré par canal (min 0, max 255) |
-| `out` | string |  | fichier PNG à écrire (ne doit pas exister) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `other` *(required)* | string |  | second PNG image |
+| `tolerance` | integer | `8` | tolerated deviation per channel (min 0, max 255) |
+| `out` | string |  | PNG file to write (must not exist) |
 
 ```sh
-revelix image_diff cible --other …
+revelix image_diff target --other …
 ```
 
 <a id="har_diff"></a>
-### `har_diff` — Comparer deux captures web
+### `har_diff` — Compare two web captures
 
-Compare deux captures HAR : requêtes ajoutées, disparues, statuts, tailles et en-têtes de réponse modifiés.
+Compares two HAR captures: added and removed requests, statuses, sizes and changed response headers.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `other` *(obligatoire)* | string |  | seconde capture HAR |
-| `limit` | integer | `100` | nombre |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `other` *(required)* | string |  | second HAR capture |
+| `limit` | integer | `100` | count |
 
 ```sh
-revelix har_diff cible --other …
+revelix har_diff target --other …
 ```
 
 <a id="diff"></a>
-### `diff` — Comparer deux versions ⭐
+### `diff` — Compare two versions ⭐
 
-Compare deux cibles de même nature : fonctions natives appariées (identiques, modifiées, ajoutées, retirées), imports, exports, chaînes ; .NET, Java, APK, WebAssembly, JavaScript, archives, texte ; deux dossiers (path, other_path) : empreinte de chaque arborescence, fichiers modifiés, ajoutés, retirés, déplacés (même contenu), droits et liens changés.
+Compares two targets of the same kind: matched native functions (identical, modified, added, removed), imports, exports, strings; .NET, Java, APK, WebAssembly, JavaScript, archives, text; two folders (path, other_path): hash of each tree, files modified, added, removed, moved (same content), permissions and links changed.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `other` | string |  | seconde cible : chemin, identifiant ou nom |
-| `path` | string |  | dossier « avant » (comparaison de dossiers) |
-| `other_path` | string |  | dossier « après » |
-| `max` | integer | `200000` | fichiers au plus par dossier |
-| `min` | number | `0.999` | similarité au-dessous de laquelle une fonction est « modifiée » |
-| `filter` | string |  | regex sur les noms |
-| `limit` | integer | `60` | lignes par liste (max 2000) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `other` | string |  | second target: path, identifier or name |
+| `path` | string |  | “before” folder (folder comparison) |
+| `other_path` | string |  | “after” folder |
+| `max` | integer | `200000` | maximum number of files per folder |
+| `min` | number | `0.999` | similarity below which a function is “modified” |
+| `filter` | string |  | regex on the names |
+| `limit` | integer | `60` | rows per list (max 2000) |
 
 ```sh
-revelix diff cible
+revelix diff target
 ```
 
 <a id="diff_function"></a>
-### `diff_function` — Comparer une fonction ⭐
+### `diff_function` — Compare a function ⭐
 
-Différences du pseudo-C d’une fonction entre deux versions (la fonction correspondante est retrouvée automatiquement).
+Differences in a function's pseudo-C between two versions (the matching function is found automatically).
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `func` *(obligatoire)* | string |  | fonction dans la première cible |
-| `other` *(obligatoire)* | string |  | seconde cible : chemin, identifiant ou nom |
-| `other_func` | string |  | fonction dans la seconde (sinon appariement automatique) |
-| `raw` | boolean | `false` | ne pas masquer les adresses |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `func` *(required)* | string |  | function in the first target |
+| `other` *(required)* | string |  | second target: path, identifier or name |
+| `other_func` | string |  | function in the second one (otherwise automatic matching) |
+| `raw` | boolean | `false` | do not mask the addresses |
 
 ```sh
-revelix diff_function cible --func … --other …
+revelix diff_function target --func … --other …
 ```
 
 <a id="similar"></a>
-### `similar` — Fonctions similaires
+### `similar` — Similar functions
 
-Cherche une fonction dans toutes les cibles déjà analysées (code identique ou même forme), ou les doublons internes.
+Looks for a function across every target already analyzed (identical code or same shape), or for internal duplicates.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `func` *(obligatoire)* | string |  | fonction |
-| `limit` | integer | `40` | résultats |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `func` *(required)* | string |  | function |
+| `limit` | integer | `40` | results |
 
 ```sh
-revelix similar cible --func …
+revelix similar target --func …
 ```
 
 <a id="port_names"></a>
-### `port_names` — Reporter des noms ✍️
+### `port_names` — Carry names over ✍️
 
-Reporte les noms de fonctions d’une cible (avec symboles ou déjà annotée) vers la cible courante, par appariement ; sert aussi à reconnaître une bibliothèque.
+Carries the function names of a target (with symbols or already annotated) over to the current target, by matching; also serves to recognize a library.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `from` *(obligatoire)* | string |  | cible source des noms |
-| `min` | number | `0.85` | similarité minimale |
-| `apply` | boolean | `false` | appliquer (sinon aperçu) |
-| `limit` | integer | `100` | lignes |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `from` *(required)* | string |  | source target of the names |
+| `min` | number | `0.85` | minimum similarity |
+| `apply` | boolean | `false` | apply (otherwise preview) |
+| `limit` | integer | `100` | rows |
 
 ```sh
-revelix port_names cible --from …
+revelix port_names target --from …
 ```
 
-## Formats et conteneurs
+## Formats and containers
 
 <a id="app"></a>
-### `app` — Application installée ⭐
+### `app` — Installed application ⭐
 
-Dossier d’application (Windows, macOS, Linux) ou archive ASAR : technologies (Electron, Qt, Unity, .NET, Flutter…), exécutables, mise à jour, paquet macOS/MSIX ; Electron : fusibles, canaux IPC, préférences des fenêtres, API exposées.
+Application folder (Windows, macOS, Linux) or ASAR archive: technologies (Electron, Qt, Unity, .NET, Flutter…), executables, updates, macOS/MSIX package; Electron: fuses, IPC channels, window preferences, exposed APIs.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `path` | string |  | dossier ou fichier (sinon : cible) |
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `path` | string |  | folder or file (otherwise: the target) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 
 ```sh
-revelix app cible
+revelix app target
 ```
 
 <a id="package"></a>
-### `package` — Paquet logiciel
+### `package` — Software package
 
-Métadonnées d’un paquet (npm, NuGet, wheel/sdist, crate, gem, apk Alpine, JAR/Maven, extension de navigateur, conda) ou d’un manifeste seul (pom.xml, Gradle .module, package.json, Cargo, go.mod, pyproject, verrous, CycloneDX, SPDX…) : identité, dépendances, scripts d’installation, code natif, permissions. En détail, sans rien installer ni exécuter : paquet .deb (relations analysées, scripts de mainteneur et leurs commandes notables, conffiles, chaque fichier vérifié contre md5sums, setuid) ; extension VS Code .vsix (identités et désaccords, points d’entrée résolus, activation immédiate signalée, contributions, code natif et scripts hachés, fichiers de signature) ; image OCI en archive ou en dossier (path=) et docker save (index, manifestes, configuration : utilisateur, variables, commandes, ports, historique ; chaque blob vérifié par son empreinte ; root, secrets apparents et « curl | sh » signalés) ; paquet d’installation macOS .pkg (Distribution et ses contrôles JavaScript, chaque composant : identifiant, emplacement, scripts pré et post-installation hachés et leurs gestes à examiner, contenu, nomenclature ; empreinte de la table xar et signature RSA vérifiées, chaîne de certificats).
+Metadata of a package (npm, NuGet, wheel/sdist, crate, gem, Alpine apk, JAR/Maven, browser extension, conda) or of a lone manifest (pom.xml, Gradle .module, package.json, Cargo, go.mod, pyproject, lock files, CycloneDX, SPDX…): identity, dependencies, install scripts, native code, permissions. In detail, without installing or running anything: .deb package (relations analyzed, maintainer scripts and their notable commands, conffiles, each file checked against md5sums, setuid); VS Code .vsix extension (identities and mismatches, resolved entry points, immediate activation flagged, contributions, native code and scripts hashed, signature files); OCI image as an archive or a folder (path=) and docker save (index, manifests, configuration: user, variables, commands, ports, history; each blob checked against its hash; root, apparent secrets and “curl | sh” flagged); macOS installer package .pkg (Distribution and its JavaScript checks, each component: identifier, location, pre- and post-install scripts hashed and their actions worth examining, content, bill of materials; xar table hash and RSA signature verified, certificate chain).
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `path` | string |  | dossier d’une image OCI (oci-layout, index.json, blobs/) |
-| `env_values` | boolean | `true` | montrer les valeurs des variables d’environnement d’une image (sinon les noms seuls) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `path` | string |  | folder of an OCI image (oci-layout, index.json, blobs/) |
+| `env_values` | boolean | `true` | show the values of an image's environment variables (otherwise only the names) |
 
 ```sh
-revelix package cible
+revelix package target
 ```
 
 <a id="unpack"></a>
-### `unpack` — Archives et conteneurs ⭐
+### `unpack` — Archives and containers ⭐
 
-ZIP, 7z, RAR, TAR, LHA, ARJ, XAR, RPM, DEB, CAB, ISO, WIM, DMG (HFS+, APFS), disques virtuels (QCOW2, VMDK, VDI, VHD, EnCase), SquashFS, EROFS, ext, XFS, F2FS, FAT, exFAT, NTFS, OTA Android, NSIS, CHM, Unity, ASAR, OLE/MSI, PDF, UEFI, images Android, micrologiciels, ar (dont archives minces et .lib), paquets Unity (noms d’origine), ROM Mega Drive/N64/DS, GLB/KTX/DDS/Bink/XMA, LabVIEW, deno compile, applications emportées (Bun --compile, pkg, nexe, Node.js SEA, .NET single-file, AutoIt et .a3x, AutoHotkey, PS2EXE), installeurs WiX Burn (contenu sous les vrais noms) et Inno Setup (textes, script [Code]), formulaires Delphi, ressources .NET, fichiers enfouis dans OneNote… (mots de passe et volumes compris) : lister, lire, ouvrir une entrée comme cible, extraire.
+ZIP, 7z, RAR, TAR, LHA, ARJ, XAR, RPM, DEB, CAB, ISO, WIM, DMG (HFS+, APFS), virtual disks (QCOW2, VMDK, VDI, VHD, EnCase), SquashFS, EROFS, ext, XFS, F2FS, FAT, exFAT, NTFS, Android OTA, NSIS, CHM, Unity, ASAR, OLE/MSI, PDF, UEFI, Android images, firmware, ar (thin archives and .lib included), Unity packages (original names), Mega Drive/N64/DS ROMs, GLB/KTX/DDS/Bink/XMA, LabVIEW, deno compile, bundled applications (Bun --compile, pkg, nexe, Node.js SEA, .NET single-file, AutoIt and .a3x, AutoHotkey, PS2EXE), WiX Burn installers (content under the real names) and Inno Setup (texts, [Code] script), Delphi forms, .NET resources, files embedded in OneNote… (passwords and volumes included): list, read, open an entry as a target, extract.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 | `action` | `list` · `read` · `open` · `extract` | `"list"` | action |
-| `path` | string |  | entrée (read, open) |
-| `filter` | string |  | regex sur le chemin |
-| `out` | string |  | dossier de sortie (extract), ne doit pas exister |
-| `password` | string |  | mot de passe (ZIP, 7z, RAR) |
-| `max_bytes` | integer | `65536` | octets lus au maximum |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `path` | string |  | entry (read, open) |
+| `filter` | string |  | regex on the path |
+| `out` | string |  | output folder (extract), must not exist |
+| `password` | string |  | password (ZIP, 7z, RAR) |
+| `max_bytes` | integer | `65536` | maximum number of bytes read |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix unpack cible --action list
+revelix unpack target --action list
 ```
 
 <a id="decode"></a>
-### `decode` — Décoder des données ⭐
+### `decode` — Decode data ⭐
 
-Tout format de données : plist (NSKeyedArchiver), protobuf sans schéma, MessagePack, CBOR, BSON, bencode, ASN.1/PEM/X.509, XML, arbre de périphériques, JSON ; Parquet, Avro, ORC, Arrow, HDF5, NumPy, LevelDB, base ESE (name=table) ; images, sons, vidéos, polices (EXIF, GPS, codecs) ; DICOM, courriels, RTF, Kindle ; clés et volumes chiffrés (en-têtes) ; tas Java, Prefetch, journaux EVT/ASL/BSM/systemd, journaux d’audit auditd (commandes, connexions, échecs, SELinux) et Kubernetes (exec, secrets, pods privilégiés, RBAC ; natif, AKS, GKE), Bluetooth HCI, vbmeta ; cartouches (Mega Drive et copies SMD, Nintendo 64 avec CIC et CRC recalculée, Nintendo DS) et paquets de jeux ; textures et modèles DDS, KTX, KTX2, GLB, vidéos Bink 1 et 2, audio XMA/XMA2 et Opus, caches de pipelines Vulkan (faits d’en-tête, régions extractibles, accord des tailles) ; conteneurs LabVIEW (VI, .llb, exécutables construits) ; exécutables deno compile ; applications emportées dans un exécutable (Bun de 1.0 à 1.4, pkg, nexe, Node.js SEA, .NET single-file, AutoIt décompilé, AutoHotkey, PS2EXE, WiX Burn, Inno Setup et son script [Code], Delphi, ressources .NET) ; sections OneNote ; métafichiers EMF et WMF ; bytecode OCaml (sections, primitives, désassemblage, limit=instructions).
+Any data format: plist (NSKeyedArchiver), schemaless protobuf, MessagePack, CBOR, BSON, bencode, ASN.1/PEM/X.509, XML, device tree, JSON; Parquet, Avro, ORC, Arrow, HDF5, NumPy, LevelDB, ESE database (name=table); images, sounds, videos, fonts (EXIF, GPS, codecs); DICOM, emails, RTF, Kindle; keys and encrypted volumes (headers); Java heap, Prefetch, EVT/ASL/BSM/systemd logs, auditd audit logs (commands, logins, failures, SELinux) and Kubernetes audit logs (exec, secrets, privileged pods, RBAC; native, AKS, GKE), Bluetooth HCI, vbmeta; cartridges (Mega Drive and SMD copies, Nintendo 64 with CIC and recomputed CRC, Nintendo DS) and game packages; DDS, KTX, KTX2, GLB textures and models, Bink 1 and 2 videos, XMA/XMA2 and Opus audio, Vulkan pipeline caches (header facts, extractable regions, size cross-checks); LabVIEW containers (VI, .llb, built executables); deno compile executables; applications bundled in an executable (Bun 1.0 to 1.4, pkg, nexe, Node.js SEA, .NET single-file, decompiled AutoIt, AutoHotkey, PS2EXE, WiX Burn, Inno Setup and its [Code] script, Delphi, .NET resources); OneNote sections; EMF and WMF metafiles; OCaml bytecode (sections, primitives, disassembly, limit=instructions).
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 | `as` | `auto` · `plist` · `protobuf` · `msgpack` · `cbor` · `bson` · `bencode` · `asn1` · `x509` · `dtb` · `xml` · `json` · `base64` | `"auto"` | format |
-| `data` | string |  | données directes (hex ou base64) au lieu d’un fichier |
-| `offset` | integer | `0` | décalage dans le fichier |
-| `size` | integer |  | octets |
-| `name` | string |  | table (base ESE) |
-| `limit` | integer | `20` | lignes ou éléments affichés (min 0, max 100000) |
+| `data` | string |  | direct data (hex or base64) instead of a file |
+| `offset` | integer | `0` | offset in the file |
+| `size` | integer |  | bytes |
+| `name` | string |  | table (ESE database) |
+| `limit` | integer | `20` | rows or items shown (min 0, max 100000) |
 
 ```sh
-revelix decode cible --as auto
+revelix decode target --as auto
 ```
 
 <a id="sqlite"></a>
 ### `sqlite` — SQLite ⭐
 
-Base SQLite en lecture seule : schéma, tables, nombre de lignes, requête SELECT.
+Read-only SQLite database: schema, tables, row counts, SELECT query.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `query` | string |  | requête SELECT |
-| `table` | string |  | table à afficher |
-| `limit` | integer | `100` | lignes (max 5000) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `query` | string |  | SELECT query |
+| `table` | string |  | table to show |
+| `limit` | integer | `100` | rows (max 5000) |
 
 ```sh
-revelix sqlite cible
+revelix sqlite target
 ```
 
 <a id="pdf"></a>
 ### `pdf` — PDF
 
-Structure d’un PDF : objets, scripts, actions, fichiers joints, liens, texte, flux décodés.
+Structure of a PDF: objects, scripts, actions, attached files, links, text, decoded streams.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `objects` · `object` · `scripts` · `urls` · `text` | `"overview"` | vue |
-| `id` | integer |  | numéro d’objet |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `objects` · `object` · `scripts` · `urls` · `text` | `"overview"` | view |
+| `id` | integer |  | object number |
 | `filter` | string |  | regex |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix pdf cible --view overview
+revelix pdf target --view overview
 ```
 
 <a id="ole"></a>
 ### `ole` — Office / OLE2
 
-Documents Office (97-2003 et OOXML), MSI : flux, propriétés, macros VBA avec points d’attention, objets inclus.
+Office documents (97-2003 and OOXML), MSI: streams, properties, VBA macros with points of attention, embedded objects.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `macros` · `streams` | `"overview"` | vue |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `macros` · `streams` | `"overview"` | view |
 
 ```sh
-revelix ole cible --view overview
+revelix ole target --view overview
 ```
 
 <a id="windows_artifact"></a>
-### `windows_artifact` — Artefacts système
+### `windows_artifact` — System artifacts
 
-Raccourci LNK, ruche de registre, journal EVTX, minidump, journal USN ; vidage mémoire ELF (core) : signal, registres, modules, pile ; rapports d’incident Apple (.ips, .crash).
+LNK shortcut, registry hive, EVTX log, minidump, USN journal; ELF memory dump (core): signal, registers, modules, stack; Apple crash reports (.ips, .crash).
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 | `as` | `auto` · `lnk` · `registry` · `evtx` · `minidump` · `core` · `usn` · `ips` | `"auto"` | format |
-| `key` | string |  | clé de registre, ou identifiant d’un événement EVTX (XML entier) |
-| `value` | string |  | nom d’une valeur de la clé : donnée entière |
+| `key` | string |  | registry key, or EVTX event identifier (whole XML) |
+| `value` | string |  | name of a value of the key: whole data |
 | `filter` | string |  | regex |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix windows_artifact cible --as auto
+revelix windows_artifact target --as auto
 ```
 
 <a id="model"></a>
-### `model` — Modèles d’IA
+### `model` — AI models
 
-GGUF, safetensors, ONNX : architecture, métadonnées, tenseurs, opérateurs.
+GGUF, safetensors, ONNX: architecture, metadata, tensors, operators.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `tensors` | `"overview"` | vue |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `tensors` | `"overview"` | view |
 | `filter` | string |  | regex |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix model cible --view overview
+revelix model target --view overview
 ```
 
 <a id="gpu"></a>
-### `gpu` — Code GPU
+### `gpu` — GPU code
 
-SPIR-V (désassemblage, GLSL reconstitué, entrées, ressources), DXBC/DXIL (assembleur SM4/SM5, code LLVM), bibliothèques Metal, CUDA (fatbin, cubin, PTX), AMD HSA ; cherche aussi ces contenus dans un binaire.
+SPIR-V (disassembly, reconstructed GLSL, entry points, resources), DXBC/DXIL (SM4/SM5 assembly, LLVM code), Metal libraries, CUDA (fatbin, cubin, PTX), AMD HSA; also looks for this content inside a binary.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `code` · `source` | `"overview"` | vue : code = désassemblage, source = GLSL reconstitué (SPIR-V) ou code LLVM (DXIL, Metal) |
-| `name` | string |  | point d’entrée (source) |
-| `at` | integer |  | décalage d’un contenu intégré |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `code` · `source` | `"overview"` | view: code = disassembly, source = reconstructed GLSL (SPIR-V) or LLVM code (DXIL, Metal) |
+| `name` | string |  | entry point (source) |
+| `at` | integer |  | offset of embedded content |
 
 ```sh
-revelix gpu cible --view overview
+revelix gpu target --view overview
 ```
 
-## Langages gérés
+## Managed languages
 
 <a id="dotnet"></a>
 ### `dotnet` — .NET ⭐
 
-Assemblage .NET : types, C# décompilé, IL, ressources, P/Invoke, références, recherche, export complet en C#.
+.NET assembly: types, decompiled C#, IL, resources, P/Invoke, references, search, complete export as C#.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `types` · `type` · `method` · `il` · `resources` · `references` · `pinvoke` · `strings` · `search` · `debug` · `sources` · `export` | `"overview"` | vue |
-| `name` | string |  | type, méthode ou jeton 0x06… |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `types` · `type` · `method` · `il` · `resources` · `references` · `pinvoke` · `strings` · `search` · `debug` · `sources` · `export` | `"overview"` | view |
+| `name` | string |  | type, method or 0x06… token |
 | `filter` | string |  | regex |
-| `out` | string |  | dossier (export) ou fichier (resources) |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `out` | string |  | folder (export) or file (resources) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix dotnet cible --view overview
+revelix dotnet target --view overview
 ```
 
 <a id="java"></a>
 ### `java` — Java ⭐
 
-Classe, JAR, WAR, DEX ou APK : source Java (Vineflower embarqué + décompilateur de secours), bytecode, recherche, références, signature, export du projet.
+Class, JAR, WAR, DEX or APK: Java source (embedded Vineflower + fallback decompiler), bytecode, search, references, signature, project export.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `classes` · `class` · `bytecode` · `members` · `search` · `xrefs` · `strings` · `signature` · `maven` · `export` | `"overview"` | vue |
-| `name` | string |  | classe, ou méthode à chercher |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `classes` · `class` · `bytecode` · `members` · `search` · `xrefs` · `strings` · `signature` · `maven` · `export` | `"overview"` | view |
+| `name` | string |  | class, or method to look for |
 | `filter` | string |  | regex |
-| `out` | string |  | dossier (export) |
-| `max` | integer | `20000` | classes au maximum (export) |
-| `timeout` | integer | `90` | secondes par classe |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `out` | string |  | folder (export) |
+| `max` | integer | `20000` | maximum number of classes (export) |
+| `timeout` | integer | `90` | seconds per class |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix java cible --view overview
+revelix java target --view overview
 ```
 
 <a id="python"></a>
 ### `python` — Python ⭐
 
-Bytecode Python (.pyc 2.7 à 3.14) : source reconstruite, désassemblage, constantes, noms ; archives PyInstaller.
+Python bytecode (.pyc 2.7 to 3.14): reconstructed source, disassembly, constants, names; PyInstaller archives.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `source` · `disassemble` · `overview` · `names` · `pyinstaller` | `"source"` | vue |
-| `name` | string |  | fonction ou classe |
-| `version` | string |  | forcer la version, ex. 3.11 |
-| `out` | string |  | dossier (extraction PyInstaller) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `source` · `disassemble` · `overview` · `names` · `pyinstaller` | `"source"` | view |
+| `name` | string |  | function or class |
+| `version` | string |  | force the version, e.g. 3.11 |
+| `out` | string |  | folder (PyInstaller extraction) |
 
 ```sh
-revelix python cible --view source
+revelix python target --view source
 ```
 
 <a id="wasm"></a>
 ### `wasm` — WebAssembly ⭐
 
-Module WebAssembly (MVP, SIMD, threads, GC, exceptions) : sections, imports, exports, pseudo-code structuré, WAT, données, graphe d’appels, comparaison.
+WebAssembly module (MVP, SIMD, threads, GC, exceptions): sections, imports, exports, structured pseudo-code, WAT, data, call graph, comparison.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `functions` · `decompile` · `wat` · `imports` · `exports` · `types` · `data` · `strings` · `callers` · `custom` · `compare` · `export` | `"overview"` | vue |
-| `name` | liste de string |  | fonctions (nom, export ou indice) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `functions` · `decompile` · `wat` · `imports` · `exports` · `types` · `data` · `strings` · `callers` · `custom` · `compare` · `export` | `"overview"` | view |
+| `name` | list of string |  | functions (name, export or index) |
 | `filter` | string |  | regex |
 | `other` | string |  | second module (compare) |
-| `out` | string |  | fichier de sortie (export) |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `out` | string |  | output file (export) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix wasm cible --view overview
+revelix wasm target --view overview
 ```
 
 <a id="evm"></a>
-### `evm` — Contrats EVM
+### `evm` — EVM contracts
 
-Contrat Ethereum (bytecode binaire, hexadécimal ou JSON) : fonctions, arguments, mutabilité, stockage, mandataire, désassemblage, pseudo-code.
+Ethereum contract (binary, hexadecimal or JSON bytecode): functions, arguments, mutability, storage, proxy, disassembly, pseudo-code.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `functions` · `disassemble` · `decompile` · `metadata` | `"overview"` | vue |
-| `name` | string |  | sélecteur (8 hex) ou décalage |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `functions` · `disassemble` · `decompile` · `metadata` | `"overview"` | view |
+| `name` | string |  | selector (8 hex) or offset |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix evm cible --view overview
+revelix evm target --view overview
 ```
 
 <a id="lua"></a>
 ### `lua` — Lua
 
-Bytecode Lua 5.1 à 5.4 et LuaJIT : pseudo-source, désassemblage, constantes.
+Lua 5.1 to 5.4 and LuaJIT bytecode: pseudo-source, disassembly, constants.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `source` · `disassemble` · `overview` | `"source"` | vue |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `source` · `disassemble` · `overview` | `"source"` | view |
 
 ```sh
-revelix lua cible --view source
+revelix lua target --view source
 ```
 
 <a id="hermes"></a>
 ### `hermes` — Hermes (React Native)
 
-Bytecode Hermes (bundle ou APK) : fonctions, pseudo-JavaScript, désassemblage, chaînes, références, export.
+Hermes bytecode (bundle or APK): functions, pseudo-JavaScript, disassembly, strings, references, export.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `functions` · `decompile` · `disassemble` · `strings` · `xrefs` · `export` | `"overview"` | vue |
-| `name` | liste de string |  | identifiants ou noms de fonctions |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `functions` · `decompile` · `disassemble` · `strings` · `xrefs` · `export` | `"overview"` | view |
+| `name` | list of string |  | function identifiers or names |
 | `filter` | string |  | regex |
-| `out` | string |  | fichier (export) |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `out` | string |  | file (export) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix hermes cible --view overview
+revelix hermes target --view overview
 ```
 
 <a id="beam"></a>
 ### `beam` — Erlang / Elixir
 
-Module BEAM : exports, imports, code, pseudo-Erlang, code abstrait conservé, littéraux.
+BEAM module: exports, imports, code, pseudo-Erlang, kept abstract code, literals.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `functions` · `source` · `asm` · `abstract` · `literals` | `"overview"` | vue |
-| `name` | string |  | fonction |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `functions` · `source` · `asm` · `abstract` · `literals` | `"overview"` | view |
+| `name` | string |  | function |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix beam cible --view overview
+revelix beam target --view overview
 ```
 
 <a id="il2cpp"></a>
 ### `il2cpp` — Unity IL2CPP
 
-global-metadata.dat : classes, méthodes, champs, chaînes ; avec le binaire natif, rattache les noms aux fonctions (renommage possible).
+global-metadata.dat: classes, methods, fields, strings; with the native binary, attaches the names to the functions (renaming possible).
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `classes` · `class` · `strings` · `link` | `"overview"` | vue |
-| `binary` | string |  | libil2cpp.so ou GameAssembly.dll (link) |
-| `apply` | boolean | `false` | renommer les fonctions du binaire |
-| `name` | string |  | classe |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `classes` · `class` · `strings` · `link` | `"overview"` | view |
+| `binary` | string |  | libil2cpp.so or GameAssembly.dll (link) |
+| `apply` | boolean | `false` | rename the binary's functions |
+| `name` | string |  | class |
 | `filter` | string |  | regex |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix il2cpp cible --view overview
+revelix il2cpp target --view overview
 ```
 
 <a id="dart"></a>
 ### `dart` — Dart AOT (Flutter)
 
-Instantané Dart dans libapp.so / App.framework : empreinte de version, options, symboles.
+Dart snapshot in libapp.so / App.framework: version hash, options, symbols.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 
 ```sh
-revelix dart cible
+revelix dart target
 ```
 
 <a id="v8cache"></a>
-### `v8cache` — Cache de code V8
+### `v8cache` — V8 code cache
 
-En-tête d’un cache de code V8 (.jsc, .cache) : version, options, taille.
+Header of a V8 code cache (.jsc, .cache): version, options, size.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 
 ```sh
-revelix v8cache cible
+revelix v8cache target
 ```
 
 <a id="swf"></a>
 ### `swf` — Flash SWF
 
-Flash SWF ou bytecode ABC : balises, symboles, classes ActionScript 3 décompilées, désassemblage, actions ActionScript 1/2, chaînes ; unpack en extrait images, sons et données.
+Flash SWF or ABC bytecode: tags, symbols, decompiled ActionScript 3 classes, disassembly, ActionScript 1/2 actions, strings; unpack extracts its images, sounds and data.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `tags` · `classes` · `class` · `disassemble` · `actions` · `strings` · `search` · `export` | `"overview"` | vue |
-| `name` | string |  | classe |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `tags` · `classes` · `class` · `disassemble` · `actions` · `strings` · `search` · `export` | `"overview"` | view |
+| `name` | string |  | class |
 | `filter` | string |  | regex |
-| `out` | string |  | dossier (export) |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `out` | string |  | folder (export) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix swf cible --view overview
+revelix swf target --view overview
 ```
 
 <a id="llvm"></a>
-### `llvm` — Bitcode LLVM
+### `llvm` — LLVM bitcode
 
-Bitcode LLVM (.bc, section .llvmbc d’un objet ou d’une rlib Rust, DXIL, Metal AIR) : modules, fonctions avec fichier:ligne, code intermédiaire lisible, globales, types, métadonnées.
+LLVM bitcode (.bc, .llvmbc section of an object or of a Rust rlib, DXIL, Metal AIR): modules, functions with file:line, readable intermediate code, globals, types, metadata.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `modules` · `functions` · `function` · `globals` · `types` · `search` · `export` | `"overview"` | vue |
-| `name` | string |  | fonction (nom, nom démanglé ou fin de nom) |
-| `module` | string |  | module, si le fichier en contient plusieurs |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `modules` · `functions` · `function` · `globals` · `types` · `search` · `export` | `"overview"` | view |
+| `name` | string |  | function (name, demangled name or end of name) |
+| `module` | string |  | module, if the file contains several |
 | `filter` | string |  | regex |
-| `out` | string |  | fichier .ll (export) |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `out` | string |  | .ll file (export) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix llvm cible --view overview
+revelix llvm target --view overview
 ```
 
 ## Rust
 
 <a id="rust_info"></a>
-### `rust_info` — Identité Rust ⭐
+### `rust_info` — Rust identity ⭐
 
-Binaire Rust : version de rustc, crates et versions, fichiers source cités, positions fichier:ligne:colonne, fonctions rattachées.
+Rust binary: rustc version, crates and versions, cited source files, file:line:column positions, attached functions.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `files` | boolean | `false` | lister les fichiers source |
-| `locations` | string |  | regex : lister les positions de panique correspondantes |
-| `limit` | integer | `100` | nombre |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `files` | boolean | `false` | list the source files |
+| `locations` | string |  | regex: list the matching panic positions |
+| `limit` | integer | `100` | count |
 
 ```sh
-revelix rust_info cible
+revelix rust_info target
 ```
 
 <a id="rust_decompile"></a>
-### `rust_decompile` — Décompiler en Rust ⭐
+### `rust_decompile` — Decompile to Rust ⭐
 
-Traduit des fonctions natives en Rust : panic!/assert! avec fichier:ligne, littéraux &str, match, boucles étiquetées sans goto, atomiques, structures déduites. S’applique à tout binaire natif.
+Translates native functions into Rust: panic!/assert! with file:line, &str literals, match, labeled loops without goto, atomics, inferred structures. Applies to any native binary.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `func` *(obligatoire)* | liste de string |  | noms, chemins ou adresses |
-| `timeout` | integer | `60` | secondes par fonction |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `func` *(required)* | list of string |  | names, paths or addresses |
+| `timeout` | integer | `60` | seconds per function |
 
 ```sh
-revelix rust_decompile cible --func …
+revelix rust_decompile target --func …
 ```
 
 <a id="rust_functions"></a>
-### `rust_functions` — Fonctions Rust
+### `rust_functions` — Rust functions
 
-Fonctions groupées par origine (projet, dépendance, std), avec chemin et source.
+Functions grouped by origin (project, dependency, std), with path and source.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `origin` | `projet` · `dépendance` · `std` · `inconnue` · `toutes` | `"projet"` | origine |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `origin` | `project` · `dependency` · `std` · `unknown` · `all` | `"project"` | origin |
 | `filter` | string |  | regex |
-| `offset` | integer | `0` | décalage |
-| `limit` | integer | `100` | nombre |
+| `offset` | integer | `0` | offset |
+| `limit` | integer | `100` | count |
 
 ```sh
-revelix rust_functions cible --origin projet
+revelix rust_functions target --origin project
 ```
 
 <a id="rust_project"></a>
-### `rust_project` — Reconstruire un projet Cargo ⏳ ✍️
+### `rust_project` — Rebuild a Cargo project ⏳ ✍️
 
-Décompile tout le code du projet en Rust dans un nouveau dossier : arborescence des sources retrouvée, Cargo.toml avec dépendances et versions, rapport.
+Decompiles all the project's code into Rust in a new folder: recovered source tree, Cargo.toml with dependencies and versions, report.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `out` *(obligatoire)* | string |  | dossier de sortie (ne doit pas exister) |
-| `deps` | boolean | `false` | inclure aussi les dépendances |
-| `max` | integer | `20000` | fonctions au maximum |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `out` *(required)* | string |  | output folder (must not exist) |
+| `deps` | boolean | `false` | also include the dependencies |
+| `max` | integer | `20000` | maximum number of functions |
 
 ```sh
-revelix rust_project cible --out …
+revelix rust_project target --out …
 ```
 
 ## Mobile
@@ -1718,688 +1718,688 @@ revelix rust_project cible --out …
 <a id="android"></a>
 ### `android` — Android ⭐
 
-APK, DEX, AXML, ARSC : manifeste, permissions, composants, signatures vérifiées (v1–v3.1), ressources, classes, Java, smali, références, JNI, cadriciels.
+APK, DEX, AXML, ARSC: manifest, permissions, components, verified signatures (v1–v3.1), resources, classes, Java, smali, references, JNI, frameworks.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `manifest` · `signature` · `resources` · `classes` · `class` · `smali` · `method` · `search` · `xrefs` · `strings` · `jni` · `files` · `export` | `"overview"` | vue |
-| `name` | string |  | classe, méthode « Classe.methode », ressource ou fichier |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `manifest` · `signature` · `resources` · `classes` · `class` · `smali` · `method` · `search` · `xrefs` · `strings` · `jni` · `files` · `export` | `"overview"` | view |
+| `name` | string |  | class, method “Class.method”, resource or file |
 | `filter` | string |  | regex |
-| `out` | string |  | dossier (export) |
-| `max` | integer | `20000` | classes au maximum |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `out` | string |  | folder (export) |
+| `max` | integer | `20000` | maximum number of classes |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix android cible --view overview
+revelix android target --view overview
 ```
 
 <a id="ios"></a>
 ### `ios` — iOS / macOS ⭐
 
-Application iOS ou macOS (IPA, .app compressé) : identité, droits, profil, confidentialité, schémas d’URL, sécurité réseau, bibliothèques, extensions, ouverture d’un binaire comme cible.
+iOS or macOS application (IPA, zipped .app): identity, entitlements, provisioning profile, privacy, URL schemes, network security, libraries, extensions, opening a binary as a target.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `plist` · `entitlements` · `provision` · `privacy` · `urls` · `frameworks` · `extensions` · `files` · `file` · `classes` · `open` | `"overview"` | vue |
-| `name` | string |  | fichier, bibliothèque ou extension |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `plist` · `entitlements` · `provision` · `privacy` · `urls` · `frameworks` · `extensions` · `files` · `file` · `classes` · `open` | `"overview"` | view |
+| `name` | string |  | file, library or extension |
 | `filter` | string |  | regex |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `200` | nombre (min 1, max 200000) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `200` | count (min 1, max 200000) |
 
 ```sh
-revelix ios cible --view overview
+revelix ios target --view overview
 ```
 
 <a id="apple_resources"></a>
-### `apple_resources` — Ressources Apple
+### `apple_resources` — Apple resources
 
-NIB compilé (arbre des vues, textes, connexions, classes) et catalogue Assets.car (images, couleurs, tailles, appareils) ; liste de fichiers BOM.
+Compiled NIB (view tree, texts, connections, classes) and Assets.car catalog (images, colors, sizes, devices); BOM file list.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `objects` | `"overview"` | vue |
-| `filter` | string |  | regex sur le nom |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `200` | nombre (min 1, max 200000) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `objects` | `"overview"` | view |
+| `filter` | string |  | regex on the name |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `200` | count (min 1, max 200000) |
 
 ```sh
-revelix apple_resources cible --view overview
+revelix apple_resources target --view overview
 ```
 
 <a id="harmony"></a>
 ### `harmony` — HarmonyOS
 
-Paquet HAP/HSP (module, abilités, permissions, bibliothèques) et bytecode Ark .abc (classes, méthodes, champs, chaînes).
+HAP/HSP package (module, abilities, permissions, libraries) and Ark .abc bytecode (classes, methods, fields, strings).
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `classes` · `class` · `strings` · `open` | `"overview"` | vue |
-| `name` | string |  | classe, ou .abc à ouvrir |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `classes` · `class` · `strings` · `open` | `"overview"` | view |
+| `name` | string |  | class, or .abc to open |
 | `filter` | string |  | regex |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `200` | nombre (min 1, max 200000) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `200` | count (min 1, max 200000) |
 
 ```sh
-revelix harmony cible --view overview
+revelix harmony target --view overview
 ```
 
-## Web et JavaScript
+## Web and JavaScript
 
 <a id="har"></a>
-### `har` — Archive HTTP / API
+### `har` — HTTP / API archive
 
-HAR, mitmproxy, Fiddler (SAZ), qlog (QUIC/HTTP3), OpenAPI/Swagger, AsyncAPI, collection Postman, schéma GraphQL, trace Playwright : points d’accès, hôtes, authentification, actions.
+HAR, mitmproxy, Fiddler (SAZ), qlog (QUIC/HTTP3), OpenAPI/Swagger, AsyncAPI, Postman collection, GraphQL schema, Playwright trace: endpoints, hosts, authentication, actions.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 | `filter` | string |  | regex |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix har cible
+revelix har target
 ```
 
 <a id="js"></a>
 ### `js` — JavaScript ⭐
 
-Analyse (API, URL, imports, obfuscation), mise en forme, débundlage (webpack, Metro, Browserify, esbuild, Parcel…), graphe des modules et cycles, fonctions et appels, références à une variable, imports, exports (et leur comparaison), suivi d’un texte, désobfuscation statique sans exécution, source map, recherche, comparaison, routes (Expo Router, React Router, Vue, Angular, Next.js, serveur HTTP).
+Analysis (APIs, URLs, imports, obfuscation), formatting, unbundling (webpack, Metro, Browserify, esbuild, Parcel…), module graph and cycles, functions and calls, references to a variable, imports, exports (and their comparison), tracing a text, static deobfuscation without execution, source map, search, comparison, routes (Expo Router, React Router, Vue, Angular, Next.js, HTTP server).
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `analyze` · `beautify` · `modules` · `module` · `graph` · `functions` · `refs` · `imports` · `exports` · `trace` · `deobfuscate` · `sourcemap` · `search` · `compare` · `unbundle` · `routes` | `"analyze"` | vue |
-| `name` | string |  | module, fonction, variable (refs), texte (trace), ou position ligne:colonne (sourcemap) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `analyze` · `beautify` · `modules` · `module` · `graph` · `functions` · `refs` · `imports` · `exports` · `trace` · `deobfuscate` · `sourcemap` · `search` · `compare` · `unbundle` · `routes` | `"analyze"` | view |
+| `name` | string |  | module, function, variable (refs), text (trace), or line:column position (sourcemap) |
 | `filter` | string |  | regex |
-| `other` | string |  | autre fichier (compare) ou source map |
-| `out` | string |  | dossier ou fichier de sortie |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `other` | string |  | other file (compare) or source map |
+| `out` | string |  | output folder or file |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix js cible --view analyze
+revelix js target --view analyze
 ```
 
-## Réseau et protocoles
+## Network and protocols
 
 <a id="endpoints"></a>
-### `endpoints` — Points d’accès
+### `endpoints` — Endpoints
 
-Adresses, hôtes et chemins d’API trouvés dans la cible (tout format, archives comprises) ; avec une capture HAR, compare ce qui est prévu et ce qui a été observé.
+Addresses, hosts and API paths found in the target (any format, archives included); with a HAR capture, compares what is planned with what was observed.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 | `filter` | string |  | regex |
-| `capture` | string |  | fichier HAR à comparer |
-| `limit` | integer | `200` | nombre |
+| `capture` | string |  | HAR file to compare |
+| `limit` | integer | `200` | count |
 
 ```sh
-revelix endpoints cible
+revelix endpoints target
 ```
 
 <a id="pcap"></a>
-### `pcap` — Capture réseau ⭐
+### `pcap` — Network capture ⭐
 
-pcap/pcapng : conversations, paquets, DNS, TLS (SNI, ALPN, version négociée, empreintes JA3, JA3S et JA4 des clients et serveurs, poignées de main réassemblées ; QUIC v1 et v2 : ClientHello lu dans les paquets Initial, empreinte JA4 « q » ; group=true : une ligne par client), HTTP, contenu d’un flux réassemblé, extraction des objets HTTP.
+pcap/pcapng: conversations, packets, DNS, TLS (SNI, ALPN, negotiated version, JA3, JA3S and JA4 fingerprints of clients and servers, reassembled handshakes; QUIC v1 and v2: ClientHello read from Initial packets, JA4 “q” fingerprint; group=true: one row per client), HTTP, content of a reassembled stream, extraction of HTTP objects.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `flows` · `packets` · `dns` · `tls` · `http` · `stream` | `"overview"` | vue |
-| `flow` | string |  | flux (colonne « flux ») |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `flows` · `packets` · `dns` · `tls` · `http` · `stream` | `"overview"` | view |
+| `flow` | string |  | flow (“flow” column) |
 | `filter` | string |  | regex |
-| `as` | `text` · `hex` | `"text"` | affichage du flux |
-| `raw` | boolean | `false` | view=tls : chaînes complètes de JA3, JA3S et JA4 (forme lisible) |
-| `group` | boolean | `false` | view=tls : une ligne par empreinte JA4 (connexions réunies) |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `as` | `text` · `hex` | `"text"` | stream display |
+| `raw` | boolean | `false` | view=tls: full JA3, JA3S and JA4 strings (readable form) |
+| `group` | boolean | `false` | view=tls: one row per JA4 fingerprint (connections grouped) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix pcap cible --view overview
+revelix pcap target --view overview
 ```
 
 <a id="signal"></a>
-### `signal` — Signaux logiques
+### `signal` — Logic signals
 
-Capture d’analyseur logique (sigrok .sr, VCD, CSV, brut) : voies, débits, et décodage UART, Modbus, MIDI, LIN, DMX512, I²C, SPI, flash SPI, carte SD, 1-Wire, JTAG, SWD, CAN, DHT, infrarouge NEC/RC-5, PS/2, MDIO, I²S, PWM, WS2812, bus parallèle, USB.
+Logic analyzer capture (sigrok .sr, VCD, CSV, raw): channels, rates, and decoding of UART, Modbus, MIDI, LIN, DMX512, I²C, SPI, SPI flash, SD card, 1-Wire, JTAG, SWD, CAN, DHT, NEC/RC-5 infrared, PS/2, MDIO, I²S, PWM, WS2812, parallel bus, USB.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `decoder` | `none` · `list` · `uart` · `modbus` · `midi` · `lin` · `dmx512` · `i2c` · `spi` · `spiflash` · `sdcard` · `onewire` · `jtag` · `swd` · `can` · `dht` · `ir_nec` · `ir_rc5` · `ps2` · `mdio` · `i2s` · `pwm` · `ws2812` · `parallel` · `usb` | `"none"` | protocole |
-| `rate` | number |  | échantillons par seconde (capture brute ou sans fréquence) |
-| `channels` | integer | `8` | voies (capture brute) |
-| `rx` | string |  | voie unique (UART, CAN, 1-Wire, DHT, infrarouge, PWM…) |
-| `baud` | integer |  | débit (sinon deviné) |
-| `data_baud` | integer |  | CAN FD : débit des données |
-| `bits` | integer |  | bits par mot |
-| `parity` | `auto` · `none` · `even` · `odd` | `"auto"` | parité |
-| `invert` | boolean |  | signal inversé (sinon deviné) |
-| `scl` | string |  | I²C : horloge |
-| `sda` | string |  | I²C : données |
-| `clk` | string |  | horloge (SPI, SWD, PS/2, MDIO, I²S, parallèle) |
-| `mosi` | string |  | SPI : MOSI |
-| `miso` | string |  | SPI : MISO |
-| `cs` | string |  | SPI : sélection |
-| `mode` | integer | `0` | SPI : mode 0 à 3 (min 0, max 3) |
-| `lsb` | boolean | `false` | SPI : bit de poids faible d’abord |
-| `cs_high` | boolean | `false` | SPI : sélection active à l’état haut |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `decoder` | `none` · `list` · `uart` · `modbus` · `midi` · `lin` · `dmx512` · `i2c` · `spi` · `spiflash` · `sdcard` · `onewire` · `jtag` · `swd` · `can` · `dht` · `ir_nec` · `ir_rc5` · `ps2` · `mdio` · `i2s` · `pwm` · `ws2812` · `parallel` · `usb` | `"none"` | protocol |
+| `rate` | number |  | samples per second (raw capture or capture without a rate) |
+| `channels` | integer | `8` | channels (raw capture) |
+| `rx` | string |  | single channel (UART, CAN, 1-Wire, DHT, infrared, PWM…) |
+| `baud` | integer |  | rate (otherwise guessed) |
+| `data_baud` | integer |  | CAN FD: data rate |
+| `bits` | integer |  | bits per word |
+| `parity` | `auto` · `none` · `even` · `odd` | `"auto"` | parity |
+| `invert` | boolean |  | inverted signal (otherwise guessed) |
+| `scl` | string |  | I²C: clock |
+| `sda` | string |  | I²C: data |
+| `clk` | string |  | clock (SPI, SWD, PS/2, MDIO, I²S, parallel) |
+| `mosi` | string |  | SPI: MOSI |
+| `miso` | string |  | SPI: MISO |
+| `cs` | string |  | SPI: chip select |
+| `mode` | integer | `0` | SPI: mode 0 to 3 (min 0, max 3) |
+| `lsb` | boolean | `false` | SPI: least significant bit first |
+| `cs_high` | boolean | `false` | SPI: chip select active high |
 | `tck` | string |  | JTAG |
 | `tms` | string |  | JTAG |
 | `tdi` | string |  | JTAG |
 | `tdo` | string |  | JTAG |
-| `data` | string |  | données (SWD, PS/2, MDIO, I²S) |
-| `ws` | string |  | I²S : choix de voie |
-| `lines` | liste de string |  | bus parallèle : voies, bit 0 d’abord |
+| `data` | string |  | data (SWD, PS/2, MDIO, I²S) |
+| `ws` | string |  | I²S: word select |
+| `lines` | list of string |  | parallel bus: channels, bit 0 first |
 | `dp` | string |  | USB D+ |
 | `dm` | string |  | USB D- |
 | `speed` | `auto` · `low` · `full` | `"auto"` | USB |
-| `transfers` | boolean | `true` | I²C, SPI : regrouper par échange |
-| `out` | string |  | écrit les octets décodés (ou le contenu lu de la flash) dans un nouveau fichier |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `200` | nombre (min 1, max 200000) |
+| `transfers` | boolean | `true` | I²C, SPI: group by transaction |
+| `out` | string |  | writes the decoded bytes (or the content read from the flash) into a new file |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `200` | count (min 1, max 200000) |
 
 ```sh
-revelix signal cible --decoder none
+revelix signal target --decoder none
 ```
 
 <a id="protobuf_schemas"></a>
-### `protobuf_schemas` — Schémas protobuf
+### `protobuf_schemas` — Protobuf schemas
 
-Retrouve les fichiers .proto d’origine (FileDescriptorProto) dans n’importe quel binaire, APK, JAR ou archive Go/C++/Python, et les réécrit.
+Recovers the original .proto files (FileDescriptorProto) from any binary, APK, JAR or Go/C++/Python archive, and writes them back out.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `out` | string |  | dossier de sortie (ne doit pas exister) |
-| `filter` | string |  | regex sur le nom |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `out` | string |  | output folder (must not exist) |
+| `filter` | string |  | regex on the name |
 
 ```sh
-revelix protobuf_schemas cible
+revelix protobuf_schemas target
 ```
 
-## Micrologiciels
+## Firmware
 
 <a id="firmware"></a>
-### `firmware` — Structures de micrologiciel
+### `firmware` — Firmware structures
 
-Structures propres aux micrologiciels, reconnues seules : table de vecteurs ARM M-profile (pile initiale, exceptions selon le profil v6-M à v8.1-M, interruptions externes, bit Thumb, talons partagés ; noms des interruptions tirés d’un fichier CMSIS-SVD) ou RISC-V (cases de mtvec : JAL, C.J, AUIPC+JALR) ; partition NVS d’ESP-IDF (pages, CRC vérifiés, espaces de noms, entiers, chaînes, blobs v1 et v2 reconstitués, pages chiffrées signalées) ; image Qualcomm MBN v3, v5, v6, v7 (segment de hachage : empreinte de chaque segment recalculée, chaînes de certificats et champs OU) ; conteneur Apple Image4 (IM4P : type, compression, chiffrement ; IM4M : appareil, ECID, empreintes des images, certificats ; IM4R) ; exécutable uClinux bFLT ; image d’application ou d’amorce ESP32/ESP8266 (puce, segments et zones mémoire, somme et SHA-256 vérifiés, version, projet et ESP-IDF du descripteur d’application). Rien n’est exécuté ni déchiffré.
+Firmware-specific structures, recognized automatically: ARM M-profile vector table (initial stack, exceptions according to the v6-M to v8.1-M profile, external interrupts, Thumb bit, shared stubs; interrupt names taken from a CMSIS-SVD file) or RISC-V (mtvec slots: JAL, C.J, AUIPC+JALR); ESP-IDF NVS partition (pages, verified CRCs, namespaces, integers, strings, v1 and v2 blobs reassembled, encrypted pages reported); Qualcomm MBN v3, v5, v6, v7 image (hash segment: hash of each segment recomputed, certificate chains and OU fields); Apple Image4 container (IM4P: type, compression, encryption; IM4M: device, ECID, image hashes, certificates; IM4R); uClinux bFLT executable; ESP32/ESP8266 application or bootloader image (chip, segments and memory areas, checksum and SHA-256 verified, version, project and ESP-IDF of the application descriptor). Nothing is executed or decrypted.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 | `view` | `auto` · `vectors` · `riscv` · `nvs` · `mbn` · `img4` · `bflt` · `esp` | `"auto"` | structure |
-| `base` | string |  | adresse de chargement de l’image (vecteurs : sinon déduite) |
-| `offset` | string |  | décalage de la table de vecteurs dans le fichier (0 par défaut) |
-| `profile` | `auto` · `v6m` · `v7m` · `v8m-base` · `v8m-main` | `"auto"` | profil ARM M (noms des exceptions) |
-| `svd` | string |  | fichier CMSIS-SVD : noms des interruptions |
-| `slots` | integer | `64` | cases RISC-V lues au plus (min 1, max 4096) |
+| `base` | string |  | load address of the image (vectors: otherwise inferred) |
+| `offset` | string |  | offset of the vector table in the file (0 by default) |
+| `profile` | `auto` · `v6m` · `v7m` · `v8m-base` · `v8m-main` | `"auto"` | ARM M profile (exception names) |
+| `svd` | string |  | CMSIS-SVD file: interrupt names |
+| `slots` | integer | `64` | RISC-V slots read at most (min 1, max 4096) |
 
 ```sh
-revelix firmware cible --view auto
+revelix firmware target --view auto
 ```
 
 <a id="scan_embedded"></a>
-### `scan_embedded` — Contenus enfouis ⭐
+### `scan_embedded` — Embedded content ⭐
 
-Cherche des fichiers et systèmes de fichiers cachés dans un binaire ou un micrologiciel (façon binwalk), avec carte d’entropie.
+Looks for files and file systems hidden in a binary or a firmware (binwalk style), with an entropy map.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `entropy` | boolean | `false` | carte d’entropie |
-| `nested` | boolean | `false` | chercher aussi à l’intérieur des contenus trouvés |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `entropy` | boolean | `false` | entropy map |
+| `nested` | boolean | `false` | also search inside the content found |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix scan_embedded cible
+revelix scan_embedded target
 ```
 
 <a id="extract_firmware"></a>
-### `extract_firmware` — Extraire un micrologiciel ⭐ ⏳ ✍️
+### `extract_firmware` — Extract a firmware ⭐ ⏳ ✍️
 
-Extraction récursive d’un micrologiciel, d’une image disque ou d’une archive : systèmes de fichiers, partitions, contenus enfouis.
+Recursive extraction of a firmware, a disk image or an archive: file systems, partitions, embedded content.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `out` *(obligatoire)* | string |  | dossier de sortie (ne doit pas exister) |
-| `password` | string |  | mot de passe des archives chiffrées |
-| `max` | integer | `400` | nombre maximal d’extractions |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `out` *(required)* | string |  | output folder (must not exist) |
+| `password` | string |  | password of encrypted archives |
+| `max` | integer | `400` | maximum number of extractions |
 
 ```sh
-revelix extract_firmware cible --out …
+revelix extract_firmware target --out …
 ```
 
 <a id="uefi"></a>
 ### `uefi` — UEFI
 
-Micrologiciel UEFI : volumes, modules PEI/DXE/SMM, dépendances, variables NVRAM ; ouvrir un module comme cible.
+UEFI firmware: volumes, PEI/DXE/SMM modules, dependencies, NVRAM variables; open a module as a target.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `view` | `overview` · `modules` · `nvram` · `open` | `"overview"` | vue |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `modules` · `nvram` · `open` | `"overview"` | view |
 | `name` | string |  | module (open) |
 | `filter` | string |  | regex |
-| `offset` | integer | `0` | décalage (min 0) |
-| `limit` | integer | `100` | nombre (min 1, max 200000) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix uefi cible --view overview
+revelix uefi target --view overview
 ```
 
 <a id="linux_kernel"></a>
-### `linux_kernel` — Noyau Linux
+### `linux_kernel` — Linux kernel
 
-Configuration intégrée (IKCONFIG) d’un noyau, informations d’un module .ko.
+Embedded configuration (IKCONFIG) of a kernel, information of a .ko module.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 | `filter` | string |  | regex |
 
 ```sh
-revelix linux_kernel cible
+revelix linux_kernel target
 ```
 
-## Exécution et appareils
+## Execution and devices
 
 <a id="console"></a>
-### `console` — Console interactive 🔒 exec
+### `console` — Interactive console 🔒 exec
 
-Session durable avec un débogueur ou un outil en ligne de commande (gdb, lldb, cdb, rizin, radare2, frida, adb shell…) : start, send, read, list, close.
+Persistent session with a debugger or a command-line tool (gdb, lldb, cdb, rizin, radare2, frida, adb shell…): start, send, read, list, close.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
 | `action` | `start` · `send` · `read` · `list` · `close` | `"list"` | action |
-| `tool` | string |  | logiciel du catalogue (start) |
-| `program` | string |  | autre exécutable du même logiciel |
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `args` | liste de string |  | arguments ({in} = cible) ; sinon ceux par défaut |
+| `tool` | string |  | catalog program (start) |
+| `program` | string |  | another executable of the same program |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `args` | list of string |  | arguments ({in} = target); otherwise the default ones |
 | `id` | string |  | session (send, read, close) |
-| `command` | string |  | commande à envoyer |
-| `wait` | integer | `1500` | attente en ms après la dernière sortie |
+| `command` | string |  | command to send |
+| `wait` | integer | `1500` | wait in ms after the last output |
 
 ```sh
-revelix console cible --action list
+revelix console target --action list
 ```
 
 <a id="browser"></a>
-### `browser` — Navigateur et Electron 🔒 network
+### `browser` — Browser and Electron 🔒 network
 
-Observe ou pilote Chrome, Edge, Electron ou Node.js en marche (protocole DevTools, port local) : pages, scripts, réseau, export HAR, console, stockage, écouteurs, couverture, capture, scénario d’étapes, outils WebMCP, environnement, modules, rapprochement avec des fichiers, évaluation.
+Observes or drives a running Chrome, Edge, Electron or Node.js (DevTools protocol, local port): pages, scripts, network, HAR export, console, storage, listeners, coverage, screenshot, scenario of steps, WebMCP tools, environment, modules, matching against files, evaluation.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `port` | integer | `9222` | port de débogage |
+| `port` | integer | `9222` | debugging port |
 | `action` | `pages` · `inspect` · `observe` · `har` · `scenario` · `coverage` · `listeners` · `screenshot` · `source` · `storage` · `webmcp` · `environment` · `modules` · `reconcile` · `eval` | `"pages"` | action |
-| `page` | string |  | page : identifiant, titre ou adresse |
-| `seconds` | integer | `8` | durée d’observation (min 1, max 300) |
-| `reload` | boolean | `false` | recharger la page (observe, har) |
-| `bodies` | boolean | `false` | garder le contenu des réponses (har) |
-| `steps` | valeur |  | scenario : étapes, ex. [{"do":"goto","url":"…"},{"do":"click","selector":"#ok"},{"do":"snapshot"}] — goto url \| click selector \| type selector text \| press key \| select selector value \| wait ms \| wait_for selector \| scroll y \| hover selector \| snapshot \| screenshot \| assert selector\|text |
-| `selector` | string | `"document"` | sélecteur CSS (listeners) |
-| `match` | string | `"."` | regex sur l’adresse du script (source, reconcile) |
-| `dir` | string |  | dossier des fichiers attendus (reconcile) |
-| `expression` | string |  | expression JavaScript (eval) |
-| `out` | string |  | dossier (source) ou fichier à créer (har, environment, scenario : HAR) |
-| `full` | boolean | `false` | page entière (screenshot) |
+| `page` | string |  | page: identifier, title or address |
+| `seconds` | integer | `8` | observation time (min 1, max 300) |
+| `reload` | boolean | `false` | reload the page (observe, har) |
+| `bodies` | boolean | `false` | keep response bodies (har) |
+| `steps` | value |  | scenario: steps, e.g. [{"do":"goto","url":"…"},{"do":"click","selector":"#ok"},{"do":"snapshot"}] — goto url \| click selector \| type selector text \| press key \| select selector value \| wait ms \| wait_for selector \| scroll y \| hover selector \| snapshot \| screenshot \| assert selector\|text |
+| `selector` | string | `"document"` | CSS selector (listeners) |
+| `match` | string | `"."` | regex on the script URL (source, reconcile) |
+| `dir` | string |  | folder of the expected files (reconcile) |
+| `expression` | string |  | JavaScript expression (eval) |
+| `out` | string |  | folder (source) or file to create (har, environment, scenario: HAR) |
+| `full` | boolean | `false` | whole page (screenshot) |
 
 ```sh
 revelix browser --action pages
 ```
 
 <a id="device"></a>
-### `device` — Appareil Android 🔒 device
+### `device` — Android device 🔒 device
 
-Appareil Android par adb : liste, identité, propriétés, applications, composants, fichiers (lister, prendre, déposer), processus, services, fonctions, écran, fenêtre, interface, réglages, journal, rapport complet, capture, installer, désinstaller, lancer, arrêter, commande.
+Android device through adb: list, identity, properties, applications, components, files (list, pull, push), processes, services, features, screen, window, UI, settings, log, full bug report, screenshot, install, uninstall, start, stop, command.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
 | `action` | `list` · `client` · `info` · `props` · `packages` · `package` · `resolve` · `pull_apk` · `ls` · `pull` · `push` · `ps` · `features` · `services` · `display` · `window` · `ui` · `setting` · `logcat` · `bugreport` · `screenshot` · `install` · `uninstall` · `start` · `activity` · `stop` · `shell` | `"list"` | action |
-| `serial` | string |  | appareil |
-| `name` | string |  | paquet |
-| `filter` | string |  | filtre |
-| `path` | string |  | chemin sur l’appareil (ls, pull, push) |
-| `file` | string |  | fichier local (push, install) |
-| `out` | string |  | dossier (pull_apk) ou fichier à créer (pull, bugreport) |
-| `component` | string |  | activité « paquet/.Classe » (activity) |
-| `intent` | string |  | action d’intention (activity, resolve), ex. android.intent.action.VIEW |
-| `data` | string |  | adresse transmise (activity, resolve) |
-| `space` | `system` · `secure` · `global` | `"global"` | espace de réglages (setting) |
-| `key` | string |  | réglage (setting) ; tous si absent |
-| `command` | string |  | commande (shell) |
-| `lines` | integer | `300` | lignes du journal |
-| `reinstall` | boolean | `false` | remplacer si présent (install) |
-| `keep` | boolean | `false` | garder les données (uninstall) |
+| `serial` | string |  | device |
+| `name` | string |  | package |
+| `filter` | string |  | filter |
+| `path` | string |  | path on the device (ls, pull, push) |
+| `file` | string |  | local file (push, install) |
+| `out` | string |  | folder (pull_apk) or file to create (pull, bugreport) |
+| `component` | string |  | activity “package/.Class” (activity) |
+| `intent` | string |  | intent action (activity, resolve), e.g. android.intent.action.VIEW |
+| `data` | string |  | data URI passed along (activity, resolve) |
+| `space` | `system` · `secure` · `global` | `"global"` | settings namespace (setting) |
+| `key` | string |  | setting (setting); all of them if missing |
+| `command` | string |  | command (shell) |
+| `lines` | integer | `300` | log lines |
+| `reinstall` | boolean | `false` | replace if present (install) |
+| `keep` | boolean | `false` | keep the data (uninstall) |
 
 ```sh
 revelix device --action list
 ```
 
 <a id="process"></a>
-### `process` — Processus
+### `process` — Processes
 
-Processus locaux : liste, modules chargés ; windows, ui et ui_action observent ou actionnent l’interface d’un programme Windows (UI Automation) ; run lance un programme et relève sortie, code et durée, capture enregistre ce relevé, compare en confronte deux.
+Local processes: list, loaded modules; windows, ui and ui_action observe or drive the interface of a Windows program (UI Automation); run starts a program and records output, code and duration, capture saves that record, compare sets two records side by side.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
 | `action` | `list` · `modules` · `run` · `capture` · `compare` · `windows` · `ui` · `ui_action` | `"list"` | action |
-| `filter` | string |  | nom (list, ui : regex) |
-| `pid` | integer |  | processus (modules, ui) |
-| `title` | string |  | titre de fenêtre (ui) |
+| `filter` | string |  | name (list, ui: regex) |
+| `pid` | integer |  | process (modules, ui) |
+| `title` | string |  | window title (ui) |
 | `id` | string |  | AutomationId (ui_action) |
-| `name` | string |  | nom de l’élément (ui_action) |
-| `value` | string |  | valeur à saisir (ui_action) ; sinon l’élément est actionné |
-| `wait` | integer |  | millisecondes : observer les changements (ui) ou attendre l’effet (ui_action) (min 0, max 60000) |
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `args` | liste de string |  | arguments (run, capture) |
-| `input` | string |  | texte envoyé sur l’entrée standard (run, capture) |
-| `cwd` | string |  | dossier de travail (run, capture) |
-| `timeout` | integer | `60` | secondes (run, capture) |
-| `out` | string |  | fichier JSON à créer (capture) |
-| `other` | string |  | second relevé (compare) ; le premier est « out » |
+| `name` | string |  | element name (ui_action) |
+| `value` | string |  | value to type (ui_action); otherwise the element is invoked |
+| `wait` | integer |  | milliseconds: watch for changes (ui) or wait for the effect (ui_action) (min 0, max 60000) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `args` | list of string |  | arguments (run, capture) |
+| `input` | string |  | text sent to standard input (run, capture) |
+| `cwd` | string |  | working folder (run, capture) |
+| `timeout` | integer | `60` | seconds (run, capture) |
+| `out` | string |  | JSON file to create (capture) |
+| `other` | string |  | second record (compare); the first one is “out” |
 
 ```sh
-revelix process cible --action list
+revelix process target --action list
 ```
 
-## Outils externes
+## External tools
 
 <a id="external"></a>
-### `external` — Logiciels externes
+### `external` — External programs
 
-Catalogue de 84 logiciels de rétro-ingénierie (Ghidra, IDA, rizin, x64dbg, Frida, jadx, Wireshark, Volatility…) : présence, équivalent intégré, commande d’installation.
+Catalog of 84 reverse engineering programs (Ghidra, IDA, rizin, x64dbg, Frida, jadx, Wireshark, Volatility…): presence, built-in equivalent, install command.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `filter` | string |  | nom, catégorie ou mot-clé |
-| `installed` | boolean | `false` | seulement ceux présents |
-| `tool` | string |  | détail d’un logiciel |
+| `filter` | string |  | name, category or keyword |
+| `installed` | boolean | `false` | only the installed ones |
+| `tool` | string |  | details of one program |
 
 ```sh
 revelix external
 ```
 
 <a id="external_install"></a>
-### `external_install` — Installer un logiciel ⏳ ✍️ 🔒 exec
+### `external_install` — Install a program ⏳ ✍️ 🔒 exec
 
-Installe un logiciel du catalogue par le gestionnaire de paquets. Sans confirm=true, montre seulement la commande.
+Installs a catalog program through the package manager. Without confirm=true, only shows the command.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `tool` *(obligatoire)* | string |  | identifiant du catalogue |
-| `confirm` | boolean | `false` | lancer réellement l’installation |
+| `tool` *(required)* | string |  | catalog identifier |
+| `confirm` | boolean | `false` | really run the installation |
 
 ```sh
 revelix external_install --tool …
 ```
 
 <a id="external_run"></a>
-### `external_run` — Lancer un logiciel externe ⏳ 🔒 exec
+### `external_run` — Run an external program ⏳ 🔒 exec
 
-Lance un logiciel du catalogue sur la cible, avec un modèle prêt (preset) ou des arguments ({in} = cible, {out} = dossier de sortie). Sans shell.
+Runs a catalog program on the target, with a ready template (preset) or arguments ({in} = target, {out} = output folder). No shell.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `tool` *(obligatoire)* | string |  | identifiant du catalogue |
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `preset` | string |  | modèle d’arguments (voir external tool=…) |
-| `args` | liste de string |  | arguments |
-| `program` | string |  | autre exécutable du même logiciel, ex. frida-ps |
-| `out` | string |  | dossier ou fichier de sortie |
-| `timeout` | integer | `300` | secondes |
+| `tool` *(required)* | string |  | catalog identifier |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `preset` | string |  | argument template (see external tool=…) |
+| `args` | list of string |  | arguments |
+| `program` | string |  | another executable of the same program, e.g. frida-ps |
+| `out` | string |  | output folder or file |
+| `timeout` | integer | `300` | seconds |
 
 ```sh
-revelix external_run cible --tool …
+revelix external_run target --tool …
 ```
 
 <a id="federate"></a>
-### `federate` — Fédération MCP
+### `federate` — MCP federation
 
-Monte d’autres serveurs MCP (REA d’origine, IDA, Chrome DevTools, Playwright…) : presets, add, list, tools, call, remove, close.
+Mounts other MCP servers (original REA, IDA, Chrome DevTools, Playwright…): presets, add, list, tools, call, remove, close.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
 | `action` | `presets` · `list` · `add` · `remove` · `tools` · `call` · `close` | `"list"` | action |
-| `server` | string |  | nom du serveur |
-| `command` | string |  | commande (add) |
-| `args` | liste de string |  | arguments de la commande (add) |
-| `url` | string |  | adresse HTTP (add) |
-| `tool` | string |  | outil distant (call) |
-| `input` | valeur |  | arguments de l’outil distant (call) |
-| `filter` | string |  | filtre (tools) |
-| `schema` | boolean | `false` | montrer les paramètres (tools) |
-| `timeout` | integer | `300` | secondes |
+| `server` | string |  | server name |
+| `command` | string |  | command (add) |
+| `args` | list of string |  | command arguments (add) |
+| `url` | string |  | HTTP address (add) |
+| `tool` | string |  | remote tool (call) |
+| `input` | value |  | remote tool arguments (call) |
+| `filter` | string |  | filter (tools) |
+| `schema` | boolean | `false` | show the parameters (tools) |
+| `timeout` | integer | `300` | seconds |
 
 ```sh
 revelix federate --action list
 ```
 
-## Pilotage automatique
+## Automation
 
 <a id="appgraph"></a>
-### `appgraph` — Graphe d’application
+### `appgraph` — Application graph
 
-Vue d’ensemble en graphe Mermaid : composants Android et bibliothèques JNI, extensions et cadriciels iOS, références .NET, paquets Java, modules JavaScript, bibliothèques natives, services UEFI.
+Overview as a Mermaid graph: Android components and JNI libraries, iOS extensions and frameworks, .NET references, Java packages, JavaScript modules, native libraries, UEFI services.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `limit` | integer | `80` | nœuds |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `limit` | integer | `80` | nodes |
 
 ```sh
-revelix appgraph cible
+revelix appgraph target
 ```
 
 <a id="report"></a>
-### `report` — Rapport complet ⭐ ⏳
+### `report` — Full report ⭐ ⏳
 
-Analyse automatique complète : identité, structure, protections, compilateur, symboles, fonctions, capacités, cryptographie, chaînes, annotations. Texte, Markdown ou page HTML autonome (out).
+Complete automatic analysis: identity, structure, protections, compiler, symbols, functions, capabilities, cryptography, strings, annotations. Text, Markdown or standalone HTML page (out).
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 | `format` | `text` · `markdown` · `html` · `json` | `"text"` | format |
-| `out` | string |  | fichier de sortie (ne doit pas exister) |
-| `sections` | liste de string |  | sections à garder |
+| `out` | string |  | output file (must not exist) |
+| `sections` | list of string |  | sections to keep |
 
 ```sh
-revelix report cible --format text
+revelix report target --format text
 ```
 
 <a id="batch"></a>
-### `batch` — Traitement par lots ⏳
+### `batch` — Batch processing ⏳
 
-Applique un outil à tous les fichiers d’un dossier (filtre possible) et rassemble les résultats.
+Applies a tool to every file of a folder (optional filter) and gathers the results.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `path` *(obligatoire)* | string |  | dossier |
-| `tool` *(obligatoire)* | string |  | outil |
-| `args` | valeur |  | arguments de l’outil |
-| `filter` | string |  | regex sur le chemin |
-| `max` | integer | `200` | fichiers au maximum (max 10000) |
-| `chars` | integer | `600` | caractères gardés par fichier |
+| `path` *(required)* | string |  | folder |
+| `tool` *(required)* | string |  | tool |
+| `args` | value |  | tool arguments |
+| `filter` | string |  | regex on the path |
+| `max` | integer | `200` | maximum number of files (max 10000) |
+| `chars` | integer | `600` | characters kept per file |
 
 ```sh
 revelix batch --path … --tool …
 ```
 
 <a id="job"></a>
-### `job` — Tâche de fond
+### `job` — Background job
 
-Lance un outil long en arrière-plan (start), suit son avancement (status), lit le résultat (result), l’annule (cancel) ou liste les tâches.
+Runs a long tool in the background (start), follows its progress (status), reads the result (result), cancels it (cancel) or lists the jobs.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
 | `action` | `start` · `status` · `result` · `cancel` · `list` | `"list"` | action |
-| `tool` | string |  | outil (start) |
-| `args` | valeur |  | arguments (start) |
-| `id` | string |  | tâche |
-| `wait` | integer | `0` | secondes d’attente (status, result) (max 300) |
+| `tool` | string |  | tool (start) |
+| `args` | value |  | arguments (start) |
+| `id` | string |  | job |
+| `wait` | integer | `0` | seconds to wait (status, result) (max 300) |
 
 ```sh
 revelix job --action list
 ```
 
 <a id="explain"></a>
-### `explain` — Explication en clair ⭐ ⏳
+### `explain` — Plain-language explanation ⭐ ⏳
 
-Explique un fichier en langage simple, pour quelqu’un qui n’est pas spécialiste : ce que c’est, qui l’a signé, ce qu’il peut faire (et les techniques MITRE ATT&CK correspondantes), avec qui il communique, ce qu’il embarque, quelles protections lui manquent, et un niveau d’attention justifié par des indices nommés (jamais une preuve). Programmes de tous systèmes, applications Android, scripts, archives.
+Explains a file in plain language, for a non-specialist: what it is, who signed it, what it can do (and the matching MITRE ATT&CK techniques), who it talks to, what it embeds, which protections it lacks, and an attention level justified by named clues (never a proof). Programs for every system, Android applications, scripts, archives.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 
 ```sh
-revelix explain cible
+revelix explain target
 ```
 
 <a id="guide"></a>
-### `guide` — Mode d’emploi
+### `guide` — How to proceed
 
-Que faire avec cette cible : suite d’outils conseillée selon son type.
+What to do with this target: the recommended sequence of tools for its type.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 
 ```sh
-revelix guide cible
+revelix guide target
 ```
 
 <a id="check"></a>
-### `check` — Vérifier des attentes
+### `check` — Check expectations
 
-Vérifie une liste d’attentes : chacune lance un outil (ou relit une preuve) et compare un champ de son résultat. Ex. [{"outil":"hardening","champ":"pie","op":"=","valeur":"oui"}]. Opérations : = != > >= < <= contient absent regex existe manque.
+Checks a list of expectations: each runs a tool (or reads back a piece of evidence) and compares a field of its result. E.g. [{"tool":"hardening","field":"PIE","op":"=","value":true}]. Operations: = != > >= < <= contains absent regex exists missing.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `checks` | valeur |  | liste JSON d’attentes {nom, outil, args, preuve, champ, op, valeur} |
-| `path` | string |  | fichier JSON contenant cette liste |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `checks` | value |  | JSON list of expectations {name, tool, args, evidence, field, op, value} |
+| `path` | string |  | JSON file containing this list |
 
 ```sh
-revelix check cible
+revelix check target
 ```
 
-## Connaissances
+## Knowledge
 
 <a id="evidence"></a>
-### `evidence` — Preuves ⭐
+### `evidence` — Evidence ⭐
 
-Relit une preuve (ev_…) par morceaux, ou liste les preuves de la cible.
+Reads back a piece of evidence (ev_…) in chunks, or lists the target's evidence.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `id` | string |  | identifiant ev_… |
-| `offset` | integer | `0` | décalage en caractères |
-| `size` | integer | `24000` | caractères |
-| `tool` | string |  | filtrer par outil |
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `limit` | integer | `40` | nombre |
+| `id` | string |  | ev_… identifier |
+| `offset` | integer | `0` | offset in characters |
+| `size` | integer | `24000` | characters |
+| `tool` | string |  | filter by tool |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `limit` | integer | `40` | count |
 
 ```sh
-revelix evidence cible
+revelix evidence target
 ```
 
 <a id="evidence_export"></a>
-### `evidence_export` — Exporter les preuves ✍️
+### `evidence_export` — Export the evidence ✍️
 
-Écrit un lot JSON de toutes les preuves, annotations et questions de la cible.
+Writes a JSON export of all the evidence, annotations and questions of the target.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `path` *(obligatoire)* | string |  | fichier de sortie |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `path` *(required)* | string |  | output file |
 
 ```sh
-revelix evidence_export cible --path …
+revelix evidence_export target --path …
 ```
 
 <a id="unknown"></a>
-### `unknown` — Questions ouvertes ⭐
+### `unknown` — Open questions ⭐
 
-Registre des questions non résolues : ajouter, résoudre, lister.
+Register of unresolved questions: add, resolve, list.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `add` | string |  | nouvelle question |
-| `id` | integer |  | question à mettre à jour |
-| `status` | `ouverte` · `résolue` · `abandonnée` |  | nouvel état |
-| `resolution` | string |  | réponse |
-| `evidence` | string |  | preuve ev_… |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `add` | string |  | new question |
+| `id` | integer |  | question to update |
+| `status` | `open` · `resolved` · `abandoned` |  | new state |
+| `resolution` | string |  | answer |
+| `evidence` | string |  | ev_… evidence |
 
 ```sh
-revelix unknown cible
+revelix unknown target
 ```
 
 <a id="progress"></a>
-### `progress` — Avancement
+### `progress` — Progress
 
-Où en est l’analyse de la cible : fonctions nommées, commentées, typées, preuves recueillies, questions ouvertes, plus grosses fonctions encore anonymes.
+Where the analysis of the target stands: functions named, commented, typed, evidence collected, open questions, largest functions still anonymous.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `limit` | integer | `15` | fonctions proposées |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `limit` | integer | `15` | functions suggested |
 
 ```sh
-revelix progress cible
+revelix progress target
 ```
 
 <a id="evidence_import"></a>
-### `evidence_import` — Importer des preuves ✍️
+### `evidence_import` — Import evidence ✍️
 
-Relit un lot JSON produit par evidence_export (même cible, reconnue par son empreinte) : annotations, questions et preuves.
+Reads back a JSON export produced by evidence_export (same target, recognized by its hash): annotations, questions and evidence.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `path` *(obligatoire)* | string |  | fichier JSON |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `path` *(required)* | string |  | JSON file |
 
 ```sh
-revelix evidence_import cible --path …
+revelix evidence_import target --path …
 ```
 
 <a id="forget"></a>
-### `forget` — Effacer des connaissances ✍️
+### `forget` — Erase knowledge ✍️
 
-Efface de la base locale les preuves, annotations, questions, signatures ou caches d’une cible (ou de toutes). Sans confirm=true, montre seulement ce qui serait effacé. La cible elle-même n’est jamais touchée.
+Erases from the local database the evidence, annotations, questions, signatures or caches of a target (or of all targets). Without confirm=true, only shows what would be erased. The target itself is never touched.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `target` | string |  | cible : chemin, identifiant (t1), nom ou empreinte ; par défaut la cible courante |
-| `what` | `evidence` · `notes` · `unknowns` · `signatures` · `journal` · `cache` · `all` | `"evidence"` | quoi |
-| `everything` | boolean | `false` | toutes les cibles |
-| `older_days` | integer |  | seulement ce qui date de plus de n jours (preuves, cache, questions, annotations) |
-| `confirm` | boolean | `false` | effacer pour de bon |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `what` | `evidence` · `notes` · `unknowns` · `signatures` · `journal` · `cache` · `all` | `"evidence"` | what to erase |
+| `everything` | boolean | `false` | all targets |
+| `older_days` | integer |  | only what is older than n days (evidence, cache, questions, annotations) |
+| `confirm` | boolean | `false` | erase for good |
 
 ```sh
-revelix forget cible --what evidence
+revelix forget target --what evidence
 ```
 
 <a id="evidence_compare"></a>
-### `evidence_compare` — Comparer deux lots de preuves
+### `evidence_compare` — Compare two evidence exports
 
-Compare deux lots écrits par evidence_export : preuves communes, ajoutées, disparues ou au résultat changé, annotations et questions.
+Compares two exports written by evidence_export: common evidence, added, removed or with a changed result, annotations and questions.
 
-| Paramètre | Type | Défaut | Description |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `first` *(obligatoire)* | string |  | premier lot JSON |
-| `second` *(obligatoire)* | string |  | second lot JSON |
-| `limit` | integer | `100` | nombre |
+| `first` *(required)* | string |  | first JSON export |
+| `second` *(required)* | string |  | second JSON export |
+| `limit` | integer | `100` | count |
 
 ```sh
 revelix evidence_compare --first … --second …

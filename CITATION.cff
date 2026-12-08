@@ -12,8 +12,8 @@ abstract: >-
   iOS, Python, WebAssembly, Go, firmware and 300+ file formats) from a single
   TypeScript engine, served as an MCP server for AI agents, a command line and a
   local web interface. It verifies code signatures, builds software bills of
-  materials, maps capabilities to MITRE ATT&CK and generates YARA rules, without
-  Java or Python.
+  materials, maps capabilities to MITRE ATT&CK, generates YARA rules and hunts
+  through logs with Sigma rules, without Java or Python.
 keywords:
   - reverse engineering
   - decompiler
@@ -22,5 +22,5 @@ keywords:
   - model context protocol
   - software bill of materials
 license: MIT
-version: 2.4.0
-date-released: "2026-12-02"
+version: 3.0.0
+date-released: "2026-12-08"

@@ -1,4 +1,4 @@
-// Analyse de code : découverte des fonctions, graphe de flot, références croisées, graphe d'appels.
+// Code analysis: function discovery, control flow graph, cross-references, call graph.
 import { Program } from './program.ts';
 import { decodeX86, newInsn, FLOW, x86Padding, x86Prologue, x86WeakPrologue, type X86Insn } from './x86.ts';
 import { Sleigh, type Lifted } from '../engines/sleigh/sleigh.ts';
@@ -9,25 +9,25 @@ import { stackRegister, keptRegisters } from '../engines/sleigh/languages.ts';
 import { recoverSwitch, type SwitchResult } from './switch.ts';
 import { pic32, pcThunkReg } from './pic32.ts';
 
-/** Marqueur : valeur lue dans un emplacement d'import. */
+/** Marker: value read in an import slot. */
 const IMP = -(2 ** 50);
 export const XK = { CALL: 1, JUMP: 2, COND: 3, READ: 4, WRITE: 5, ADDR: 6, PTR: 7 } as const;
-export const XK_NAME = ['', 'appel', 'saut', 'saut conditionnel', 'lecture', 'écriture', 'adresse', 'pointeur'];
+export const XK_NAME = ['', 'call', 'jump', 'conditional jump', 'read', 'write', 'address', 'pointer'];
 export interface Block { start: number; end: number; succ: number[]; kind: number; insns: number }
 export interface Func {
-  addr: number; name: string; blocks: Block[]; size: number; end: number; insns: number; calls: { site: number; target: number; next?: number; /** Saut terminal, pile restaurée. */ tail?: boolean; /** Cible calculée par registre. */ ind?: boolean }[]; icalls: number[]; tail: number[]; /** Appels après lesquels rien ne s'exécute, sans que l'appelé soit connu pour ne pas revenir. */ stops?: number[];
-  /** Fin déclarée (table d'exceptions, symbole), si connue. */
+  addr: number; name: string; blocks: Block[]; size: number; end: number; insns: number; calls: { site: number; target: number; next?: number; /** Tail jump, stack restored. */ tail?: boolean; /** Target computed through a register. */ ind?: boolean }[]; icalls: number[]; tail: number[]; /** Calls after which nothing executes, without the callee being known not to return. */ stops?: number[];
+  /** Declared end (exception table, symbol), if known. */
   range?: number;
   thunk?: number; noreturn: boolean; source: string; jumpTables: { at: number; targets: number[]; table?: number; esz?: number }[]; unresolved: number[];
-  /** Sauts indirects terminaux (appels virtuels en position finale). */
+  /** Indirect tail jumps (virtual calls in final position). */
   itails: number[]; isImport?: boolean;
 }
-export interface Step { len: number; flow: number; target: number; refs: [number, number][]; condTaken?: boolean; /** Emplacement d'import dont la valeur est appelée. */ imp?: number; /** Appel conditionnel (ARM). */ maybe?: boolean; /** Cible calculée par registre (auipc + jalr, GOT…). */ ind?: boolean }
+export interface Step { len: number; flow: number; target: number; refs: [number, number][]; condTaken?: boolean; /** Import slot whose value is called. */ imp?: number; /** Conditional call (ARM). */ maybe?: boolean; /** Target computed through a register (auipc + jalr, GOT…). */ ind?: boolean }
 
 const NORETURN = new Set(['ExitProcess', 'TerminateProcess_self', 'exit', '_exit', '_Exit', 'abort', 'quick_exit', '__stack_chk_fail', '__assert_fail', '__assert', '_assert', '_wassert', '__fortify_fail', '__chk_fail', 'longjmp', '_longjmp', 'siglongjmp', '__cxa_throw', '__cxa_rethrow', '__cxa_bad_cast', '__cxa_bad_typeid', '__cxa_throw_bad_array_new_length', '_CxxThrowException', '__CxxFrameHandler_throw', 'RaiseFailFastException', 'FatalExit', 'FatalAppExitA', 'FatalAppExitW', 'ExitThread', 'FreeLibraryAndExitThread', 'RtlExitUserThread', 'RtlFailFast', 'KeBugCheckEx', 'KeBugCheck', '__report_gsfailure', '__report_rangecheckfailure', '__fastfail', '_invalid_parameter_noinfo_noreturn', '_invoke_watson', 'terminate', '_ZSt9terminatev', '__terminate', 'err', 'errx', 'verr', 'verrx', '_Unwind_Resume', 'pthread_exit', 'execv', 'execve_noreturn', '__libc_start_main', '__libc_fatal', '__libc_init', '__android_log_assert', '__longjmp_chk','panic', '__rust_start_panic', 'rust_panic', 'rust_begin_unwind', '__assert_rtn', 'abort_with_payload', 'os_unfair_lock_assert_fail', 'runtime.throw', 'runtime.gopanic', 'runtime.panicIndex', 'runtime.panicSlice', 'runtime.goPanicIndex', 'runtime.morestack_noctxt_x', 'runtime.fatalthrow', 'runtime.fatal', 'runtime.panicmem', 'runtime.panicdivide', 'runtime.panicshift', 'runtime.goexit0', '__ubsan_handle_builtin_unreachable', 'objc_exception_throw', 'objc_exception_rethrow', 'swift_unexpectedError', 'swift_fatalError']);
 const NORETURN_RE = /^(core::panicking::|core::option::(unwrap|expect)_failed|core::result::unwrap_failed|alloc::alloc::handle_alloc_error|alloc::raw_vec::(capacity_overflow|handle_error)|core::slice::index::slice_(start|end|index)\w*_fail|std::process::(exit|abort)|std::sys::abort_internal|std::panicking::(begin_panic|rust_panic)|std::__throw_|std::terminate|__throw_|runtime\.(goPanic|panic(Slice|Index|IndexU)))/;
 
-/** Table de références compacte, triée à la demande. */
+/** Compact reference table, sorted on demand. */
 class XrefTable {
   from: Float64Array = new Float64Array(1 << 14); to: Float64Array = new Float64Array(1 << 14); kind: Uint8Array = new Uint8Array(1 << 14); n = 0;
   #byTo: Uint32Array | null = null; #byFrom: Uint32Array | null = null;
@@ -48,7 +48,7 @@ class XrefTable {
     for (; a < idx.length && key[idx[a]] < hi; a++) { const q = idx[a], l = out[out.length - 1]; if (l === undefined || this.from[l] !== this.from[q] || this.to[l] !== this.to[q] || this.kind[l] !== this.kind[q]) out.push(q); }
     return out;
   }
-  /** Retire les références ajoutées après la n-ième. */
+  /** Removes the references added after the n-th one. */
   truncate(n: number) { if (n < this.n) { this.n = n; this.#byTo = this.#byFrom = null; } }
   toRange(lo: number, hi = lo + 1) { this.#byTo ??= this.#sorted(this.to); return this.#range(this.#byTo, this.to, lo, hi).map((i) => ({ from: this.from[i], to: this.to[i], kind: this.kind[i] })); }
   fromRange(lo: number, hi = lo + 1) { this.#byFrom ??= this.#sorted(this.from); return this.#range(this.#byFrom, this.from, lo, hi).map((i) => ({ from: this.from[i], to: this.to[i], kind: this.kind[i] })); }
@@ -60,7 +60,7 @@ export class Analysis {
   readonly prog: Program;
   readonly funcs = new Map<number, Func>();
   readonly xrefs = new XrefTable();
-  /** Contexte de décodage par adresse (Thumb…). */
+  /** Decoding context per address (Thumb…). */
   readonly sleigh: Sleigh | null;
   warnings: string[] = [];
   ms = 0;
@@ -77,9 +77,9 @@ export class Analysis {
   #ptrSeen = new Set<number>();
   #lastTable: { table?: number; esz?: number } = {};
   #infer: boolean;
-  /** Code sans adresse absolue possible (ELF i386 indépendant de la position, sans relocation de texte). */
+  /** Code without any possible absolute address (position-independent i386 ELF, without text relocations). */
   #noAbs = false;
-  /** Base GOT d'un ELF i386 dynamique : ebx à l'entrée des stubs PLT. */
+  /** GOT base of a dynamic i386 ELF: ebx at the entry of PLT stubs. */
   #pltGot = 0;
   #thunks = new Map<number, number>();
 
@@ -88,8 +88,8 @@ export class Analysis {
     const fast = prog.arch.cpu === 'x86' || prog.arch.cpu === 'x64' || prog.arch.cpu === 'x16' || prog.arch.cpu === 'arm64';
     this.sleigh = fast ? null : Sleigh.get(prog.arch.lang);
     this.#infer = prog.arch.compiler !== 'golang' && !prog.segs.some((s) => /gopclntab/.test(s.name));
-    // ELF i386 indépendant de la position (bibliothèque, PIE) sans relocations de texte : aucune adresse absolue dans le code,
-    // un immédiat ou un déplacement n'est donc jamais une référence ; les accès passent par la base GOT (voir pic32.ts).
+    // Position-independent i386 ELF (library, PIE) without text relocations: no absolute address in the code,
+    // so an immediate or a displacement is never a reference; accesses go through the GOT base (see pic32.ts).
     const e = prog.elf;
     if (prog.arch.cpu === 'x86' && prog.format === 'ELF' && e && e.type === 3) {
       const textrel = e.dynamic.some((d) => d.tag === 22 || (d.tag === 30 && d.value & 4));
@@ -101,9 +101,9 @@ export class Analysis {
     if (this.sleigh && prog.arch.cpu === 'arm') this.#ctxThumb = this.sleigh.context({ ...prog.context, TMode: 1 });
   }
 
-  // ---------- Décodage unitaire ----------
+  // ---------- Single-instruction decoding ----------
   isThumb(a: number): boolean { return this.prog.thumb.has(a) || !!this.prog.context.TMode; }
-  /** Contextes de décodage propres à certaines adresses (blocs IT…). */
+  /** Decoding contexts specific to some addresses (IT blocks…). */
   readonly contexts: Contexts | null;
   step(a: number, thumb = false): Step | null {
     const p = this.prog, cpu = p.arch.cpu;
@@ -122,7 +122,7 @@ export class Analysis {
     if (cpu === 'arm64') return this.#stepA64(a);
     return this.#stepSleigh(a, thumb);
   }
-  // ----- ARM64 rapide -----
+  // ----- Fast ARM64 -----
   #adrp = new Float64Array(32).fill(NaN);
   #stepA64(a: number): Step | null {
     const s = this.prog.seg(a);
@@ -147,21 +147,21 @@ export class Analysis {
     else if ((w & 0x9f000000) >>> 0 === 0x10000000) { let imm = ((w >>> 29) & 3) | (((w >>> 5) & 0x7ffff) << 2); if (imm & 0x100000) imm -= 0x200000; st.refs.push([a + imm, XK.ADDR]); R[rd] = a + imm; return st; }
     else if ((w & 0xff000000) >>> 0 === 0x91000000) { const v = R[rn]; if (!Number.isNaN(v)) { const t = v + (((w >>> 10) & 0xfff) << ((w >>> 22) & 1 ? 12 : 0)); st.refs.push([t, XK.ADDR]); R[rd] = t; return st; } R[rd] = NaN; return st; }
     else if ((w & 0x3b000000) === 0x18000000) { const imm = (((w >>> 5) & 0x7ffff) << 13) >> 13; st.refs.push([a + imm * 4, XK.READ]); if (!(w & 0x04000000)) R[rd] = NaN; return st; }
-    else if ((w & 0x3b000000) === 0x39000000) { // ldr/str immédiat non signé
+    else if ((w & 0x3b000000) === 0x39000000) { // ldr/str unsigned immediate
       const v = R[rn], size = w >>> 30, simd = (w >>> 26) & 1, opc = (w >>> 22) & 3, sc = simd && opc & 2 ? 4 : size;
       const load = simd ? opc & 1 : opc !== 0;
       if (!Number.isNaN(v)) { const t = v + ((w >>> 10) & 0xfff) * 2 ** sc; st.refs.push([t, load ? XK.READ : XK.WRITE]); }
       if (load && !simd) R[rd] = NaN;
       return st;
     }
-    // Écriture d'un registre par une autre instruction : on oublie la page connue.
+    // A register written by another instruction: the known page is forgotten.
     if ((w & 0x1f000000) === 0x0b000000 || (w & 0x1f000000) === 0x0a000000 || (w & 0x1f800000) === 0x12800000 || (w & 0x1f000000) === 0x11000000 || (w & 0x1f800000) === 0x12000000 || (w & 0x1f800000) === 0x13000000 || (w & 0x3b200c00) === 0x38000000 || (w & 0x3b200c00) === 0x38200800 || (w & 0x1fe00000) === 0x1a800000 || (w & 0x1fe00000) === 0x1b000000) R[rd] = NaN;
     if ((w & 0x3a000000) === 0x28000000) { if (w & 0x400000 && !(w & 0x04000000)) { R[rd] = NaN; R[(w >>> 10) & 31] = NaN; } }
     return st;
   }
-  // ----- Générique par p-code, avec propagation de constantes -----
+  // ----- Generic through p-code, with constant propagation -----
   #regs = new Map<number, number>();
-  /** L'instruction ne pose-t-elle que la partie haute d'une adresse ? Son résultat n'est pas encore une référence. */
+  /** Does the instruction only set the high part of an address? Its result is not a reference yet. */
   #high(a: number): boolean {
     const p = this.prog, l = p.arch.lang;
     if (l.startsWith('RISCV')) { const w = p.num(a, 4), o = w & 0x7f; if (o === 0x17 || o === 0x37) return true; return (w & 3) === 1 && (w & 0xe003) === 0x6001; }
@@ -171,11 +171,11 @@ export class Analysis {
     if (l.startsWith('sparc')) return (p.num(a, 4) & 0xc1c00000) >>> 0 === 0x01000000;
     return false;
   }
-  /** Image basée à 0 : en dessous, il n'y a que des tables de l'éditeur de liens. */
+  /** Image based at 0: below, there are only linker tables. */
   #lowEnd = 0;
   #lifts = new Map<number, Lifted | null>();
   #fetch = (x: bigint, n: number) => { const o = this.prog.toOff(x); return o < 0 ? null : this.prog.read(o, n); };
-  /** Traduction en p-code d'une instruction, gardée un temps : une fonction est souvent relue plusieurs fois. */
+  /** P-code translation of an instruction, kept for a while: a function is often read several times. */
   #lift(a: number, thumb: boolean): Lifted | null {
     const k = thumb ? -a - 1 : a;
     let l = this.#lifts.get(k);
@@ -249,7 +249,7 @@ export class Analysis {
     for (const [k, v] of this.#fixed) this.#regs.set(k, v);
     if (entry !== undefined && this.#entryReg) this.#regs.set(this.#entryReg.space * 1e12 + this.#entryReg.off, entry);
   }
-  // ----- Registres de base imposés par l'ABI (TOC, gp, t9) -----
+  // ----- Base registers imposed by the ABI (TOC, gp, t9) -----
   #fixed = new Map<number, number>();
   #fixedNames: { name: string; val: number }[] = [];
   #entryReg: { space: number; off: number; size: number; name: string } | null = null;
@@ -290,7 +290,7 @@ export class Analysis {
       if (g) fix('gp', g);
     }
   }
-  /** Registres à valeur connue à l'entrée d'une fonction, pour le décompilateur. */
+  /** Registers with a known value at the entry of a function, for the decompiler. */
   tracked(f: Func): { name: string; val: number }[] {
     const out = this.#fixedNames.slice();
     if (this.#entryReg) out.push({ name: this.#entryReg.name, val: f.addr });
@@ -302,10 +302,10 @@ export class Analysis {
     return this.tracked({ addr: entry } as Func).map((x) => { const r = sl.registers.get(x.name)!; return { reg: { space: r.space, off: r.off, size: r.size }, val: BigInt(x.val) }; });
   }
   #kept?: { space: number; off: number; size: number }[];
-  /** Arêtes connues vers chaque adresse de la fonction en cours. */
+  /** Known edges to each address of the current function. */
   #edges = new Map<number, number>();
   #swSleigh?: Sleigh; #swCtx?: Uint32Array; #swCache = new Map<string, SwitchResult | null>();
-  /** Aiguillage reconnu par exécution partielle du p-code (tout processeur). */
+  /** Switch recognized by partial execution of the p-code (any processor). */
   #pcodeSwitch(at: number, entry: number, instrs: Map<number, Step>, ok: (t: number) => boolean, free: ((table: number, esz: number) => number) | undefined, tail: number): number[] {
     if (process.env.REVELIX_NO_PSW) return [];
     const p = this.prog, thumb = this.isThumb(entry), sl = this.sleigh ?? (this.#swSleigh ??= Sleigh.get(p.arch.lang));
@@ -315,7 +315,7 @@ export class Analysis {
     const before = this.#pathTo(at, entry, instrs);
     if (!before) return [];
     const path = [...before, at];
-    // Seule la dernière jonction du chemin compte : ce qui la précède n'est pas utilisé comme condition
+    // Only the last junction of the path counts: what precedes it is not used as a condition
     let hash = path.length, lastJoin = path.length - 1;
     for (const a of path) hash = (Math.imul(hash, 31) + a) | 0;
     while (lastJoin > 0 && (this.#edges.get(path[lastJoin]) ?? 0) < 2) lastJoin--;
@@ -341,14 +341,14 @@ export class Analysis {
     this.#lastTable = r.table !== undefined ? { table: r.table, esz: r.esz } : {};
     return t;
   }
-  /** Les dernières instructions ressemblent-elles à une lecture de table indexée ? */
+  /** Do the last instructions look like an indexed table read? */
   #tableLike(path: number[], lift: (a: number) => Lifted | null): boolean {
     let load = false, scale = false;
     for (const a of path.slice(-14)) {
       const l = lift(a), k = new Map<bigint, bigint>(), uq = this.sleigh?.uniqueSpace ?? -1;
       if (!l) return false;
       for (const o of l.ops) {
-        // Décalage porté par une valeur temporaire constante
+        // Offset carried by a constant temporary value
         if (o.op === OP.COPY && o.out!.space === uq && o.in[0].space === 0) k.set(o.out!.off, o.in[0].off);
         const c = o.in[1] && (o.in[1].space === 0 ? o.in[1].off : o.in[1].space === uq ? k.get(o.in[1].off) : undefined);
         if (o.op === OP.LOAD) load = true;
@@ -359,7 +359,7 @@ export class Analysis {
     return load && scale;
   }
 
-  // ---------- Découverte ----------
+  // ---------- Discovery ----------
   run(opts: AnalysisOptions = {}): this {
     const t0 = performance.now(), p = this.prog;
     this.#abiRegisters();
@@ -371,13 +371,13 @@ export class Analysis {
       if ((s.kind === 'import' || s.kind === 'func' || s.kind === 'export') && (NORETURN.has(s.name) || NORETURN.has(s.name.replace(/^_+/, '')) || NORETURN_RE.test(d))) this.#noret.add(s.addr);
     }
     for (const s of p.starts) if (p.isExec(s.addr)) this.#queue.push({ a: s.addr, src: s.source });
-    // Pointeurs relogés vers du code (vtables, tables de fonctions).
+    // Relocated pointers to code (vtables, function tables).
     const late: number[] = [];
     for (const [from, t] of p.ptrs) { this.xrefs.add(from, t, XK.PTR); if (p.isExec(t) && !this.#startSet.has(t)) late.push(t); }
     this.#drain(opts);
-    if (p.arch.cpu !== 'other' || p.ptrs.size) for (const t of late) if (!this.#covered(t) && this.#solid(t)) this.#queue.push({ a: t, src: 'pointeur' });
+    if (p.arch.cpu !== 'other' || p.ptrs.size) for (const t of late) if (!this.#covered(t) && this.#solid(t)) this.#queue.push({ a: t, src: 'pointer' });
     this.#drain(opts);
-    // Pointeurs bruts dans les données (binaires non relogeables)
+    // Raw pointers in the data (non-relocatable binaries)
     if (!p.ptrs.size && p.psize >= 4 && performance.now() < this.#deadline) this.#scanData();
     this.#drain(opts);
     this.#retryTables(opts);
@@ -389,7 +389,7 @@ export class Analysis {
     this.#lifts.clear();
     this.#swCache.clear();
     this.ms = performance.now() - t0;
-    if (performance.now() > this.#deadline) this.warnings.push(`Analyse interrompue après ${Math.round(this.ms)} ms (délai atteint) : résultats partiels.`);
+    if (performance.now() > this.#deadline) this.warnings.push(`Analysis interrupted after ${Math.round(this.ms)} ms (time limit reached): partial results.`);
     return this;
   }
   #drain(opts: AnalysisOptions) {
@@ -398,10 +398,10 @@ export class Analysis {
     while (this.#queue.length && this.funcs.size < max) {
       const { a, src } = this.#queue.pop()!;
       if (!this.funcs.has(a) && this.prog.isExec(a)) this.#function(a, src);
-      if ((++n & 0x3ff) === 0) { if (performance.now() > this.#deadline) return; opts.onProgress?.(this.funcs.size, this.funcs.size + this.#queue.length, 'fonctions'); }
+      if ((++n & 0x3ff) === 0) { if (performance.now() > this.#deadline) return; opts.onProgress?.(this.funcs.size, this.funcs.size + this.#queue.length, 'functions'); }
     }
   }
-  /** Réanalyse les fonctions qui continuaient après un appel reconnu depuis comme sans retour. */
+  /** Reanalyzes the functions that continued after a call since recognized as non-returning. */
   #refineNoReturn(opts: AnalysisOptions) {
     for (let pass = 0; pass < 60 && performance.now() < this.#deadline; pass++) {
       const redo: Func[] = [];
@@ -410,7 +410,7 @@ export class Analysis {
           if (c.next === undefined) continue;
           if (!this.#noret.has(c.target)) {
             const g = c.next !== f.addr ? this.funcs.get(c.next) : undefined;
-            if (g && !/prologue|pointeur|utilisateur/.test(g.source) && (f.range === undefined || /eh_frame|exidx|pdata|symtab|function_starts|export/.test(g.source)) && f.blocks.some((x) => c.next! >= x.start && c.next! < x.end)) { redo.push(f); break; }
+            if (g && !/prologue|pointer|user/.test(g.source) && (f.range === undefined || /eh_frame|exidx|pdata|symtab|function_starts|export/.test(g.source)) && f.blocks.some((x) => c.next! >= x.start && c.next! < x.end)) { redo.push(f); break; }
             continue;
           }
           const b = f.blocks.find((x) => c.site >= x.start && c.site < x.end);
@@ -420,22 +420,22 @@ export class Analysis {
       const before = this.#noret.size;
       for (const f of redo) { this.#uncover(f); this.funcs.delete(f.addr); this.#function(f.addr, f.source); }
       this.#drain(opts);
-      // Fonctions dont toutes les sorties mènent à des fonctions sans retour
+      // Functions whose every exit leads to non-returning functions
       if (this.#infer) for (const f of this.funcs.values()) if (!f.noreturn && !this.#noret.has(f.addr) && f.blocks.length && !f.unresolved.length && f.tail.length && f.tail.every((t) => this.#noret.has(t)) && !f.blocks.some((b) => b.kind === FLOW.RET || (b.kind === FLOW.JMPI && !b.succ.length))) { f.noreturn = true; this.#noret.add(f.addr); }
       for (const a of this.#noret) { const f = this.funcs.get(a); if (f) f.noreturn = true; }
       if (!redo.length && this.#noret.size === before) break;
     }
   }
   #bound = 0;
-  /** Bornes retenues par fonction, réutilisées si elle est réanalysée. */
+  /** Bounds kept per function, reused if it is reanalyzed. */
   #bounds = new Map<number, { end: number; extra: Set<number> }>();
   #log: number[] | null = null;
   #extra = new Set<number>();
   #refIndex: Float64Array = new Float64Array(0);
   #start(a: number) { if (!this.#startSet.has(a)) { this.#startSet.add(a); this.#log?.push(a); } }
-  /** Donnée référencée suivante : borne naturelle d'une table. */
+  /** Next referenced data: natural bound of a table. */
   #nextRef(t: number): number { const r = this.#refIndex; let lo = 0, hi = r.length; while (lo < hi) { const m = (lo + hi) >> 1; if (r[m] <= t) lo = m + 1; else hi = m; } let n = lo < r.length ? r[lo] : Infinity; for (const x of this.#extra) if (x > t && x < n) n = x; return n; }
-  /** Le saut indirect ressemble-t-il à un aiguillage par table ? */
+  /** Does the indirect jump look like a switch through a table? */
   #maybeTable(f: Func, at: number): boolean {
     const p = this.prog, blk = f.blocks.find((x) => at >= x.start && at < x.end), from = Math.max(blk?.start ?? at - 64, at - 64);
     if (p.arch.cpu === 'arm64') { for (let x = at - 4; x >= Math.max(f.addr, at - 80); x -= 4) { const w = p.num(x, 4) >>> 0; if ((w & 0x3b200c00) >>> 0 === 0x38200800 && !((w >>> 26) & 1)) return true; } return false; }
@@ -447,7 +447,7 @@ export class Analysis {
     for (let i = 0; i < e; i++) if ((d[i] === 0x63 || d[i] === 0x8b || d[i] === 0x03) && (d[i + 1] & 7) === 4 && d[i + 1] >> 6 !== 3 && (d[i + 2] & 0xc0) === 0x80) return true;
     return false;
   }
-  /** Tables de sauts sans borne explicite (match exhaustif) : bornées par la fonction suivante et les données voisines. */
+  /** Jump tables without an explicit bound (exhaustive match): bounded by the next function and the neighboring data. */
   #retryTables(opts: AnalysisOptions) {
     const cpu = this.prog.arch.cpu;
     if (cpu === 'x16') return;
@@ -461,7 +461,7 @@ export class Analysis {
         const f = this.funcs.get(sorted[i])!, sites = f.unresolved.concat(f.itails).filter((x) => this.#maybeTable(f, x));
         if (!sites.length) continue;
         let end = Infinity;
-        for (let k = i + 1; k < sorted.length; k++) if (!/prologue|pointeur|alignement/.test(this.funcs.get(sorted[k])!.source)) { end = sorted[k]; break; }
+        for (let k = i + 1; k < sorted.length; k++) if (!/prologue|pointer|alignment/.test(this.funcs.get(sorted[k])!.source)) { end = sorted[k]; break; }
         if (end === Infinity) { const sg = this.prog.seg(f.addr); end = sg ? sg.end : f.addr + 0x10000; }
         redo.push([f, Math.max(end, f.range ?? 0)]);
       }
@@ -470,7 +470,7 @@ export class Analysis {
         if (performance.now() > this.#deadline) break;
         let key = '';
         this.#extra = new Set();
-        // Essais à blanc : chaque passage révèle d'autres tables, qui bornent les précédentes
+        // Dry runs: each pass reveals other tables, which bound the previous ones
         for (let k = 0; k < 8; k++) {
           const n0 = this.xrefs.n, q0 = this.#queue.length;
           this.#log = [];
@@ -527,7 +527,7 @@ export class Analysis {
     return true;
   }
 
-  /** Opcodes x86 qui trahissent des données prises pour du code. */
+  /** x86 opcodes that betray data taken for code. */
   #odd(a: number): boolean {
     const cpu = this.prog.arch.cpu;
     if (cpu !== 'x64' && cpu !== 'x86') return false;
@@ -538,9 +538,9 @@ export class Analysis {
     if (cpu === 'x86' && (o === 0x62 || o === 0x63 || o === 0x06 || o === 0x07 || o === 0x0e || o === 0x16 || o === 0x17 || o === 0x1e || o === 0x1f || o === 0xd4 || o === 0xd5 || ((o === 0xc4 || o === 0xc5) && b[1] >> 6 !== 3))) return true;
     return o === 0xff && ((b[1] >> 3) & 7) === 7;
   }
-  /** Adresses de zones exécutables lues comme des données. */
+  /** Addresses of executable areas read as data. */
   #dataIn = new Set<number>();
-  /** Vérification approfondie d'un départ supposé : décodage linéaire jusqu'à une fin, sans anomalie. */
+  /** Thorough check of an assumed start: linear decoding up to an end, without anomaly. */
   #solid(a: number): boolean {
     for (let i = 0; i < 8; i++) if (this.#dataIn.has(a + i)) return false;
     if (!this.#plausible(a) || this.#looksTable(a)) return false;
@@ -560,7 +560,7 @@ export class Analysis {
     }
     return targets.every((t) => t >= x || starts.has(t));
   }
-  /** Suite d'adresses ou de décalages croissants : une table, pas du code. */
+  /** Sequence of increasing addresses or offsets: a table, not code. */
   #looksTable(a: number): boolean {
     const p = this.prog, size = p.imageEnd - p.imageBase;
     if (!p.read(a, 32)) return false;
@@ -574,7 +574,7 @@ export class Analysis {
     if (this.#ends.has(entry)) f.range = this.#ends.get(entry);
     this.funcs.set(entry, f);
     this.#startSet.add(entry);
-    // Symbole externe d'un objet : une fonction importée, sans code
+    // External symbol of an object: an imported function, without code
     if (p.seg(entry)?.name === '.extern') { f.isImport = true; f.source = 'extern'; if (this.#noret.has(entry)) f.noreturn = true; return; }
     const thumb = this.isThumb(entry), hard = this.#ends.get(entry) ?? Infinity;
     const starts = new Map<number, Block>(), insnAt = new Set<number>(), work = [entry], leaders = new Set<number>([entry]);
@@ -594,10 +594,10 @@ export class Analysis {
       let called = -1;
       while (!insnAt.has(a)) {
         if (++guard > 300_000) break;
-        // Fin connue de la fonction, ou début d'une autre : après un appel, c'est que cet appel ne revient pas
+        // Known end of the function, or start of another one: after a call, it means that this call does not return
         if (a !== entry && (a === hard || (this.#startSet.has(a) && this.funcs.has(a)))) { if (called >= 0 && a === hard) stopAt.add(called); else f.tail.push(a); break; }
         const s = this.step(a, thumb);
-        // Rien de lisible juste après un appel : cet appel ne revient pas
+        // Nothing readable right after a call: this call does not return
         if (!s) { if (called >= 0) stopAt.add(called); else f.unresolved.push(a); break; }
         called = (s.flow === FLOW.CALL || s.flow === FLOW.CALLI) && !s.maybe ? a : -1;
         insnAt.add(a);
@@ -616,7 +616,7 @@ export class Analysis {
           if (p.isExec(s.target)) {
             this.xrefs.add(a, s.target, XK.CALL);
             f.calls.push({ site: a, target: s.target, next: s.maybe ? undefined : next, ...(s.ind ? { ind: true } : {}) });
-            if (s.target !== next || !thumb) { if (!this.funcs.has(s.target)) { this.#start(s.target); if (thumb && p.arch.cpu === 'arm' && !p.thumb.has(s.target) && this.sleigh) p.thumb.add(s.target); this.#queue.push({ a: s.target, src: 'appel' }); } }
+            if (s.target !== next || !thumb) { if (!this.funcs.has(s.target)) { this.#start(s.target); if (thumb && p.arch.cpu === 'arm' && !p.thumb.has(s.target) && this.sleigh) p.thumb.add(s.target); this.#queue.push({ a: s.target, src: 'call' }); } }
             if (!s.maybe && this.#noret.has(s.target) || (s.target === next && (p.arch.cpu === 'arm' || p.arch.cpu === 'arm64' || ((p.arch.cpu === 'x64' || p.arch.cpu === 'x86') && !this.#getPc(next))))) { stopAt.add(a); break; }
           } else if (p.mapped(s.target)) this.xrefs.add(a, s.target, XK.CALL);
           a = next;
@@ -625,7 +625,7 @@ export class Analysis {
         if (s.flow === FLOW.CALLI) {
           f.icalls.push(a);
           const im = s.imp !== undefined && p.importAt.has(s.imp) ? [s.imp] as const : s.refs.find(([t, k]) => k === XK.READ && p.importAt.has(t));
-          // Entrée PLT : l'appel par registre est en fait un saut vers l'import
+          // PLT entry: the call through a register is in fact a jump to the import
           if (im && f.insns <= 4 && /^.(plt|iplt)/.test(p.seg(entry)?.name ?? '')) { this.xrefs.add(a, im[0], XK.JUMP); f.calls.push({ site: a, target: im[0], tail: true }); f.thunk = im[0]; f.tail.push(im[0]); break; }
           if (im) { this.xrefs.add(a, im[0], XK.CALL); f.calls.push({ site: a, target: im[0], next }); if (!s.maybe && this.#noret.has(im[0])) { stopAt.add(a); break; } }
           a = next;
@@ -634,7 +634,7 @@ export class Analysis {
         if (s.flow === FLOW.JMP) {
           if (p.isExec(s.target)) {
             this.xrefs.add(a, s.target, XK.JUMP);
-            if (tailOk(a, s.target)) { f.tail.push(s.target); f.calls.push({ site: a, target: s.target, tail: this.#cleanTail(a, entry, instrs), ...(s.ind ? { ind: true } : {}) }); if (!this.funcs.has(s.target)) { this.#start(s.target); this.#queue.push({ a: s.target, src: 'saut terminal' }); } }
+            if (tailOk(a, s.target)) { f.tail.push(s.target); f.calls.push({ site: a, target: s.target, tail: this.#cleanTail(a, entry, instrs), ...(s.ind ? { ind: true } : {}) }); if (!this.funcs.has(s.target)) { this.#start(s.target); this.#queue.push({ a: s.target, src: 'tail jump' }); } }
             else { leaders.add(s.target); work.push(s.target); }
           }
           break;
@@ -667,7 +667,7 @@ export class Analysis {
     this.#recheck(f, entry, hard, instrs, (t) => { if (!insnAt.has(t)) { leaders.add(t); work.push(t); } else leaders.add(t); edge(t); });
     if (!work.length) break;
     }
-    // Découpage en blocs de base
+    // Splitting into basic blocks
     const addrs = [...insnAt].sort((x, y) => x - y);
     let cur: Block | null = null;
     for (let i = 0; i < addrs.length; i++) {
@@ -695,7 +695,7 @@ export class Analysis {
     else if (this.#infer && !exits.length && f.tail.length && f.tail.every((t) => this.#noret.has(t)) && !f.unresolved.length) { f.noreturn = true; this.#noret.add(entry); }
   }
 
-  /** Toutes les arêtes de la fonction sont connues : les tables lues trop tôt sont relues. */
+  /** All the edges of the function are known: the tables read too early are read again. */
   #recheck(f: Func, entry: number, hard: number, instrs: Map<number, Step>, add: (t: number) => void) {
     for (const j of f.jumpTables) {
       const tg = this.#jumpTable(j.at, entry, hard, instrs);
@@ -714,7 +714,7 @@ export class Analysis {
       for (const t of new Set(tg)) { this.xrefs.add(at, t, XK.JUMP); add(t); }
     }
   }
-  /** x86 32 bits : accès [reg + déplacement] depuis une adresse connue (call suivant, get_pc_thunk, GOT des stubs PLT). */
+  /** 32-bit x86: [reg + displacement] access from a known address (next call, get_pc_thunk, GOT of PLT stubs). */
   #pic(f: Func, instrs: Map<number, Step>) {
     const p = this.prog, plt = this.#pltGot > 0 && /^\.(plt|iplt)/.test(p.seg(f.addr)?.name ?? '');
     let getsPc = false;
@@ -729,7 +729,7 @@ export class Analysis {
       if ((r.kind === XK.READ || r.kind === XK.WRITE) && p.isExec(r.to)) this.#dataIn.add(r.to);
       if (!r.via || !p.importAt.has(r.to) || f.calls.some((c) => c.site === r.at)) continue;
       if (r.via === 'call') { this.xrefs.add(r.at, r.to, XK.CALL); f.calls.push({ site: r.at, target: r.to, next: r.at + r.len }); continue; }
-      // jmp [ebx + emplacement] : stub PLT (ou saut terminal) vers l'import
+      // jmp [ebx + slot]: PLT stub (or tail jump) to the import
       this.xrefs.add(r.at, r.to, XK.JUMP);
       const stub = plt && f.insns <= 4;
       f.calls.push({ site: r.at, target: r.to, tail: true });
@@ -738,21 +738,25 @@ export class Analysis {
     }
   }
   #thunkReg(t: number): number { let r = this.#thunks.get(t); if (r === undefined) { r = pcThunkReg(this.prog.read(t, 4)); this.#thunks.set(t, r); } return r; }
-  /** x86 : « call suivant » servant à lire le compteur ordinal (pop reg, add [esp], mov reg,[esp]). */
+  /** x86: “call next” used to read the instruction pointer (pop reg, add [esp], mov reg,[esp]). */
   #readsPc(a: number): boolean { const p = this.prog, c = p.arch.cpu; return c === 'x86' || c === 'x64' ? this.#getPc(a) : p.arch.lang.startsWith('PowerPC') && (p.num(a, 4) & 0xfc1fffff) >>> 0 === 0x7c0802a6; }
   #getPc(a: number): boolean { const b = this.prog.read(a, 4); if (!b) return true; const o = b[0] >= 0x40 && b[0] <= 0x4f && this.prog.arch.cpu === 'x64' ? b[1] : b[0]; return (o >= 0x58 && o <= 0x5f) || o === 0x81 || o === 0x83 || o === 0x8b || o === 0x8f; }
-  /** Travail des recherches de chemin, par fonction : borné, pour qu'une fonction géante (binaire abîmé, débuts de
-   *  fonctions perdus) ne coûte pas des minutes ; au-delà, les heuristiques locales prennent le relais. */
+  /**
+   * Work of the path searches, per function: bounded, so that a giant function (damaged binary, lost function
+   *  starts) does not cost minutes; beyond it, the local heuristics take over.
+   */
   #pathWork = new Map<number, number>();
-  /** Travail total des recherches de chemin : node.exe (98 000 fonctions) en demande 5,5 millions ; au-delà de 60 millions
-   *  (binaire abîmé), les heuristiques locales suffisent et l'analyse le signale. */
+  /**
+   * Total work of the path searches: node.exe (98,000 functions) needs 5.5 million; beyond 60 million
+   *  (damaged binary), the local heuristics are enough and the analysis reports it.
+   */
   #pathTotal = 0;
   #pathCapped = false;
-  /** Plus court chemin connu de l'entrée à une adresse (exclue). */
+  /** Shortest known path from the entry to an address (excluded). */
   #pathTo(site: number, entry: number, instrs: Map<number, Step>): number[] | null {
     const spent = this.#pathWork.get(entry) ?? 0;
     if (spent > 5_000_000 || this.#pathTotal > 60_000_000) {
-      if (!this.#pathCapped) { this.#pathCapped = true; this.warnings.push('Recherche de chemins plafonnée (code anormalement enchevêtré, binaire peut-être abîmé) : décalages de pile et aiguillages estimés localement pour la suite.'); }
+      if (!this.#pathCapped) { this.#pathCapped = true; this.warnings.push('Path search capped (abnormally tangled code, binary possibly damaged): stack offsets and switches estimated locally from here on.'); }
       return null;
     }
     const prev = new Map<number, number>([[entry, -1]]), q = [entry], tables = this.funcs.get(entry)?.jumpTables;
@@ -766,7 +770,7 @@ export class Analysis {
     return path.reverse();
   }
   #spReg?: { space: number; off: number } | null;
-  /** Décalage de la pile à une adresse, calculé sur le p-code le long d'un chemin (tout processeur). */
+  /** Stack offset at an address, computed on the p-code along a path (any processor). */
   #spDelta(site: number, entry: number, instrs: Map<number, Step>, thumb: boolean): number | null {
     const sl = this.sleigh, p = this.prog, cpu = p.arch.cpu;
     if (!sl && cpu !== 'x64' && cpu !== 'x86' && cpu !== 'arm64') return null;
@@ -778,7 +782,7 @@ export class Analysis {
     if (cpu === 'x64' || cpu === 'x86') return spX86(p, path);
     if (cpu === 'arm64') return spA64(p, path);
     if (!sl || !sp) return null;
-    // Valeurs abstraites : [1, d] = pile d'entrée + d ; [0, c] = constante
+    // Abstract values: [1, d] = entry stack + d; [0, c] = constant
     type V = [number, number] | undefined;
     const regs = new Map<number, V>(), mem = new Map<number, V>(), key = (v: any) => v.space * 1e9 + Number(v.off), bits = p.psize * 8;
     regs.set(sp.space * 1e9 + sp.off, [1, 0]);
@@ -808,7 +812,7 @@ export class Analysis {
     const v = regs.get(sp.space * 1e9 + sp.off);
     return v && v[0] === 1 ? v[1] : null;
   }
-  /** Vrai si la pile semble rendue avant un saut terminal (sinon c'est un fragment de la même fonction). */
+  /** True if the stack seems restored before a tail jump (otherwise it is a fragment of the same function). */
   #cleanTail(site: number, entry: number, instrs: Map<number, Step>): boolean {
     const p = this.prog, cpu = p.arch.cpu;
     const exact = this.#spDelta(site, entry, instrs, this.isThumb(entry));
@@ -818,7 +822,7 @@ export class Analysis {
     if (cpu === 'x64' || cpu === 'x86') {
       const op = (a: number) => { const b = p.read(a, 8); if (!b) return { o: 0, m: 0 }; let i = 0; while (i < 3 && ((cpu === 'x64' && b[i] >= 0x40 && b[i] <= 0x4f) || b[i] === 0xf3 || b[i] === 0xf2)) i++; return { o: b[i], m: b[i + 1] }; };
       for (const a of prev) { const { o, m } = op(a); if ((o >= 0x58 && o <= 0x5f) || o === 0xc9 || ((o === 0x83 || o === 0x81) && m === 0xc4) || (o === 0x8d && m === 0x65) || (o === 0x8b && m === 0xe5)) return true; }
-      // Fonction sans cadre : aucune réservation au début
+      // Frameless function: no reservation at the start
       let a = entry;
       for (let i = 0; i < 6; i++) { const st = instrs.get(a); if (!st) break; const { o, m } = op(a); if ((o >= 0x50 && o <= 0x57) || ((o === 0x83 || o === 0x81) && m === 0xec)) return false; a += st.len; if (a > site) break; }
       return true;
@@ -831,12 +835,12 @@ export class Analysis {
     return false;
   }
 
-  /** Récupère les cibles d'un saut indirect (switch). */
+  /** Gets the targets of an indirect jump (switch). */
   #jumpTable(at: number, entry: number, hard: number, instrs: Map<number, Step>): number[] {
     const p = this.prog, cpu = p.arch.cpu;
     this.#lastTable = {};
     const inFn = (t: number) => p.isExec(t) && t >= entry - 0x10000 && (hard === Infinity ? t < entry + 0x100000 : t >= entry && t < hard);
-    // Références de données des ~14 instructions précédentes
+    // Data references of the ~14 previous instructions
     const prev: number[] = [];
     for (let a = at - 1, n = 0; a > at - 160 && n < 18; a--) if (instrs.has(a)) { prev.push(a); n++; }
     const refs: number[] = [];
@@ -852,7 +856,7 @@ export class Analysis {
     const okT = (t: number) => inFn(t) && this.#validTarget(t) && (!bound || limit > 0 || (t >= entry && t < bound));
     const freeT = bound ? (t: number, esz: number) => Math.min(512, Math.max(0, Math.floor((this.#nextRef(t) - t) / esz))) : undefined;
     const ok = (o: number[]) => o.length >= 2 || (limit > 0 && o.length === limit);
-    // Sans borne : on attend de connaître les fonctions et données voisines
+    // No bound: wait until the neighboring functions and data are known
     const more = (): number[] => (bound && this.#maybeTable(this.funcs.get(entry)!, at) ? this.#pcodeSwitch(at, entry, instrs, okT, freeT, 120) : []);
     if (!limit && !bound && (cpu === 'x64' || cpu === 'arm64')) return [];
     const room = (t: number, esz: number) => (loose ? Math.min(512, Math.max(0, Math.floor((this.#nextRef(t) - t) / esz))) : max);
@@ -863,7 +867,7 @@ export class Analysis {
     if (cpu === 'x64') {
       const sw = this.#x64Switch(at, instrs);
       if (sw) {
-        // Index intermédiaire (MSVC) : la borne porte sur la table d'octets
+        // Intermediate index (MSVC): the bound applies to the byte table
         let lim = limit;
         if (sw.bytes && limit) { let hi = -1; for (let i = 0; i < limit && i < 4096; i++) hi = Math.max(hi, p.num(sw.bytes + i, 1)); lim = hi + 1; }
         const free = !lim && loose, n = lim > 0 ? lim : free ? room(sw.table, 4) : 0;
@@ -874,9 +878,9 @@ export class Analysis {
       }
       for (const t of refs) {
         if (!p.initialized(t)) continue;
-        const a = inB(collect((i) => t + p.i32(t + i * 4), room(t, 4))); // GCC/Clang : relatif à la table
+        const a = inB(collect((i) => t + p.i32(t + i * 4), room(t, 4))); // GCC/Clang: relative to the table
         if (ok(a)) { at_(t, 4); return a; }
-        const b = inB(collect((i) => p.imageBase + p.num(t + i * 4, 4), room(t, 4))); // MSVC : RVA
+        const b = inB(collect((i) => p.imageBase + p.num(t + i * 4, 4), room(t, 4))); // MSVC: RVA
         if (ok(b)) { at_(t, 4); return b; }
         const c = inB(collect((i) => p.ptr(t + i * 8), room(t, 8)));
         if (ok(c)) { at_(t, 8); return c; }
@@ -896,7 +900,7 @@ export class Analysis {
       return more();
     }
     if (cpu === 'arm' && !this.isThumb(entry) && (p.num(at, 4) & 0x0fe0f010) >>> 0 === 0x0080f000) {
-      // add pc, rB, rX : décalages relatifs à la table, qui suit presque toujours l'instruction
+      // add pc, rB, rX: offsets relative to the table, which almost always follows the instruction
       for (const t of [...refs.filter((x) => p.isExec(x)), at + 4]) {
         if (!p.initialized(t) || t % 4) continue;
         const o: number[] = [];
@@ -920,7 +924,7 @@ export class Analysis {
     }
     return [];
   }
-  /** Suite « lea ; movsxd/mov ; add ; jmp reg » d'un aiguillage x86-64, même si la base est posée loin en amont. */
+  /** “lea ; movsxd/mov ; add ; jmp reg” sequence of an x86-64 switch, even if the base is set far upstream. */
   #x64Switch(at: number, instrs: Map<number, Step>): { table: number; base: number; bytes?: number } | null {
     const p = this.prog, dec = (a: number) => { const b = p.read(a, 15); if (!b) return null; let i = 0; while (i < 3 && (b[i] === 0x66 || b[i] === 0xf2 || b[i] === 0xf3 || b[i] === 0x3e)) i++; const rex = b[i] >= 0x40 && b[i] <= 0x4f ? b[i++] : 0; const m = b[i + 1], mod = m >> 6, rm = m & 7, reg = ((m >> 3) & 7) | ((rex & 4) << 1), sib = mod !== 3 && rm === 4 ? b[i + 2] : -1; return { b, i, rex, o: b[i], m, mod, rm: rm | ((rex & 1) << 3), reg, sib, base: sib >= 0 ? (sib & 7) | ((rex & 1) << 3) : rm | ((rex & 1) << 3), idx: sib >= 0 ? ((sib >> 3) & 7) | ((rex & 2) << 2) : -1, scale: sib >= 0 ? sib >> 6 : 0, disp: (k: number) => b[k] | (b[k + 1] << 8) | (b[k + 2] << 16) | (b[k + 3] << 24) }; };
     const j = dec(at);
@@ -946,10 +950,10 @@ export class Analysis {
     for (let q = found + 1; q < back.length; q++) { const d = dec(back[q]); if (!d) break; if (d.o === 0x0f && d.b[d.i + 1] === 0xb6) { const m = d.b[d.i + 2], sib = d.b[d.i + 3], rd = ((m >> 3) & 7) | ((d.rex & 4) << 1); if (rd === ix && (m & 7) === 4 && m >> 6 === 2) { const base = (sib & 7) | ((d.rex & 1) << 3), v = base === tr ? bv : lea(base, back[q]); if (v !== null) bytes = v + d.disp(d.i + 4); } break; } }
     return { table, base: bv, bytes };
   }
-  /** Suite « ldr(b|h|sw) ; add ; br » d'un aiguillage AArch64. */
+  /** “ldr(b|h|sw) ; add ; br” sequence of an AArch64 switch. */
   #a64Switch(at: number, instrs: Map<number, Step>): { table: number; base: number; size: number; shift: number; signed: boolean } | null {
     const p = this.prog, W = (a: number) => p.num(a, 4) >>> 0;
-    // Instruction qui définit un registre, en remontant les adresses décodées
+    // Instruction that defines a register, going back through the decoded addresses
     const def = (reg: number, from: number): [number, number] | null => { for (let a = from - 4, n = 0; n < 40 && a >= 0; a -= 4, n++) { if (!instrs.has(a)) { if (n > 24) return null; continue; } const w = W(a); if ((w & 31) === reg && !this.#a64NoDef(w)) return [a, w]; } return null; };
     const addrOf = (reg: number, from: number, depth = 0): number | null => {
       const d = def(reg, from);
@@ -972,7 +976,7 @@ export class Analysis {
     for (const [bReg, tReg] of [[x, y], [y, x]]) { const l = load(tReg, a); if (!l) continue; const base = addrOf(bReg, a); if (base !== null) return { ...l, base, shift: sh, signed: l.signed || (l.size === 4 && base === l.table) || ((w & 0xffe00000) >>> 0 === 0x8b200000 && ((w >>> 13) & 7) >= 4) }; }
     return null;
   }
-  /** Instructions dont les bits 0-4 ne désignent pas un registre écrit. */
+  /** Instructions whose bits 0-4 do not designate a written register. */
   #a64NoDef(w: number): boolean {
     const top = w >>> 26;
     if (top === 5 || top === 0x25 || (w & 0xfe000000) >>> 0 === 0x54000000 || (w & 0x7e000000) >>> 0 === 0x34000000 || (w & 0x7e000000) >>> 0 === 0x36000000 || (w & 0xfe000000) >>> 0 === 0xd6000000 || (w & 0xff000000) >>> 0 === 0xd5000000 || (w & 0xff000000) >>> 0 === 0xd4000000) return true;
@@ -981,7 +985,7 @@ export class Analysis {
     return false;
   }
   #validTarget(t: number): boolean { const s = this.step(t, false); return this.prog.arch.cpu === 'arm' ? true : !!s; }
-  /** Borne d'un switch : dernier « cmp reg, imm » suivi d'un saut « au-dessus ». */
+  /** Bound of a switch: last “cmp reg, imm” followed by an “above” jump. */
   #switchBound(prev: number[]): number {
     const p = this.prog, cpu = p.arch.cpu;
     if (cpu === 'x64' || cpu === 'x86') {
@@ -1002,7 +1006,7 @@ export class Analysis {
     return 0;
   }
 
-  /** Cherche des pointeurs de code dans les données. */
+  /** Looks for code pointers in the data. */
   #scanData() {
     const p = this.prog, n = p.psize;
     for (const s of p.segs) {
@@ -1016,11 +1020,11 @@ export class Analysis {
         const tg = p.seg(t);
         if (!tg || tg.name === 'HEADER') continue;
         this.xrefs.add(s.start + o, t, XK.PTR);
-        if (tg.x && !this.#covered(t) && !this.#ptrSeen.has(t)) { this.#ptrSeen.add(t); if (p.arch.cpu === 'arm' && a % 2) p.thumb.add(t); if (this.#solid(t)) this.#queue.push({ a: t, src: 'pointeur' }); }
+        if (tg.x && !this.#covered(t) && !this.#ptrSeen.has(t)) { this.#ptrSeen.add(t); if (p.arch.cpu === 'arm' && a % 2) p.thumb.add(t); if (this.#solid(t)) this.#queue.push({ a: t, src: 'pointer' }); }
       }
     }
   }
-  /** Parcourt le code non couvert à la recherche de prologues. */
+  /** Walks the uncovered code looking for prologues. */
   #scanGaps(opts: AnalysisOptions) {
     const p = this.prog, x86 = p.arch.cpu === 'x86' || p.arch.cpu === 'x64';
     for (const s of p.execSegs) {
@@ -1037,7 +1041,7 @@ export class Analysis {
           const pro = x86Prologue(s.data, o, p.arch.bits);
           const weak = pro && p.arch.cpu === 'x86' && x86WeakPrologue(s.data, o);
           if ((weak ? (afterPad || a % 16 === 0) && this.#solid(a) : pro ? this.#plausible(a) && !this.#dataIn.has(a) : afterPad && a % 16 === 0 && this.#solid(a))) {
-            this.#queue.push({ a, src: pro ? 'prologue' : 'alignement' });
+            this.#queue.push({ a, src: pro ? 'prologue' : 'alignment' });
             this.#drain(opts);
             if (c[o]) continue;
           }
@@ -1068,8 +1072,8 @@ export class Analysis {
     }
   }
   #thumbUse?: boolean;
-  /** Le programme contient-il vraiment du code Thumb ? */
-  #usesThumb(): boolean { return (this.#thumbUse ??= !!this.prog.context.TMode || (() => { let t = 0, n = 0; for (const f of this.funcs.values()) { if (/prologue|pointeur/.test(f.source)) continue; n++; if (this.isThumb(f.addr)) t++; } return n ? t / n > 0.02 : this.prog.thumb.size > 0; })()); }
+  /** Does the program really contain Thumb code? */
+  #usesThumb(): boolean { return (this.#thumbUse ??= !!this.prog.context.TMode || (() => { let t = 0, n = 0; for (const f of this.funcs.values()) { if (/prologue|pointer/.test(f.source)) continue; n++; if (this.isThumb(f.addr)) t++; } return n ? t / n > 0.02 : this.prog.thumb.size > 0; })()); }
   #finish() {
     const p = this.prog;
     for (const f of this.funcs.values()) {
@@ -1086,17 +1090,17 @@ export class Analysis {
   }
   #ensureSorted() { return (this.#sorted ??= [...this.funcs.keys()].sort((a, b) => a - b)); }
 
-  /** Cibles d'un aiguillage, en s'arrêtant à la table de données suivante. */
+  /** Targets of a switch, stopping at the next data table. */
   switchTargets(j: Func['jumpTables'][0]): number[] {
     if (j.table === undefined || !j.esz || this.prog.isExec(j.table)) return j.targets;
     let n = j.targets.length;
     for (const x of this.xrefs.toRange(j.table + j.esz, j.table + j.esz * n)) if (x.kind === XK.ADDR || x.kind === XK.READ) { n = Math.max(1, Math.floor((x.to - j.table) / j.esz)); break; }
     return j.targets.slice(0, n);
   }
-  /** Définit manuellement une fonction. */
-  define(a: number): Func { if (!this.funcs.has(a)) { this.#function(a, 'utilisateur'); this.#drain({}); this.#finish(); } return this.funcs.get(a)!; }
+  /** Defines a function manually. */
+  define(a: number): Func { if (!this.funcs.has(a)) { this.#function(a, 'user'); this.#drain({}); this.#finish(); } return this.funcs.get(a)!; }
   noreturn(a: number) { return this.#noret.has(a); }
-  /** Fonction contenant l'adresse. */
+  /** Function containing the address. */
   containing(a: number): Func | undefined {
     const exact = this.funcs.get(a);
     if (exact) return exact;
@@ -1104,12 +1108,12 @@ export class Analysis {
     let lo = 0, hi = s.length - 1, k = -1;
     while (lo <= hi) { const m = (lo + hi) >> 1; if (s[m] <= a) { k = m; lo = m + 1; } else hi = m - 1; }
     for (let i = k, n = 0; i >= 0 && n < 24; i--, n++) { const f = this.funcs.get(s[i])!; if (a < f.end && f.blocks.some((b) => a >= b.start && a < b.end)) return f; }
-    // Fragments éloignés
+    // Distant fragments
     return undefined;
   }
   get list(): Func[] { return this.#ensureSorted().map((a) => this.funcs.get(a)!); }
   display(f: Func): string { return demangle(f.name) ?? f.name; }
-  /** Nom d'affichage d'une adresse (fonction, symbole, import). */
+  /** Display name of an address (function, symbol, import). */
   nameOf(a: number): string {
     const f = this.funcs.get(a);
     if (f) return this.display(f);
@@ -1121,7 +1125,7 @@ export class Analysis {
   cyclomatic(f: Func): number { const e = f.blocks.reduce((n, b) => n + b.succ.length, 0); return Math.max(1, e - f.blocks.length + 2); }
   coverage() { let code = 0, total = 0; for (const s of this.prog.execSegs) { const c = this.#cover.get(s.start); total += s.data.length; if (c) for (let i = 0; i < s.data.length; i++) if (c[i]) code++; } return { code, total, percent: total ? (code * 100) / total : 0 }; }
 }
-/** Décalage de pile x86 le long d'un chemin ; null si une opération n'est pas suivie. */
+/** x86 stack offset along a path; null if an operation is not tracked. */
 function spX86(p: Program, path: number[]): number | null {
   const w = p.psize, b64 = w === 8, st = new Map<number, number>();
   let sp: number | null = 0, fp: number | null = null;
@@ -1156,14 +1160,14 @@ function spX86(p: Program, path: number[]): number | null {
   }
   return sp;
 }
-/** Décalage de pile AArch64 le long d'un chemin. */
+/** AArch64 stack offset along a path. */
 function spA64(p: Program, path: number[]): number | null {
   let sp: number | null = 0, fp: number | null = null;
   const st = new Map<number, number | null>();
   for (const a of path) {
     const w = p.num(a, 4) >>> 0, rd = w & 31, rn = (w >>> 5) & 31;
     const imm12 = ((w >>> 10) & 0xfff) << ((w >>> 22) & 1 ? 12 : 0);
-    if ((w & 0xff800000) >>> 0 === 0x91000000 || (w & 0xff800000) >>> 0 === 0xd1000000) { // add / sub immédiat 64 bits
+    if ((w & 0xff800000) >>> 0 === 0x91000000 || (w & 0xff800000) >>> 0 === 0xd1000000) { // 64-bit add / sub immediate
       const v: number | null = rn === 31 ? sp : rn === 29 ? fp : null, r: number | null = v === null ? null : (w >>> 30) & 1 ? v - imm12 : v + imm12;
       if (rd === 31) sp = r; else if (rd === 29) fp = r;
     } else if ((w & 0xff8003ff) >>> 0 === 0x910003ff) sp = null;
@@ -1176,11 +1180,11 @@ function spA64(p: Program, path: number[]): number | null {
         if (mode === 1) sp += im;
       } else if (load && !simd && (r1 === 29 || r2 === 29)) fp = null;
       else if (rn === 31 && mode !== 2) sp = null;
-    } else if ((w & 0x3b200000) >>> 0 === 0x38000000 && (w & 0x400) && rn === 31) { // ldr / str pré ou post-indexé
+    } else if ((w & 0x3b200000) >>> 0 === 0x38000000 && (w & 0x400) && rn === 31) { // pre- or post-indexed ldr / str
       const im = ((w >>> 12) & 0x1ff) << 23 >> 23;
       if (sp !== null) sp += im;
     } else if ((w & 0xffe0ffe0) >>> 0 === 0xaa0003e0 && rd === 29) fp = null;
-    else if ((w & 0x1f000000) === 0x0b000000 && rd === 31 && (w & 0x00200000)) sp = null; // add/sub étendu sur sp
+    else if ((w & 0x1f000000) === 0x0b000000 && rd === 31 && (w & 0x00200000)) sp = null; // extended add/sub on sp
     else if ((w & 0x7f800000) >>> 0 === 0x12000000 + 0 && rd === 31) sp = null;
   }
   return sp;

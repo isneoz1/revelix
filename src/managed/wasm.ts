@@ -1,6 +1,7 @@
-// WebAssembly : lecture complète (MVP, SIMD, threads, GC, exceptions, mémoire 64), WAT et pseudo-code structuré.
+// WebAssembly: complete reading (MVP, SIMD, threads, GC, exceptions, memory64), WAT and structured pseudo-code.
 import { Cursor } from '../util/bin.ts';
 import { demangle } from '../native/demangle.ts';
+import { cutText } from '../util/cut.ts';
 
 const NUM = 'i32.eqz i32.eq i32.ne i32.lt_s i32.lt_u i32.gt_s i32.gt_u i32.le_s i32.le_u i32.ge_s i32.ge_u i64.eqz i64.eq i64.ne i64.lt_s i64.lt_u i64.gt_s i64.gt_u i64.le_s i64.le_u i64.ge_s i64.ge_u f32.eq f32.ne f32.lt f32.gt f32.le f32.ge f64.eq f64.ne f64.lt f64.gt f64.le f64.ge i32.clz i32.ctz i32.popcnt i32.add i32.sub i32.mul i32.div_s i32.div_u i32.rem_s i32.rem_u i32.and i32.or i32.xor i32.shl i32.shr_s i32.shr_u i32.rotl i32.rotr i64.clz i64.ctz i64.popcnt i64.add i64.sub i64.mul i64.div_s i64.div_u i64.rem_s i64.rem_u i64.and i64.or i64.xor i64.shl i64.shr_s i64.shr_u i64.rotl i64.rotr f32.abs f32.neg f32.ceil f32.floor f32.trunc f32.nearest f32.sqrt f32.add f32.sub f32.mul f32.div f32.min f32.max f32.copysign f64.abs f64.neg f64.ceil f64.floor f64.trunc f64.nearest f64.sqrt f64.add f64.sub f64.mul f64.div f64.min f64.max f64.copysign i32.wrap_i64 i32.trunc_f32_s i32.trunc_f32_u i32.trunc_f64_s i32.trunc_f64_u i64.extend_i32_s i64.extend_i32_u i64.trunc_f32_s i64.trunc_f32_u i64.trunc_f64_s i64.trunc_f64_u f32.convert_i32_s f32.convert_i32_u f32.convert_i64_s f32.convert_i64_u f32.demote_f64 f64.convert_i32_s f64.convert_i32_u f64.convert_i64_s f64.convert_i64_u f64.promote_f32 i32.reinterpret_f32 i64.reinterpret_f64 f32.reinterpret_i32 f64.reinterpret_i64 i32.extend8_s i32.extend16_s i64.extend8_s i64.extend16_s i64.extend32_s'.split(' ');
 const MEM = 'i32.load i64.load f32.load f64.load i32.load8_s i32.load8_u i32.load16_s i32.load16_u i64.load8_s i64.load8_u i64.load16_s i64.load16_u i64.load32_s i64.load32_u i32.store i64.store f32.store f64.store i32.store8 i32.store16 i64.store8 i64.store16 i64.store32'.split(' ');
@@ -45,7 +46,7 @@ export class Wasm {
 
   constructor(b: Uint8Array) {
     this.buf = Buffer.isBuffer(b) ? b : Buffer.from(b.buffer, b.byteOffset, b.byteLength);
-    if (this.buf.readUInt32LE(0) !== 0x6d736100) throw new Error('Signature WebAssembly absente');
+    if (this.buf.readUInt32LE(0) !== 0x6d736100) throw new Error('WebAssembly signature missing');
     this.version = this.buf.readUInt16LE(4); this.layer = this.buf.readUInt16LE(6);
     if (this.layer === 1) { this.#component(); return; }
     const NAMES = ['custom', 'type', 'import', 'function', 'table', 'memory', 'global', 'export', 'start', 'element', 'code', 'data', 'datacount', 'tag', 'stringref'];
@@ -54,9 +55,9 @@ export class Wasm {
     while (p < this.buf.length) {
       const c = new Cursor(this.buf, true); c.pos = p;
       const id = c.ru8(), size = this.#u(c), off = c.pos, end = off + size;
-      if (end > this.buf.length) { this.warnings.push(`section ${NAMES[id] ?? id} tronquée`); break; }
+      if (end > this.buf.length) { this.warnings.push(`section ${NAMES[id] ?? id} truncated`); break; }
       this.sections.push({ id, name: NAMES[id] ?? `#${id}`, off, size });
-      try { this.#section(id, c, end, fnTypes); } catch (e: any) { this.warnings.push(`section ${NAMES[id] ?? id} : ${e.message}`); }
+      try { this.#section(id, c, end, fnTypes); } catch (e: any) { this.warnings.push(`section ${NAMES[id] ?? id}: ${e.message}`); }
       p = end;
     }
     for (const e of this.exports) { if (e.kind === 'func') { const f = this.funcs[e.index]; if (f) { f.exports.push(e.name); } } if (e.kind === 'global' && this.globals[e.index]) this.globals[e.index].exported = e.name; }
@@ -66,16 +67,16 @@ export class Wasm {
   #s(c: Cursor): bigint { let r = 0n, s = 0n; for (let i = 0; i < 10; i++) { const b = c.ru8(); r |= BigInt(b & 0x7f) << s; s += 7n; if (b < 0x80) { if (b & 0x40) r -= 1n << s; return r; } } return r; }
   #str(c: Cursor): string { const n = this.#u(c); return c.rbytes(n).toString('utf8'); }
   #heap(c: Cursor): string { const v = Number(this.#s(c)); if (v >= 0) return `$${v}`; return HT[v & 0x7f] ?? `ht${v}`; }
-  #vt(c: Cursor): string { const b = c.ru8(); if (b === 0x64) return `(ref ${this.#heap(c)})`; if (b === 0x63) return `(ref null ${this.#heap(c)})`; const t = VT[b]; if (!t) throw new Error(`type de valeur 0x${b.toString(16)} inconnu`); return t; }
+  #vt(c: Cursor): string { const b = c.ru8(); if (b === 0x64) return `(ref ${this.#heap(c)})`; if (b === 0x63) return `(ref null ${this.#heap(c)})`; const t = VT[b]; if (!t) throw new Error(`unknown value type 0x${b.toString(16)}`); return t; }
   #limits(c: Cursor) { const f = c.ru8(), min = this.#u(c), max = f & 1 ? this.#u(c) : undefined; if (f & 8) this.#u(c); return { min, max, shared: !!(f & 2), is64: !!(f & 4) }; }
   #comptype(c: Cursor, k: number, supers?: number[]): WType {
     if (k === 0x60) { const params = this.#list(c, () => this.#vt(c)), results = this.#list(c, () => this.#vt(c)); return { kind: 'func', params, results, supers }; }
     const field = () => { const type = this.#vt(c); return { type, mut: c.ru8() === 1 }; };
     if (k === 0x5f) return { kind: 'struct', params: [], results: [], fields: this.#list(c, field), supers };
     if (k === 0x5e) return { kind: 'array', params: [], results: [], fields: [field()], supers };
-    throw new Error(`forme de type 0x${k.toString(16)}`);
+    throw new Error(`type form 0x${k.toString(16)}`);
   }
-  #list<T>(c: Cursor, f: (i: number) => T): T[] { const n = this.#u(c), o: T[] = []; if (n > 5_000_000) throw new Error('liste trop longue'); for (let i = 0; i < n; i++) o.push(f(i)); return o; }
+  #list<T>(c: Cursor, f: (i: number) => T): T[] { const n = this.#u(c), o: T[] = []; if (n > 5_000_000) throw new Error('list too long'); for (let i = 0; i < n; i++) o.push(f(i)); return o; }
   #subtype(c: Cursor) { const k = c.ru8(); if (k === 0x50 || k === 0x4f) { const s = this.#list(c, () => this.#u(c)); this.types.push(this.#comptype(c, c.ru8(), s)); } else this.types.push(this.#comptype(c, k)); }
   #constExpr(c: Cursor): string { const out: string[] = []; for (let g = 0; g < 5_000_000; g++) { const i = this.ins(c); if (i.op === 'end') break; out.push(i.imm.length ? `${i.op} ${i.imm.map((x: any) => this.#fmtImm(x)).join(' ')}` : i.op); } return out.join(' ; '); }
   #fmtImm(x: any): string { return typeof x === 'bigint' ? x.toString() : Array.isArray(x) ? x.map((y) => this.#fmtImm(y)).join(' ') : typeof x === 'object' ? JSON.stringify(x) : String(x); }
@@ -88,10 +89,10 @@ export class Wasm {
         const module = this.#str(c), name = this.#str(c), k = c.ru8(), q = `${module}.${name}`;
         if (k === 0) { const type = this.#u(c); this.funcs.push({ index: this.funcs.length, type, name: q, import: { module, name }, exports: [], locals: [], start: 0, end: 0, codeStart: 0 }); this.nImports++; this.imports.push({ module, name, kind: 'func', desc: this.sig(type) }); }
         else if (k === 1) { const type = this.#vt(c), l = this.#limits(c); this.tables.push({ type, ...l, import: q }); this.imports.push({ module, name, kind: 'table', desc: `${type} ${l.min}` }); }
-        else if (k === 2) { const l = this.#limits(c); this.mems.push({ ...l, import: q }); this.imports.push({ module, name, kind: 'memory', desc: `${l.min}${l.max !== undefined ? '..' + l.max : ''} pages${l.shared ? ' partagée' : ''}` }); }
+        else if (k === 2) { const l = this.#limits(c); this.mems.push({ ...l, import: q }); this.imports.push({ module, name, kind: 'memory', desc: `${l.min}${l.max !== undefined ? '..' + l.max : ''} pages${l.shared ? ' shared' : ''}` }); }
         else if (k === 3) { const type = this.#vt(c), mut = c.ru8() === 1; this.globals.push({ type, mut, import: q }); this.imports.push({ module, name, kind: 'global', desc: `${mut ? 'mut ' : ''}${type}` }); }
         else if (k === 4) { c.ru8(); const type = this.#u(c); this.tags.push({ type, import: q }); this.imports.push({ module, name, kind: 'tag', desc: this.sig(type) }); }
-        else throw new Error(`import de genre ${k}`);
+        else throw new Error(`import of kind ${k}`);
       }); break;
       case 3: this.#list(c, () => { const type = this.#u(c); fnTypes.push(type); const index = this.funcs.length; this.funcs.push({ index, type, name: `func${index}`, exports: [], locals: [], start: 0, end: 0, codeStart: 0 }); }); break;
       case 4: this.#list(c, () => { const at = c.pos; if (c.ru8() === 0x40) { c.ru8(); const type = this.#vt(c), l = this.#limits(c); this.#constExpr(c); this.tables.push({ type, ...l }); } else { c.pos = at; const type = this.#vt(c); this.tables.push({ type, ...this.#limits(c) }); } }); break;
@@ -107,12 +108,12 @@ export class Wasm {
         const exprs = !!(f & 4);
         if (f & 3) { if (exprs) this.#vt(c); else c.ru8(); }
         const funcs = this.#list(c, () => { if (!exprs) return this.#u(c); const m = this.#constExpr(c).match(/^ref\.func (\d+)/); return m ? Number(m[1]) : -1; });
-        this.elems.push({ index, table, offset, mode: active ? 'actif' : f & 2 ? 'déclaratif' : 'passif', funcs });
+        this.elems.push({ index, table, offset, mode: active ? 'active' : f & 2 ? 'declarative' : 'passive', funcs });
       }); break;
       case 10: this.#list(c, (i) => {
         const size = this.#u(c), start = c.pos, f = this.funcs[this.nImports + i];
-        if (!f) throw new Error('corps sans fonction');
-        this.#list(c, () => { const n = this.#u(c), t = this.#vt(c); if (n > 100000) throw new Error('trop de variables locales'); for (let k = 0; k < n; k++) f.locals.push(t); });
+        if (!f) throw new Error('body without a function');
+        this.#list(c, () => { const n = this.#u(c), t = this.#vt(c); if (n > 100000) throw new Error('too many local variables'); for (let k = 0; k < n; k++) f.locals.push(t); });
         f.start = start; f.codeStart = c.pos; f.end = start + size; c.pos = f.end;
       }); break;
       case 11: this.#list(c, (index) => {
@@ -121,7 +122,7 @@ export class Wasm {
       }); break;
       case 13: this.#list(c, () => { c.ru8(); this.tags.push({ type: this.#u(c) }); }); break;
     }
-    if (c.pos > end) throw new Error('lecture au-delà de la section');
+    if (c.pos > end) throw new Error('reading beyond the section');
   }
   #custom(c: Cursor, end: number) {
     const name = this.#str(c);
@@ -142,16 +143,16 @@ export class Wasm {
     else if (name === 'external_debug_info') this.debugInfo = this.#str(c);
   }
   #component() {
-    // Modèle de composants : repère les modules de base inclus.
+    // Component model: spots the included core modules.
     const c = new Cursor(this.buf, true); c.pos = 8;
     const N = ['custom', 'module', 'instance', 'alias-core', 'type-core', 'component', 'instance', 'alias', 'type', 'canon', 'start', 'import', 'export', 'value'];
     while (c.pos < this.buf.length) { const id = c.ru8(), size = this.#u(c); this.sections.push({ id, name: N[id] ?? `#${id}`, off: c.pos, size }); c.pos += size; }
-    this.warnings.push('Composant WebAssembly : ouvrez le module de base inclus pour son code (sections « module »).');
+    this.warnings.push('WebAssembly component: open the included core module for its code (“module” sections).');
   }
   sig(t: number): string { const x = this.types[t]; return x ? `(${x.params.join(', ')}) -> ${x.results.length === 1 ? x.results[0] : `(${x.results.join(', ')})`}` : `type ${t}`; }
   ftype(f: WFunc): WType { return this.types[f.type] ?? { kind: 'func', params: [], results: [] }; }
 
-  // ---------- Décodage d'instructions ----------
+  // ---------- Instruction decoding ----------
   #memarg(c: Cursor) { let al = this.#u(c), mem = 0; if (al & 0x40) { al &= ~0x40; mem = this.#u(c); } return { align: al, offset: this.#u(c), mem }; }
   #bt(c: Cursor): any { const at = c.pos, b = c.ru8(); if (b === 0x40) return { params: [], results: [] }; if (VT[b] || b === 0x63 || b === 0x64) { c.pos = at; return { params: [], results: [this.#vt(c)] }; } c.pos = at; const i = Number(this.#s(c)), t = this.types[i]; return { params: t?.params ?? [], results: t?.results ?? [], type: i }; }
   ins(c: Cursor): WIns {
@@ -168,30 +169,30 @@ export class Wasm {
       case 0xd0: return r('ref.null', [this.#heap(c)]); case 0xd1: return r('ref.is_null'); case 0xd2: return r('ref.func', [this.#u(c)]); case 0xd3: return r('ref.eq'); case 0xd4: return r('ref.as_non_null'); case 0xd5: return r('br_on_null', [this.#u(c)]); case 0xd6: return r('br_on_non_null', [this.#u(c)]);
       case 0xfb: {
         const s = this.#u(c), n = FB[s];
-        if (!n) throw new Error(`opcode 0xfb ${s}`);
+        if (!n) throw new Error(`unknown opcode 0xfb ${s}`);
         if (s <= 1 || s === 6 || s === 7 || (s >= 11 && s <= 14) || s === 16) return r(n, [this.#u(c)]);
         if ((s >= 2 && s <= 5) || (s >= 8 && s <= 10) || (s >= 17 && s <= 19)) { const x = this.#u(c); return r(n, [x, this.#u(c)]); }
         if (s >= 20 && s <= 23) return r(n, [this.#heap(c)]);
         if (s === 24 || s === 25) { const fl = c.ru8(), l = this.#u(c), h1 = this.#heap(c); return r(n, [fl, l, h1, this.#heap(c)]); }
         return r(n);
       }
-      case 0xfc: { const s = this.#u(c), n = FC[s]; if (!n) throw new Error(`opcode 0xfc ${s}`); if (s === 8 || s === 10 || s === 12 || s === 14) { const x = this.#u(c); return r(n, [x, this.#u(c)]); } if (s >= 9 && s <= 18) return r(n, [this.#u(c)]); return r(n); }
+      case 0xfc: { const s = this.#u(c), n = FC[s]; if (!n) throw new Error(`unknown opcode 0xfc ${s}`); if (s === 8 || s === 10 || s === 12 || s === 14) { const x = this.#u(c); return r(n, [x, this.#u(c)]); } if (s >= 9 && s <= 18) return r(n, [this.#u(c)]); return r(n); }
       case 0xfd: {
         const s = this.#u(c), n = SIMD[s];
-        if (!n) throw new Error(`opcode SIMD ${s}`);
+        if (!n) throw new Error(`unknown SIMD opcode ${s}`);
         if (s <= 11 || s === 92 || s === 93) return r(n, [this.#memarg(c)]);
         if (s === 12 || s === 13) return r(n, [c.rbytes(16).toString('hex')]);
         if (s >= 21 && s <= 34) return r(n, [c.ru8()]);
         if (s >= 84 && s <= 91) { const m = this.#memarg(c); return r(n, [m, c.ru8()]); }
         return r(n);
       }
-      case 0xfe: { const s = this.#u(c), n = FE[s]; if (!n) throw new Error(`opcode atomique ${s}`); if (s === 3) { c.ru8(); return r(n); } return r(n, [this.#memarg(c)]); }
+      case 0xfe: { const s = this.#u(c), n = FE[s]; if (!n) throw new Error(`atomic opcode ${s}`); if (s === 3) { c.ru8(); return r(n); } return r(n, [this.#memarg(c)]); }
     }
-    throw new Error(`opcode 0x${b.toString(16)} inconnu à 0x${off.toString(16)}`);
+    throw new Error(`unknown opcode 0x${b.toString(16)} at 0x${off.toString(16)}`);
   }
   *body(f: WFunc): Generator<WIns> { const c = new Cursor(this.buf, true); c.pos = f.codeStart; while (c.pos < f.end) yield this.ins(c); }
   get calls(): Map<number, Set<number>> {
-    if (!this.#calls) { this.#calls = new Map(); for (const f of this.funcs) { if (f.import) continue; const s = new Set<number>(); try { for (const i of this.body(f)) if (i.op === 'call' || i.op === 'return_call' || i.op === 'ref.func') s.add(i.imm[0]); } catch { /* corps illisible */ } this.#calls.set(f.index, s); } }
+    if (!this.#calls) { this.#calls = new Map(); for (const f of this.funcs) { if (f.import) continue; const s = new Set<number>(); try { for (const i of this.body(f)) if (i.op === 'call' || i.op === 'return_call' || i.op === 'ref.func') s.add(i.imm[0]); } catch { /* unreadable body */ } this.#calls.set(f.index, s); } }
     return this.#calls;
   }
   callers(i: number): number[] { const o: number[] = []; for (const [f, s] of this.calls) if (s.has(i)) o.push(f); return o; }
@@ -199,18 +200,18 @@ export class Wasm {
     const n = /^\d+$/.test(q) ? Number(q) : /^(?:func|\$)?(\d+)$/.test(q) ? Number(q.replace(/\D/g, '')) : -1;
     if (n >= 0 && this.funcs[n]) return this.funcs[n];
     const f = this.funcs.find((x) => x.name === q || x.rawName === q || x.exports.includes(q)) ?? this.funcs.find((x) => x.name.toLowerCase().includes(q.toLowerCase()));
-    if (!f) throw new Error(`Fonction WebAssembly introuvable : ${q}`);
+    if (!f) throw new Error(`WebAssembly function not found: ${q}`);
     return f;
   }
   #segs?: WData[]; #strMemo = new Map<number, string | null>();
-  /** Segment de données contenant une adresse mémoire initiale. */
+  /** Data segment containing an initial memory address. */
   segAt(a: number): WData | undefined {
     const l = (this.#segs ??= this.datas.filter((d) => !d.passive && Number.isFinite(d.offset)).sort((x, y) => x.offset - y.offset));
     let lo = 0, hi = l.length - 1;
     while (lo <= hi) { const m = (lo + hi) >> 1; if (l[m].offset > a) hi = m - 1; else if (a >= l[m].offset + l[m].data.length) lo = m + 1; else return l[m]; }
     return undefined;
   }
-  /** Chaîne C ou texte imprimable à une adresse mémoire initiale. */
+  /** C string or printable text at an initial memory address. */
   stringAt(a: number): string | null {
     const hit = this.#strMemo.get(a);
     if (hit !== undefined) return hit;
@@ -242,13 +243,13 @@ export class Wasm {
     if (i.op === 'block' || i.op === 'loop' || i.op === 'if' || i.op === 'try' || i.op === 'try_table') return `${i.op}${m[0].params.length ? ` (param ${m[0].params.join(' ')})` : ''}${m[0].results.length ? ` (result ${m[0].results.join(' ')})` : ''}${m[1] ? ' ' + m[1].map((x: any) => `(${['catch', 'catch_ref', 'catch_all', 'catch_all_ref'][x.k]}${x.tag !== undefined ? ' ' + x.tag : ''} ${x.label})`).join(' ') : ''}`;
     if (i.op === 'call' || i.op === 'return_call' || i.op === 'ref.func') return `${i.op} ${m[0]} ;; ${this.funcs[m[0]]?.name ?? '?'}`;
     if (m.length && typeof m[0] === 'object' && 'offset' in m[0]) return `${i.op}${m[0].mem ? ` mem${m[0].mem}` : ''}${m[0].offset ? ` offset=${m[0].offset}` : ''}${m[1] !== undefined ? ` ${m[1]}` : ''}`;
-    if (i.op === 'i32.const') { const s = this.stringAt(m[0] >>> 0); return `i32.const ${m[0]}${s ? ` ;; ${JSON.stringify(s.slice(0, 80))}` : ''}`; }
+    if (i.op === 'i32.const') { const s = this.stringAt(m[0] >>> 0); return `i32.const ${m[0]}${s ? ` ;; ${JSON.stringify(cutText(s, 80))}` : ''}`; }
     if (i.op === 'global.get' || i.op === 'global.set') return `${i.op} ${m[0]}${this.globals[m[0]]?.name ? ` ;; ${this.globals[m[0]].name}` : ''}`;
     if (i.op === 'br_table') return `br_table ${m[0].join(' ')} ${m[1]}`;
     if (i.op === 'call_indirect' || i.op === 'return_call_indirect') return `${i.op} (type ${m[0]})${m[1] ? ` table ${m[1]}` : ''} ;; ${this.sig(m[0])}`;
     return m.length ? `${i.op} ${m.map((x) => this.#fmtImm(x)).join(' ')}` : i.op;
   }
-  decompile(f: WFunc): string { try { return new Decomp(this, f).run(); } catch (e) { if (!(e instanceof RangeError)) throw e; return `// imbrication trop profonde pour le pseudo-code : WAT complet
+  decompile(f: WFunc): string { try { return new Decomp(this, f).run(); } catch (e) { if (!(e instanceof RangeError)) throw e; return `// nesting too deep for the pseudo-code: full WAT
 ${this.wat(f)}`; } }
 }
 
@@ -260,7 +261,7 @@ const BIN: Record<string, [string, number, string?]> = { add: ['+', P.add], sub:
 const NEGOP: Record<string, string> = { '==': '!=', '!=': '==', '<': '>=', '>=': '<', '>': '<=', '<=': '>' };
 
 export class Decomp {
-  /** Noms neutres (F12, G3) et constantes brutes, pour une traduction dans un autre langage. */
+  /** Neutral names (F12, G3) and raw constants, for a translation into another language. */
   raw = false;
   w: Wasm; f: WFunc; names: string[] = []; types: string[] = []; temps: string[] = []; nl = 0; nt = 0; used = new Set<string>();
   stack: Ex[] = [];
@@ -270,7 +271,7 @@ export class Decomp {
   pop(): Ex { return this.stack.pop() ?? { e: '⊥', p: P.atom, reads: new Set(), imp: false, ty: 'i32' }; }
   popn(n: number): Ex[] { const r: Ex[] = []; for (let i = 0; i < n; i++) r.unshift(this.pop()); return r; }
   temp(ty: string): string { const n = `t${this.nt++}`; this.temps.push(`${ty} ${n}`); return n; }
-  /** Vide les expressions en attente qui doivent être évaluées maintenant. */
+  /** Flushes the pending expressions that must be evaluated now. */
   spill(out: Node[], pred: (x: Ex) => boolean, base = 0) { let last = -1; for (let i = this.stack.length - 1; i >= base; i--) if (pred(this.stack[i])) { last = i; break; } for (let i = base; i <= last; i++) { const x = this.stack[i]; if (!x.imp && !pred(x)) continue; if (/^[\w$]+$/.test(x.e) && !x.imp && !pred(x)) continue; const t = this.temp(x.ty); out.push({ k: 's', t: `${t} = ${x.e};` }); this.stack[i] = { e: t, p: P.atom, reads: new Set([t]), imp: false, ty: x.ty }; } }
   num(v: number): string { return Math.abs(v) < 4096 || v < 0 ? String(v) : `0x${v.toString(16)}`; }
   fname(i: number): string { if (this.raw) return `F${i}`; const f = this.w.funcs[i]; return f ? (f.import ? `${f.import.module}.${f.import.name}` : f.name) : `func${i}`; }
@@ -278,7 +279,7 @@ export class Decomp {
   neg(c: Ex): Ex { const m = c.e.match(/^([\w.$\[\]]+|\([^()]*\)) (==|!=|<|>=|>|<=) ([\w.$-]+|"(?:[^"\\]|\\.)*")$/); if (m) return { ...c, e: `${m[1]} ${NEGOP[m[2]]} ${m[3]}` }; if (c.e.startsWith('!') && /^!([\w.$]+|\(.*\))$/.test(c.e) && c.p === P.un) return { ...c, e: c.e.slice(1), p: P.un }; return { ...c, e: `!${this.wrap(c, P.un)}`, p: P.un }; }
   cond(x: Ex): string { return x.e; }
 
-  /** Arbre structuré du corps, avant mise en texte. */
+  /** Structured tree of the body, before rendering to text. */
   tree(): Node[] {
     const labels: { l: string; kind: 'block' | 'loop' | 'func' | 'if'; res: string[]; pars: string[]; base: number }[] = [{ l: '', kind: 'func', res: [], pars: [], base: 0 }], stmts: Node[] = [];
     this.seq(this.w.body(this.f), stmts, labels, this.w.ftype(this.f).results);
@@ -293,7 +294,7 @@ export class Decomp {
     const labels: { l: string; kind: 'block' | 'loop' | 'func' | 'if'; res: string[]; pars: string[]; base: number }[] = [{ l: '', kind: 'func', res: [], pars: [], base: 0 }];
     const stmts: Node[] = [];
     let note = '';
-    try { this.seq(it, stmts, labels, t.results); } catch (e: any) { note = `\n  // décompilation interrompue : ${e.message}`; }
+    try { this.seq(it, stmts, labels, t.results); } catch (e: any) { note = `\n  // decompilation interrupted: ${e.message}`; }
     let body = simplify(stmts, this.used);
     if (body.length && body[body.length - 1].k === 's' && (body[body.length - 1] as any).t === 'return;') body = body.slice(0, -1);
     const lines: string[] = [];
@@ -305,12 +306,12 @@ export class Decomp {
     for (const { x, ty } of locs) byTy.set(ty, [...(byTy.get(ty) ?? []), x]);
     for (const s of this.temps) { const [ty, x] = [s.slice(0, s.lastIndexOf(' ')), s.slice(s.lastIndexOf(' ') + 1)]; if (idents.has(x)) byTy.set(ty, [...(byTy.get(ty) ?? []), x]); }
     const decl = [...byTy].map(([ty, xs]) => `  ${ty} ${xs.join(', ')};`);
-    return `${f.exports.length ? `// exportée : ${f.exports.join(', ')}\n` : ''}${head} {${decl.length ? '\n' + decl.join('\n') : ''}\n${lines.join('\n')}${note}\n}`;
+    return `${f.exports.length ? `// exported: ${f.exports.join(', ')}\n` : ''}${head} {${decl.length ? '\n' + decl.join('\n') : ''}\n${lines.join('\n')}${note}\n}`;
   }
-  /** Émet l'affectation des résultats d'un bloc avant un saut. */
+  /** Emits the assignment of the results of a block before a jump. */
   assignRes(out: Node[], res: string[], vals: Ex[]) { if (res.length > 1 && vals.some((v, i) => [...v.reads].some((r) => res.indexOf(r) >= 0 && res.indexOf(r) < i))) { const ts = vals.map((v) => { const x = this.temp(v.ty); out.push({ k: 's', t: `${x} = ${v.e};` }); return x; }); ts.forEach((x, i) => out.push({ k: 's', t: `${res[i]} = ${x};` })); } else vals.forEach((v, i) => { if (v.e !== res[i]) out.push({ k: 's', t: `${res[i]} = ${v.e};` }); }); }
   retStmt(vals: Ex[]): Node { return { k: 's', t: vals.length ? `return ${vals.length === 1 ? vals[0].e : `(${vals.map((v) => v.e).join(', ')})`};` : 'return;' }; }
-  /** Traite une séquence jusqu'à end/else/catch ; renvoie le terminateur. */
+  /** Processes a sequence up to end/else/catch; returns the terminator. */
   seq(it: Generator<WIns>, out: Node[], labels: any[], fres: string[], depth = 0): WIns | null {
     let dead = 0, isDead = false;
     for (;;) {
@@ -318,14 +319,14 @@ export class Decomp {
       if (nx.done) return null;
       const i = nx.value, m = i.imm;
       if (isDead) {
-        // Code inaccessible : on le saute jusqu'au terminateur correspondant.
+        // Unreachable code: skipped up to the matching terminator.
         if (['block', 'loop', 'if', 'try', 'try_table'].includes(i.op)) { dead++; continue; }
         if (i.op === 'end' && dead) { dead--; continue; }
         if (dead) continue;
         if (i.op !== 'end' && i.op !== 'else' && i.op !== 'catch' && i.op !== 'catch_all' && i.op !== 'delegate') continue;
       }
       const me = labels[labels.length - 1];
-      const jump = (d: number, o: Node[]) => { const L = labels[labels.length - 1 - d]; if (!L) throw new Error('étiquette hors limites'); if (L.kind === 'func') { o.push(this.retStmt(this.stack.slice(Math.max(0, this.stack.length - fres.length)))); return; } const r: string[] = L.kind === 'loop' ? L.pars : L.res; if (r.length) this.assignRes(o, r, this.stack.slice(-r.length)); this.used.add(L.l); o.push(L.kind === 'loop' ? { k: 'cont', l: L.l } : { k: 'br', l: L.l }); };
+      const jump = (d: number, o: Node[]) => { const L = labels[labels.length - 1 - d]; if (!L) throw new Error('label beyond the limits'); if (L.kind === 'func') { o.push(this.retStmt(this.stack.slice(Math.max(0, this.stack.length - fres.length)))); return; } const r: string[] = L.kind === 'loop' ? L.pars : L.res; if (r.length) this.assignRes(o, r, this.stack.slice(-r.length)); this.used.add(L.l); o.push(L.kind === 'loop' ? { k: 'cont', l: L.l } : { k: 'br', l: L.l }); };
       switch (i.op) {
         case 'end': case 'else': case 'catch': case 'catch_all': case 'delegate': {
           if (!isDead) { if (me.kind === 'func') { const v = this.popn(fres.length); if (fres.length) out.push(this.retStmt(v)); } else if (me.res.length) { const v = this.popn(me.res.length); this.assignRes(out, me.res, v); } else if (this.stack.length > me.base) this.spill(out, (x) => x.imp, me.base); }
@@ -486,7 +487,7 @@ export class Decomp {
   }
 }
 
-/** Étiquettes libres d'une suite d'instructions (mémorisé). */
+/** Free labels of a sequence of instructions (memoized). */
 const freeMemo = new WeakMap<Node[], Map<string, number>>();
 function free(n: Node[]): Map<string, number> {
   let m = freeMemo.get(n);
@@ -507,7 +508,7 @@ function free(n: Node[]): Map<string, number> {
 export const uses = (n: Node[], l: string): number => free(n).get(l) ?? 0;
 const negStr = (c: string): string => { const m = c.match(/^([^()&|?]+?|\([^()]*\)[^()&|?]*?) (==|!=|<=|>=|<|>) ([^()&|?<>=!]+)$/); if (m && !/ (==|!=|<=|>=|<|>) /.test(m[1])) return `${m[1]} ${NEGOP[m[2]]} ${m[3]}`; if (/^!\w+(\([^()]*\))?$/.test(c)) return c.slice(1); if (/^!\(.*\)$/s.test(c)) { let d = 0, ok = true; const s = c.slice(1); for (let i = 0; i < s.length; i++) { if (s[i] === '(') d++; else if (s[i] === ')' && --d === 0 && i < s.length - 1) { ok = false; break; } } if (ok) return s.slice(1, -1); } return /^\w+$/.test(c) ? `${c} == 0` : /^\w+(\([^()]*\))$/.test(c) ? `!${c}` : `!(${c})`; };
 export const term = (n: Node[]): boolean => { const x = n[n.length - 1]; return !!x && (x.k === 'br' || x.k === 'cont' || x.k === 'switch' || (x.k === 's' && /^(return\b|unreachable\(|throw\b|rethrow)/.test(x.t)) || (x.k === 'if' && x.e.length > 0 && term(x.a) && term(x.e))); };
-/** Réduit étiquettes et sauts : if/else, while, do-while, switch. */
+/** Reduces labels and jumps: if/else, while, do-while, switch. */
 function simplify(list: Node[], used: Set<string>): Node[] {
   let out: Node[] = [];
   for (const n of list) {
@@ -517,7 +518,7 @@ function simplify(list: Node[], used: Set<string>): Node[] {
         let b = simplify(n.b, used);
         const sw = !n.l ? null : asSwitch({ k: 'block', l: n.l, b }, used);
         if (sw) { out.push(...sw); break; }
-        // « if (c) break L » en tête : devient if (!c) { reste }
+        // “if (c) break L” at the head: becomes if (!c) { rest }
         if (n.l) b = foldBreak(b, n.l);
         if (!n.l || !uses(b, n.l)) out.push(...b); else out.push({ k: 'block', l: n.l, b });
         break;
@@ -541,18 +542,18 @@ function simplify(list: Node[], used: Set<string>): Node[] {
 }
 function loopForm(l: string, b: Node[], c: string): Node { return { k: 'dowhile', l, b, c }; }
 function whileForm(l: string, b: Node[]): Node {
-  // while (true) { if (c) break X; … } où X suit immédiatement la boucle est traité par foldBreak de l'appelant
+  // while (true) { if (c) break X; … } where X immediately follows the loop is handled by the caller's foldBreak
   return { k: 'while', l, c: 'true', b };
 }
-/** Dans le corps d'un bloc L : replie les « break L » terminaux et les « if (c) break L ; suite ». */
+/** In the body of a block L: folds the terminal “break L”s and the “if (c) break L; rest”. */
 function foldBreak(b: Node[], l: string): Node[] {
   const out = b.slice();
-  // break L final : inutile
+  // final break L: useless
   while (out.length && out[out.length - 1].k === 'br' && (out[out.length - 1] as any).l === l) out.pop();
   const last = out[out.length - 1];
   if (last?.k === 'if') { const a = foldBreak(last.a, l), e = foldBreak(last.e, l); out[out.length - 1] = !a.length && e.length ? { k: 'if', c: negStr(last.c), a: e, e: [] } : { k: 'if', c: last.c, a, e }; if (!a.length && !e.length) out.pop(); }
   else if (last?.k === 'block') { out[out.length - 1] = { ...last, b: foldBreak(last.b, l) }; }
-  // Boucle finale : « break L » depuis la boucle = break simple de la boucle
+  // Final loop: “break L” from the loop = simple break of the loop
   else if (last && (last.k === 'while' || last.k === 'dowhile')) { out[out.length - 1] = { ...last, b: plainBreak(last.b, l) }; }
   for (let i = 0; i < out.length - 1; i++) {
     const x = out[i];
@@ -564,11 +565,11 @@ function foldBreak(b: Node[], l: string): Node[] {
   }
   return out;
 }
-/** Remplace « break L » par « break » dans une boucle, hors boucles et aiguillages imbriqués. */
+/** Replaces “break L” with “break” in a loop, outside nested loops and switches. */
 function plainBreak(b: Node[], l: string): Node[] {
   return b.map((x): Node => x.k === 'br' && x.l === l ? { k: 's', t: 'break;' } : x.k === 'if' ? { ...x, a: plainBreak(x.a, l), e: plainBreak(x.e, l) } : x.k === 'block' ? { ...x, b: plainBreak(x.b, l) } : x);
 }
-/** Blocs imbriqués autour d'un br_table → switch. */
+/** Nested blocks around a br_table → switch. */
 function asSwitch(n: { k: 'block'; l: string; b: Node[] }, _used: Set<string>): Node[] | null {
   const chain: { l: string; rest: Node[] }[] = [];
   let x: Node = n;
@@ -583,8 +584,8 @@ function asSwitch(n: { k: 'block'; l: string; b: Node[] }, _used: Set<string>): 
   }
   function build(sw: Extract<Node, { k: 'switch' }>): Node[] | null {
     if (chain.length < 2) return null;
-    const inner = chain.slice().reverse(); // du plus interne au plus externe
-    // inner[i].l étiquette ; son code de continuation est inner[i+1].rest
+    const inner = chain.slice().reverse(); // from the innermost to the outermost
+    // inner[i].l label; its continuation code is inner[i+1].rest
     const cont = new Map<string, number>();
     inner.forEach((c, i) => cont.set(c.l, i));
     const vals = inner.map(() => [] as string[]);
@@ -596,7 +597,7 @@ function asSwitch(n: { k: 'block'; l: string; b: Node[] }, _used: Set<string>): 
     const cs: { vals: string[]; b: Node[] }[] = [...direct];
     for (let i = 0; i < inner.length - 1; i++) {
       let body = inner[i + 1].rest;
-      // saut vers l'étiquette suivante en fin de corps = passage au cas suivant
+      // jump to the next label at the end of the body = fall through to the next case
       const nextL = inner[i + 1].l;
       body = body.filter((q, k) => !(k === body.length - 1 && q.k === 'br' && q.l === nextL));
       if (uses(body, nextL)) body = nextL === outer ? body : [{ k: 'block', l: nextL, b: body }];
@@ -604,7 +605,7 @@ function asSwitch(n: { k: 'block'; l: string; b: Node[] }, _used: Set<string>): 
       cs.push({ vals: vals[i], b: body });
     }
     if (vals[inner.length - 1].length) { const v = vals[inner.length - 1]; cs.push({ vals: v, b: [{ k: 's', t: 'break;' }] }); }
-    // Cas sans valeur : code joint au précédent
+    // Case without a value: code joined to the previous one
     const merged: { vals: string[]; b: Node[] }[] = [];
     for (const c of cs) { if (!c.vals.length && merged.length) merged[merged.length - 1].b = [...merged[merged.length - 1].b, ...c.b]; else merged.push(c); }
     return [{ k: 'cases', l: outer, e: sw.e, cs: merged }];
@@ -636,7 +637,7 @@ function print(list: Node[], d: number, out: string[], used: Set<string>) {
 }
 function stripCont(b: Node[], l: string): Node[] { const x = b[b.length - 1]; return x?.k === 'cont' && x.l === l ? b.slice(0, -1) : b; }
 
-/** Comparaison de deux modules. */
+/** Comparison of two modules. */
 export function compareWasm(a: Wasm, b: Wasm) {
   const key = (x: { module: string; name: string; kind: string; desc: string }) => `${x.kind} ${x.module}.${x.name} ${x.desc}`;
   const ex = (w: Wasm) => new Map(w.exports.map((e) => [e.name, `${e.kind}${e.kind === 'func' ? ' ' + w.sig(w.funcs[e.index]?.type ?? -1) : ''}`]));
@@ -645,5 +646,5 @@ export function compareWasm(a: Wasm, b: Wasm) {
   const ma = new Map(a.funcs.filter((f) => !f.import).map((f) => [f.name, f])), mb = new Map(b.funcs.filter((f) => !f.import).map((f) => [f.name, f]));
   const changed: string[] = [], named = ![...ma.keys()].every((k) => /^func\d+$/.test(k));
   if (named) for (const [n, f] of ma) { const g = mb.get(n); if (g && body(a, f) !== body(b, g)) changed.push(n); }
-  return { imports_ajoutes: [...ib].filter((x) => !ia.has(x)), imports_retires: [...ia].filter((x) => !ib.has(x)), exports_ajoutes: [...eb.keys()].filter((x) => !ea.has(x)), exports_retires: [...ea.keys()].filter((x) => !eb.has(x)), exports_modifies: [...ea].filter(([k, v]) => eb.has(k) && eb.get(k) !== v).map(([k, v]) => `${k} : ${v} → ${eb.get(k)}`), fonctions: { avant: ma.size, apres: mb.size, ajoutees: named ? [...mb.keys()].filter((x) => !ma.has(x)) : undefined, retirees: named ? [...ma.keys()].filter((x) => !mb.has(x)) : undefined, modifiees: changed }, memoire: [a.mems.map((m) => m.min), b.mems.map((m) => m.min)] };
+  return { imports_added: [...ib].filter((x) => !ia.has(x)), imports_removed: [...ia].filter((x) => !ib.has(x)), exports_added: [...eb.keys()].filter((x) => !ea.has(x)), exports_removed: [...ea.keys()].filter((x) => !eb.has(x)), exports_changed: [...ea].filter(([k, v]) => eb.has(k) && eb.get(k) !== v).map(([k, v]) => `${k}: ${v} → ${eb.get(k)}`), functions: { before: ma.size, after: mb.size, added: named ? [...mb.keys()].filter((x) => !ma.has(x)) : undefined, removed: named ? [...ma.keys()].filter((x) => !mb.has(x)) : undefined, modified: changed }, memory: [a.mems.map((m) => m.min), b.mems.map((m) => m.min)] };
 }

@@ -1,8 +1,8 @@
-// Tables de TLSH (Trend Micro Locality Sensitive Hash), reprises telles quelles de l'implémentation de référence
-// https://github.com/trendmicro/tlsh — Copyright 2013 Trend Micro Incorporated, licence Apache-2.0 ou BSD-3-Clause (au choix).
-// Fichier produit par extraction automatique de src/tlsh_impl.cpp (v_table) et src/tlsh_util.cpp (topval).
+// TLSH (Trend Micro Locality Sensitive Hash) tables, taken as is from the reference implementation
+// https://github.com/trendmicro/tlsh — Copyright 2013 Trend Micro Incorporated, Apache-2.0 or BSD-3-Clause license (at your choice).
+// File produced by automatic extraction from src/tlsh_impl.cpp (v_table) and src/tlsh_util.cpp (topval).
 
-/** Permutation de Pearson (v_table). */
+/** Pearson permutation (v_table). */
 export const V_TABLE = Uint8Array.from([
   1, 87, 49, 12, 176, 178, 102, 166, 121, 193, 6, 84, 249, 230, 44, 163,
   14, 197, 213, 181, 161, 85, 218, 80, 64, 239, 24, 226, 236, 142, 38, 200,
@@ -21,7 +21,7 @@ export const V_TABLE = Uint8Array.from([
   140, 36, 210, 172, 41, 54, 159, 8, 185, 232, 113, 196, 231, 47, 146, 120,
   51, 65, 28, 144, 254, 221, 93, 189, 194, 139, 112, 43, 71, 109, 184, 209,
 ]);
-/** Bornes hautes des classes de longueur (topval), utilisées par l_capturing. */
+/** Upper bounds of the length classes (topval), used by l_capturing. */
 export const TOPVAL = Uint32Array.from([
   1, 2, 3, 5, 7, 11, 17, 25, 38, 57,
   86, 129, 194, 291, 437, 656, 854, 1110, 1443, 1876,

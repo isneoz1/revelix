@@ -1,5 +1,5 @@
-// Flot de contrôle : cibles explicites des break/continue et suppression complète des goto.
-// Aucune instruction n'est dupliquée ni perdue : seuls des blocs, boucles et drapeaux sont ajoutés.
+// Control flow: explicit targets of break/continue and complete removal of gotos.
+// No instruction is duplicated or lost: only blocks, loops and flags are added.
 import { walkStmts, subs, type Expr, type Stmt } from './cparse.ts';
 
 let nextId = 1;
@@ -14,7 +14,7 @@ export function mapSub(s: Stmt, f: (b: Stmt[]) => Stmt[]): Stmt {
   }
 }
 
-/** Donne un identifiant à chaque boucle/switch et une cible explicite à chaque break/continue. */
+/** Gives an identifier to each loop/switch and an explicit target to each break/continue. */
 export function resolve(l: Stmt[], brk?: number, cont?: number): Stmt[] {
   return l.map((s): Stmt => {
     switch (s.k) {
@@ -32,7 +32,7 @@ const hasGoto = (l: Stmt[], lab: string) => has(l, (s) => s.k === 'goto' && s.l 
 const hasLabel = (l: Stmt[], lab: string) => has(l, (s) => s.k === 'label' && s.l === lab);
 const swap = (l: Stmt[], lab: string, to: () => Stmt[]): Stmt[] => l.flatMap((s) => (s.k === 'goto' && s.l === lab ? to() : [mapSub(s, (b) => swap(b, lab, to))]));
 
-/** L'exécution ne peut pas dépasser la fin de cette liste. */
+/** Execution cannot go past the end of this list. */
 export function ends(l: Stmt[]): boolean {
   for (let i = l.length - 1; i >= 0; i--) {
     const s = l[i];
@@ -52,7 +52,7 @@ const not = (e: Expr): Expr => ({ k: 'un', op: '!', e });
 const set = (n: string, v: boolean): Stmt => ({ k: 'expr', e: { k: 'asg', op: '=', l: id(n), r: id(String(v)) } });
 const lname = (lab: string) => lab.replace(/^(code_r0x|joined_r0x|LAB_|code_)/, 'l_').replace(/_0+(?=[0-9a-f])/, '_');
 
-/** Supprime tous les goto. Renvoie le corps, et les drapeaux booléens à déclarer. */
+/** Removes all gotos. Returns the body, and the boolean flags to declare. */
 export function untangle(body: Stmt[]): { body: Stmt[]; flags: string[]; left: number } {
   const flags: string[] = [];
   for (let guard = 0; guard < 400; guard++) {
@@ -62,9 +62,9 @@ export function untangle(body: Stmt[]): { body: Stmt[]; flags: string[]; left: n
     if (!lab) break;
     const L = lab, all = count(body, L);
     body = eliminate(body, L, flags);
-    if (count(body, L) >= all && hasLabel(body, L)) break; // aucun progrès : sécurité
+    if (count(body, L) >= all && hasLabel(body, L)) break; // no progress: safety stop
   }
-  // Étiquettes devenues inutiles
+  // Labels that became useless
   const drop = (l: Stmt[]): Stmt[] => l.filter((s) => !(s.k === 'label' && !hasGoto(body, s.l))).map((s) => mapSub(s, drop));
   body = drop(body);
   let left = 0;
@@ -74,7 +74,7 @@ export function untangle(body: Stmt[]): { body: Stmt[]; flags: string[]; left: n
 function count(l: Stmt[], lab: string): number { let n = 0; walkStmts(l, (s) => { if (s.k === 'goto' && s.l === lab) n++; }); return n; }
 
 function eliminate(l: Stmt[], lab: string, flags: string[]): Stmt[] {
-  // Descend jusqu'à la plus petite liste contenant l'étiquette et tous ses goto.
+  // Goes down to the smallest list containing the label and all its gotos.
   const total = count(l, lab);
   for (let i = 0; i < l.length; i++) {
     const s = l[i];
@@ -85,10 +85,10 @@ function eliminate(l: Stmt[], lab: string, flags: string[]): Stmt[] {
   const j = l.findIndex((s) => (s.k === 'label' && s.l === lab) || subs(s).some((b) => hasLabel(b, lab)));
   if (j < 0) return l;
   const direct = l[j].k === 'label';
-  const name = lname(lab), flag = direct ? '' : `vers_${name}`;
+  const name = lname(lab), flag = direct ? '' : `to_${name}`;
   if (flag && !flags.includes(flag)) flags.push(flag);
   const jump = (s: Stmt) => (): Stmt[] => (flag ? [set(flag, true), s] : [s]);
-  // Goto situés avant l'étiquette : bloc étiqueté que l'on quitte.
+  // Gotos located before the label: labeled block that is left.
   const fi = l.findIndex((s, k) => k < j && hasGoto([s], lab));
   let before = l.slice(0, j);
   if (fi >= 0) {
@@ -96,7 +96,7 @@ function eliminate(l: Stmt[], lab: string, flags: string[]): Stmt[] {
     const inner = swap(l.slice(fi, j), lab, jump({ k: 'break', to: bid }));
     before = [...l.slice(0, fi), { k: 'block', id: bid, b: inner, name }];
   }
-  // Goto situés dans l'instruction cible ou après : boucle que l'on relance.
+  // Gotos located in the target instruction or after: loop that is restarted.
   let last = -1;
   for (let k = j; k < l.length; k++) if (hasGoto([l[k]], lab)) last = k;
   const lid = last >= 0 ? newId() : 0;
@@ -107,7 +107,7 @@ function eliminate(l: Stmt[], lab: string, flags: string[]): Stmt[] {
   return [...before, { k: 'block', loop: true, id: lid, name: `${name}_b`, b: ends(loop) ? loop : [...loop, { k: 'break', to: lid }] }, ...l.slice(last + 1)];
 }
 
-/** Permet d'entrer directement à l'étiquette lorsque le drapeau est vrai. */
+/** Allows entering directly at the label when the flag is true. */
 function inward(s: Stmt, lab: string, g: string): Stmt[] {
   const G = id(g);
   switch (s.k) {

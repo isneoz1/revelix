@@ -1,4 +1,4 @@
-# Dépendances et construction (npm install ; node scripts/build.mjs)
+# Dependencies and build (npm install; node scripts/build.mjs)
 node_modules/
 dist/
 *.tgz
@@ -8,14 +8,14 @@ dist/
 /notes.md
 /title.txt
 
-# Données locales et sorties d'essais
+# Local data and test outputs
 .revelix/
 home/
 out/
 *.log
 NUL
 
-# Outils de développement : seuls les vérificateurs génériques sont publiés
+# Development tools: only the generic checkers are published
 scripts/dev/*
 !scripts/dev/README.md
 !scripts/dev/typefuzz.ts

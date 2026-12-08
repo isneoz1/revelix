@@ -27,7 +27,7 @@
     <text x="376" y="226" font-size="30" fill="#c8d3ff">Reverse engineer anything — natively, with AI.</text>
     <g font-size="18" fill="#ffd9c2">
       <rect x="376" y="258" rx="15" width="248" height="34" fill="#e0703a" fill-opacity="0.16" stroke="#e0703a" stroke-opacity="0.5"/>
-      <text x="394" y="281">135 tools · MCP · CLI · Web</text>
+      <text x="394" y="281">136 tools · MCP · CLI · Web</text>
       <rect x="636" y="258" rx="15" width="292" height="34" fill="#e0703a" fill-opacity="0.16" stroke="#e0703a" stroke-opacity="0.5"/>
       <text x="654" y="281">Ghidra decompiler · 180 CPUs</text>
       <rect x="940" y="258" rx="15" width="230" height="34" fill="#e0703a" fill-opacity="0.16" stroke="#e0703a" stroke-opacity="0.5"/>

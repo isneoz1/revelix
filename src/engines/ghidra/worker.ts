@@ -1,5 +1,5 @@
-// Fil d'exécution hébergeant une console du décompilateur Ghidra (WASM cloisonné).
-// La console est synchrone : on attend les requêtes avec Atomics.wait, sans rendre la main.
+// Thread hosting a Ghidra decompiler console (sandboxed WASM).
+// The console is synchronous: requests are awaited with Atomics.wait, without yielding.
 import { workerData, receiveMessageOnPort, type MessagePort } from 'node:worker_threads';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,7 +19,7 @@ export interface WorkerInit {
   segments: { off: number; data: Uint8Array; len: number }[];
   imageSize: number;
 }
-export interface WorkerRequest { id: number; state?: string; cmds: string[]; image?: { off: number; bytes: Uint8Array }[]; /** Nouvelle image : le fil passe d'une cible à une autre. */ segments?: WorkerInit['segments']; imageSize?: number }
+export interface WorkerRequest { id: number; state?: string; cmds: string[]; image?: { off: number; bytes: Uint8Array }[]; /** New image: the thread switches from one target to another. */ segments?: WorkerInit['segments']; imageSize?: number }
 export interface WorkerResponse { id: number; outs?: string[]; error?: string; ms?: number; boot?: { slaXml?: SharedArrayBuffer }; mem?: number }
 
 const init = workerData as WorkerInit;

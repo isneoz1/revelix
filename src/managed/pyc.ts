@@ -1,4 +1,4 @@
-// Bytecode Python (2.7, 3.3 à 3.14) : marshal, objets code, désassemblage, table d'exceptions, numéros de ligne.
+// Python bytecode (2.7, 3.3 to 3.14): marshal, code objects, disassembly, exception table, line numbers.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { enginesDir } from '../util/paths.ts';
@@ -24,11 +24,11 @@ class Marshal {
   ge(maj: number, min: number) { return this.n[0] > maj || (this.n[0] === maj && this.n[1] >= min); }
   i32() { const v = this.b.readInt32LE(this.p); this.p += 4; return v; }
   u32() { const v = this.b.readUInt32LE(this.p); this.p += 4; return v; }
-  take(n: number) { if (n < 0 || this.p + n > this.b.length) throw new Error('marshal tronqué'); const v = this.b.subarray(this.p, this.p + n); this.p += n; return v; }
+  take(n: number) { if (n < 0 || this.p + n > this.b.length) throw new Error('truncated marshal'); const v = this.b.subarray(this.p, this.p + n); this.p += n; return v; }
   obj(depth = 0): any {
-    if (depth > 2000) throw new Error('marshal trop profond');
+    if (depth > 2000) throw new Error('marshal nested too deeply');
     const c = this.b[this.p++];
-    if (c === undefined) throw new Error('marshal tronqué');
+    if (c === undefined) throw new Error('truncated marshal');
     const flag = c & 0x80, t = String.fromCharCode(c & 0x7f);
     let slot = -1;
     if (flag) { slot = this.refs.length; this.refs.push(null); }
@@ -79,13 +79,13 @@ class Marshal {
         return o;
       }
     }
-    throw new Error(`marshal : type « ${t} » inconnu à 0x${(this.p - 1).toString(16)}`);
+    throw new Error(`marshal: unknown type “${t}” at 0x${(this.p - 1).toString(16)}`);
   }
 }
 export interface PycInfo { ver: string; magic: number; flags?: number; mtime?: string; size?: number; hash?: string; code: PyCode }
 export function parsePyc(b: Buffer, forceVer?: string): PycInfo {
   const magic = b.readUInt16LE(0), ver = forceVer ?? pyVersionOf(magic);
-  if (!ver) throw new Error(`Version de Python inconnue (nombre magique ${magic})`);
+  if (!ver) throw new Error(`Unknown Python version (magic number ${magic})`);
   const [M, m] = ver.split('.').map(Number);
   const r: any = { ver, magic };
   let p = 4;
@@ -94,11 +94,11 @@ export function parsePyc(b: Buffer, forceVer?: string): PycInfo {
   else { r.mtime = new Date(b.readUInt32LE(4) * 1000).toISOString(); p = 8; }
   const base = knownVersion(ver);
   const v = new Marshal(b, p, base).obj();
-  if (!isCode(v)) throw new Error('Le fichier ne contient pas d’objet code');
+  if (!isCode(v)) throw new Error('The file contains no code object');
   r.code = v;
   return r;
 }
-/** Lit un objet marshal sans en-tête (exécutables figés, PyInstaller…). */
+/** Reads a marshal object without a header (frozen executables, PyInstaller…). */
 export function parseMarshal(b: Buffer, ver: string, off = 0): any { return new Marshal(b, off, knownVersion(ver)).obj(); }
 export function knownVersion(v: string): string { const t = pyTables().versions; if (t[v]) return v; const [M, m] = v.split('.').map(Number); if (M === 2) return '2.7'; const l = Object.keys(t).filter((x) => x.startsWith('3.')).map((x) => Number(x.split('.')[1])).sort((a, b) => a - b); return '3.' + (l.filter((x) => x <= m).pop() ?? l[0]); }
 
@@ -138,7 +138,7 @@ export function disasm(c: PyCode): PyIns[] {
       else if (op === 'LOAD_COMMON_CONSTANT') { i.text = COMMON[arg] ?? String(arg); i.val = i.text; }
       else if (op === 'LOAD_SPECIAL') { i.text = SPECIAL[arg] ?? String(arg); i.val = i.text; }
       else if (op === 'LOAD_GLOBAL' && ge(3, 11)) { i.val = c.names[arg >> 1]; i.text = `${i.val}${arg & 1 ? ' + NULL' : ''}`; }
-      else if (op === 'LOAD_ATTR' && ge(3, 12)) { i.val = c.names[arg >> 1]; i.text = `${i.val}${arg & 1 ? ' (méthode)' : ''}`; }
+      else if (op === 'LOAD_ATTR' && ge(3, 12)) { i.val = c.names[arg >> 1]; i.text = `${i.val}${arg & 1 ? ' (method)' : ''}`; }
       else if (op === 'LOAD_SUPER_ATTR') { i.val = c.names[arg >> 2]; i.text = String(i.val); }
       else if (V.name.includes(code)) { i.val = c.names[arg]; i.text = String(i.val); }
       else if (/^(LOAD_FAST_LOAD_FAST|LOAD_FAST_BORROW_LOAD_FAST_BORROW|STORE_FAST_LOAD_FAST|STORE_FAST_STORE_FAST)$/.test(op)) { i.val = [c.localsplus?.[arg >> 4], c.localsplus?.[arg & 15]]; i.text = i.val.join(', '); }
@@ -155,7 +155,7 @@ export function disasm(c: PyCode): PyIns[] {
   }
   return out;
 }
-/** Décalage → numéro de ligne. */
+/** Offset → line number. */
 export function lineMap(c: PyCode): Map<number, number> {
   const r = new Map<number, number>(), [M, m] = c.ver.split('.').map(Number), t = c.lnotab;
   if (M === 3 && m >= 11) {
@@ -198,7 +198,7 @@ export function disText(c: PyCode): string {
   const ex = excTable(c), ins = disasm(c), tg = new Set([...ins.map((i) => i.target).filter((x) => x !== undefined), ...ex.map((e) => e.target)]);
   let last: number | undefined;
   const out = ins.map((i) => { const l = i.line !== last ? String(i.line ?? '') : ''; last = i.line; return `${l.padStart(6)} ${tg.has(i.start) || tg.has(i.off) ? '>>' : '  '} ${String(i.off).padStart(5)} ${i.op.padEnd(26)} ${i.has ? `${i.arg}${i.text ? ` (${i.text})` : ''}` : ''}`.trimEnd(); });
-  if (ex.length) out.push('  table des exceptions :', ...ex.map((e) => `    ${e.start}..${e.end} → ${e.target} (profondeur ${e.depth}${e.lasti ? ', lasti' : ''})`));
+  if (ex.length) out.push('  exception table:', ...ex.map((e) => `    ${e.start}..${e.end} → ${e.target} (depth ${e.depth}${e.lasti ? ', lasti' : ''})`));
   return out.join('\n');
 }
 export function allCodes(c: PyCode, path = ''): { path: string; code: PyCode }[] { const p = path ? `${path}.${c.name}` : c.name; return [{ path: p, code: c }, ...c.consts.filter(isCode).flatMap((k) => allCodes(k, p))]; }

@@ -1,4 +1,4 @@
-// Décompilateur Java de secours : bytecode JVM → Java structuré, pour toute méthode que Vineflower refuse.
+// Fallback Java decompiler: JVM bytecode → structured Java, for any method Vineflower refuses.
 import { JavaClass, javaType, splitDesc, type JMember } from './javaclass.ts';
 import { structure, negate, type SBlock, type Term, type TryRegion } from './structure.ts';
 import { escapeRegExp } from '../util/bin.ts';
@@ -14,7 +14,7 @@ export function fallbackMethod(c: JavaClass, m: JMember, ind = '    '): string {
   const k = m.code;
   const d = splitDesc(m.desc), isStatic = !!(m.flags & 8);
   if (!k) return `${ind}${c.decl(m)};`;
-  // Noms des variables
+  // Variable names
   const names = new Map<number, string>(), types = new Map<string, string>();
   let s = 0;
   if (!isStatic) names.set(s++, 'this');
@@ -41,7 +41,7 @@ export function fallbackMethod(c: JavaClass, m: JMember, ind = '    '): string {
     const start = starts[bi], end = starts[bi + 1] ?? k.len, out: string[] = [];
     let st: Ex[] = [...(entry.get(start) ?? [])];
     let term: Term = bi + 1 < starts.length ? { k: 'goto', to: end } : { k: 'end' };
-    const pop = (): Ex => st.pop() ?? atom('pile');
+    const pop = (): Ex => st.pop() ?? atom('stack');
     const popn = (n: number) => { const r: Ex[] = []; for (let i = 0; i < n; i++) r.unshift(pop()); return r; };
     const push = (x: Ex) => st.push(x);
     const isW = (x: Ex) => x.t === 'long' || x.t === 'double';
@@ -50,7 +50,7 @@ export function fallbackMethod(c: JavaClass, m: JMember, ind = '    '): string {
     const setVar = (n: string, v: Ex, t?: string) => { spill((x) => x.imp || x.reads.has(n)); if (!types.has(n)) types.set(n, t ?? v.t); if (v.e !== n) out.push(`${n} = ${v.e};`); };
     const saveStack = (next: number[]) => {
       if (!st.length) return;
-      const names = st.map((x, i) => `pile${i}`);
+      const names = st.map((x, i) => `stack${i}`);
       for (let i = 0; i < st.length; i++) { const x = st[i]; if (x.nw !== undefined) continue; if (x.e !== names[i]) { if (st.slice(i + 1).some((y) => y.reads.has(names[i]))) { const n = `tmp${nt++}`; temps.set(n, x.t); out.push(`${n} = ${x.e};`); } out.push(`${names[i]} = ${x.e};`); } temps.set(names[i], x.t); }
       const state = st.map((x, i) => (x.nw !== undefined ? x : atom(names[i], x.t, false, [names[i]])));
       for (const n of next) if (!entry.has(n)) entry.set(n, state);
@@ -120,7 +120,7 @@ export function fallbackMethod(c: JavaClass, m: JMember, ind = '    '): string {
         let e: string;
         const rec = x.args.match(/makeConcatWithConstants.*?\[("(?:[^"\\]|\\.)*")/s);
         if (rec) { let t = ''; try { t = JSON.parse(rec[1]); } catch { t = '\u0001'.repeat(a.length); } const parts: string[] = []; let buf = '', ai = 0; for (const ch of t) { if (ch === '\u0001') { if (buf) { parts.push(JSTR(buf)); buf = ''; } const y = a[ai++]; parts.push(y ? W(y, 13) : '?'); } else buf += ch; } if (buf) parts.push(JSTR(buf)); if (!parts[0]?.startsWith('"') && a[0]?.t !== 'String') parts.unshift('""'); e = parts.join(' + '); push({ ...mix(e, 12, 'String', a, true), str: true }); }
-        else { const mh = [...x.args.matchAll(/(invokeStatic|invokeVirtual|invokeSpecial|newInvokeSpecial|invokeInterface) ([\w.$]+)\.([\w$<>]+)\(/g)][1] ?? null; e = mh ? `${a.length ? (mh[1] === 'invokeStatic' ? `${short(mh[2])}::${mh[3]}` : `${a[0].e}::${mh[3]}`) : `${short(mh[2])}::${mh[3] === '<init>' ? 'new' : mh[3]}`}${a.length > (mh[1] === 'invokeStatic' ? 0 : 1) ? ` /* captures : ${a.map((y) => y.e).join(', ')} */` : ''}` : `${g?.[2] ?? 'dynamic'}(${a.map((y) => y.e).join(', ')}) /* invokedynamic */`; push(mix(e, 14, tn(sg.ret), a, true)); }
+        else { const mh = [...x.args.matchAll(/(invokeStatic|invokeVirtual|invokeSpecial|newInvokeSpecial|invokeInterface) ([\w.$]+)\.([\w$<>]+)\(/g)][1] ?? null; e = mh ? `${a.length ? (mh[1] === 'invokeStatic' ? `${short(mh[2])}::${mh[3]}` : `${a[0].e}::${mh[3]}`) : `${short(mh[2])}::${mh[3] === '<init>' ? 'new' : mh[3]}`}${a.length > (mh[1] === 'invokeStatic' ? 0 : 1) ? ` /* captures: ${a.map((y) => y.e).join(', ')} */` : ''}` : `${g?.[2] ?? 'dynamic'}(${a.map((y) => y.e).join(', ')}) /* invokedynamic */`; push(mix(e, 14, tn(sg.ret), a, true)); }
       }
       else if (op === 'new') push({ ...atom(`new ${short(x.ref!.cls)}`, short(x.ref!.cls)), nw: nnew++ });
       else if (op === 'newarray') { const n = pop(); push(mix(`new ${x.args}[${n.e}]`, 19, `${x.args}[]`, [n], true)); }
@@ -129,7 +129,7 @@ export function fallbackMethod(c: JavaClass, m: JMember, ind = '    '): string {
       else if (op === 'arraylength') { const a = pop(); push(mix(`${W(a, 18)}.length`, 18, 'int', [a])); }
       else if (op === 'checkcast') { const v = pop(), t = x.ref!.cls, ty = t[0] === '[' ? tn(t) : short(t); push(mix(`(${ty})${W(v, 15)}`, 15, ty, [v])); }
       else if (op === 'instanceof') { const v = pop(), t = x.ref!.cls; push(mix(`${W(v, 10)} instanceof ${t[0] === '[' ? tn(t) : short(t)}`, 10, 'boolean', [v])); }
-      else if (op === 'monitorenter' || op === 'monitorexit') { const v = pop(); effect(`/* ${op === 'monitorenter' ? 'verrouille' : 'déverrouille'} */ ${op}(${v.e});`); }
+      else if (op === 'monitorenter' || op === 'monitorexit') { const v = pop(); effect(`/* ${op === 'monitorenter' ? 'lock' : 'unlock'} */ ${op}(${v.e});`); }
       else out.push(`/* ${op} ${x.args} */`);
     }
     if (term.k === 'goto' && term.to === end && end < k.len) saveStack([end]); else if (term.k === 'goto') void 0;
@@ -154,5 +154,5 @@ export function fallbackMethod(c: JavaClass, m: JMember, ind = '    '): string {
   const sig = m.name === '<clinit>' ? 'static' : `${mods}${mods ? ' ' : ''}${m.name === '<init>' ? '' : tn(d.ret) + ' '}${nm}(${params.join(', ')})${m.exceptions?.length ? ` throws ${m.exceptions.map(short).join(', ')}` : ''}`;
   return [`${ind}${sig} {`, ...decl.map((l) => `${ind}    ${l}`), ...body.map((l) => (/^L\d+:/.test(l) ? `${ind}${l}` : `${ind}    ${l}`)), `${ind}}`].join('\n');
 }
-/** Signature courte, pour retrouver une méthode dans le texte de Vineflower. */
+/** Short signature, to find a method in the Vineflower text. */
 export function shortSig(c: JavaClass, m: JMember): { name: string; params: string[] } { return { name: m.name === '<init>' ? short(c.name).split('.').pop()! : m.name, params: splitDesc(m.desc).params.map((p) => tn(p).split('.').pop()!) }; }

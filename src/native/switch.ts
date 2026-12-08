@@ -1,6 +1,6 @@
-// Récupération des aiguillages par exécution partielle du p-code : aucun motif propre à un compilateur
-// ou à un processeur. On suit le chemin menant au saut, on cherche la valeur inconnue dont dépend la
-// cible, puis on rejoue le chemin pour chaque valeur : les comparaisons rencontrées donnent la borne.
+// Switch recovery by partial execution of the p-code: no pattern specific to a compiler
+// or to a processor. The path leading to the jump is followed, the unknown value on which the
+// target depends is looked for, then the path is replayed for each value: the comparisons met give the bound.
 import type { Sleigh, Lifted, Varnode, PcodeOp } from '../engines/sleigh/sleigh.ts';
 import { OP } from '../engines/sleigh/sla.ts';
 import type { Program } from './program.ts';
@@ -8,43 +8,43 @@ import type { Program } from './program.ts';
 export interface RegRef { space: number; off: number; size: number }
 export interface SwitchQuery {
   prog: Program; sl: Sleigh;
-  /** Adresses du chemin, la dernière étant celle du saut indirect. */
+  /** Addresses of the path, the last one being that of the indirect jump. */
   path: number[];
-  /** Traduction d'une instruction (avec cache). */
+  /** Translation of an instruction (with cache). */
   lift(a: number): Lifted | null;
-  /** Valeurs connues à l'entrée de la fonction (TOC, gp, t9…). */
+  /** Values known at the entry of the function (TOC, gp, t9…). */
   init: { reg: RegRef; val: bigint }[];
   sp: RegRef | null;
-  /** Registres conservés par les appels. */
+  /** Registers preserved by calls. */
   keep: RegRef[];
   max: number;
   ok(t: number): boolean;
-  /** Plusieurs chemins mènent-ils à cette adresse ? Ce qui précède ne vaut alors que pour l'un d'eux. */
+  /** Do several paths lead to this address? What precedes then only holds for one of them. */
   join(a: number): boolean;
 }
-/** `bounded` : borne prouvée par une comparaison ou un masque ; sinon la liste s'arrête à la première cible impossible. */
+/** `bounded`: bound proven by a comparison or a mask; otherwise the list stops at the first impossible target. */
 export interface SwitchResult { targets: number[]; table?: number; esz?: number; bounded: boolean }
 
-/** Valeur : connue (v), inconnue dépendant d'une feuille (d), avec part constante ressemblant à une table (b). */
+/** Value: known (v), unknown depending on a leaf (d), with a constant part looking like a table (b). */
 interface V { v?: bigint; d: number; b?: number }
 interface Mem { n: number; v?: bigint; d: number }
 const MANY = 255;
 const MASK = Array.from({ length: 65 }, (_, n) => (1n << BigInt(n * 8)) - 1n);
 const M = (n: number) => MASK[n] ?? (1n << BigInt(n * 8)) - 1n;
 const sx = (v: bigint, n: number) => BigInt.asIntN(n * 8, v);
-/** Sections où une table de sauts ne peut pas se trouver (une image basée à 0 y fait tomber les petits décalages). */
+/** Sections where a jump table cannot be (an image based at 0 makes small offsets fall there). */
 const NOT_TABLE = /^(HEADER|LOAD_0|\.(dynsym|dynstr|gnu\.|hash|rela?\b|rel\.|note|interp|eh_frame|ARM\.ex|shstr|comment|dynamic|init_array|fini_array|tdata|tbss|bss|idata|reloc|pdata|xdata))/;
 const join2 = (a: number, b: number) => (!a ? b : !b || a === b ? a : MANY);
 class Out extends Error {}
-const OUT = new Out('hors du chemin');
-/** Clés des valeurs inconnues : instruction, opération, nature. */
+const OUT = new Out('off the path');
+/** Keys of the unknown values: instruction, operation, kind. */
 const K_LOAD = 4, K_OTHER = 5, K_PHI = 6, K_CUT = 7;
 
 interface State { by: Uint8Array; kn: Uint8Array; tn: Uint8Array; bs: Float64Array; mem: Map<number, Mem | null>; base: Map<number, Mem | null>[] }
-/** Copie légère : les écritures mémoire suivantes vont dans une couche propre. */
+/** Light copy: the following memory writes go into a layer of their own. */
 const clone = (s: State): State => ({ by: s.by.slice(), kn: s.kn.slice(), tn: s.tn.slice(), bs: s.bs.slice(), mem: new Map(), base: s.mem.size ? [s.mem, ...s.base] : s.base });
 
-/** Chemin traduit, avec la numérotation compacte des registres qu'il utilise. */
+/** Translated path, with the compact numbering of the registers it uses. */
 class Path {
   q: SwitchQuery; lifts: (Lifted | null)[]; be: boolean; regSpace: number; uniqSpace: number; slots = new Map<number, number>(); size = 0;
   constructor(q: SwitchQuery) {
@@ -57,7 +57,7 @@ class Path {
     for (const t of q.sl.tracked) see(q.sl.registers.get(t.reg));
     this.size = this.slots.size * 8;
   }
-  /** Position compacte d'un registre, −1 s'il n'est pas suivi. */
+  /** Compact position of a register, −1 if it is not tracked. */
   at(off: number, n: number): number { const g = this.slots.get(off >> 3); return g === undefined || (off & 7) + n > 8 ? -1 : g + (off & 7); }
 }
 
@@ -77,7 +77,7 @@ class Run {
     if (sp && sp.space === this.p.regSpace) this.setReg(sp.off, sp.size, { v: (sp.size >= 8 ? 0x7fff_0000_0000n : sp.size === 4 ? 0x7ffe_0000n : 0x7000n) & M(sp.size), d: 0 });
     return s;
   }
-  // ---------- Registres ----------
+  // ---------- Registers ----------
   setReg(off: number, n: number, x: V) {
     const s = this.st, o = this.p.at(off, n);
     if (o < 0) { for (let g = off >> 3; g <= (off + n - 1) >> 3; g++) { const k = this.p.slots.get(g); if (k !== undefined) { s.kn.fill(0, k, k + 8); s.tn.fill(0, k, k + 8); s.bs[k >> 2] = s.bs[(k >> 2) + 1] = NaN; } } return; }
@@ -101,7 +101,7 @@ class Run {
     }
     if (untainted === n || (untainted && !any && !t)) { const x = this.leaf(key, n, 'reg'); this.setReg(off, n, x); return x; }
     if (untainted && any && this.forced >= 0 && t && t !== MANY) {
-      // Le reste d'un registre dont seule une partie est l'index : nul
+      // The rest of a register of which only a part is the index: zero
       for (let i = o; i < o + n; i++) if (!s.kn[i] && !s.tn[i]) { s.kn[i] = 1; s.by[i] = 0; s.tn[i] = t; }
       return this.getReg(off, n, key);
     }
@@ -132,7 +132,7 @@ class Run {
     else if (v.space === this.p.regSpace) this.setReg(Number(v.off), v.size, x);
     else if (v.space) this.st.mem.set(this.q.prog.toOff(v.off), { n: v.size, v: x.v, d: x.d });
   }
-  // ---------- Mémoire ----------
+  // ---------- Memory ----------
   #mem(a: number): Mem | undefined { const s = this.st; let m = s.mem.get(a); if (m !== undefined) return m ?? undefined; for (const b of s.base) { m = b.get(a); if (m !== undefined) return m ?? undefined; } return undefined; }
   load(a: number, n: number, key: number, d: number): V {
     const p = this.q.prog, m = this.#mem(a);
@@ -153,7 +153,7 @@ class Run {
     for (const m of [s.mem, ...s.base]) for (const [o, e] of m) if (e && o < a + n && a < o + e.n && o !== a) s.mem.set(o, null);
     s.mem.set(a, { n, v: x.v, d: x.d });
   }
-  /** Oublie les petites constantes : elles ne valent que pour ce chemin. */
+  /** Forgets the small constants: they only hold for this path. */
   strict() {
     const s = this.st, n = this.q.prog.psize, sp = this.q.sp;
     for (const [g, k] of this.p.slots) for (let o = k; o + n <= k + 8; o += n) {
@@ -178,8 +178,8 @@ class Run {
     return df < 0x100000n;
   }
 
-  // ---------- Exécution ----------
-  /** Rejoue le chemin à partir d'une instruction. Lève OUT si une condition contredit le chemin. */
+  // ---------- Execution ----------
+  /** Replays the path from an instruction. Throws OUT if a condition contradicts the path. */
   exec(from: number, snap: State | null) {
     const q = this.q, p = q.prog, path = q.path;
     this.st = snap ? clone(snap) : this.fresh();
@@ -190,7 +190,7 @@ class Run {
       const a = path[i], l = this.p.lifts[i];
       if (i === this.strictFrom && i > 0) this.strict();
       if (i === this.stopAt) return;
-      if (a < skipUntil && a > path[i - 1]) continue; // emplacement de délai déjà exécuté
+      if (a < skipUntil && a > path[i - 1]) continue; // delay slot already executed
       if (!l) throw OUT;
       if (l.delay) skipUntil = a + l.len;
       this.uniq.clear();
@@ -225,7 +225,7 @@ class Run {
           case OP.BRANCHIND: if (last) { this.target = this.get(o.in[0], K); return; } k = ops.length; break;
           case OP.CALL: case OP.CALLIND:
             if (o.op === OP.CALLIND) { if (last) { this.target = this.get(o.in[0], K); return; } }
-            else { const t = p.toOff(o.in[0].off); if (t === end) break; /* « call suivant » : lecture du compteur ordinal */ if (p.arch.cpu === 'x86' && this.#thunkPc(t, end)) break; }
+            else { const t = p.toOff(o.in[0].off); if (t === end) break; /* “call next”: reading of the program counter */ if (p.arch.cpu === 'x86' && this.#thunkPc(t, end)) break; }
             sp0 = q.sp ? this.#spBefore(l, k) : null;
             this.#call();
             if (q.sp && sp0) this.setReg(q.sp.off, q.sp.size, sp0);
@@ -248,14 +248,14 @@ class Run {
     }
     throw OUT;
   }
-  /** Pile avant l'instruction d'appel : sur x86, l'adresse de retour vient d'être empilée. */
+  /** Stack before the call instruction: on x86, the return address has just been pushed. */
   #spBefore(l: Lifted, k: number): V {
     const sp = this.q.sp!, v = this.getReg(sp.off, sp.size, 0);
     if (v.v === undefined) return v;
     for (let i = 0; i < k; i++) { const o = l.ops[i]; if (o.out && o.out.space === this.p.regSpace && Number(o.out.off) === sp.off && o.op === OP.INT_SUB && o.in[1].space === 0) return { v: (v.v + o.in[1].off) & M(sp.size), d: v.d }; }
     return v;
   }
-  /** __x86.get_pc_thunk.* : mov reg, [esp] ; ret */
+  /** __x86.get_pc_thunk.*: mov reg, [esp]; ret */
   #thunkPc(t: number, next: number): boolean {
     const b = this.q.prog.read(t, 4);
     if (!b || b[0] !== 0x8b || (b[1] & 0xc7) !== 4 || b[2] !== 0x24 || b[3] !== 0xc3) return false;
@@ -270,7 +270,7 @@ class Run {
     for (const r of [...this.q.keep, ...(this.q.sp ? [this.q.sp] : []), ...this.q.init.map((x) => x.reg)]) { if (r.space !== this.p.regSpace) continue; const o = this.p.at(r.off, r.size); if (o >= 0) for (let i = 0; i < r.size; i++) keep.add(o + i); }
     for (let i = 0; i < s.kn.length; i++) if (!keep.has(i)) { s.kn[i] = 0; s.tn[i] = 0; s.by[i] = 0; if (!(i & 3)) s.bs[i >> 2] = NaN; }
   }
-  /** Point de coupe : valeur intermédiaire pouvant tenir lieu d'index. */
+  /** Cut point: intermediate value that can serve as an index. */
   #cut(x: V, K: number, n: number, o?: PcodeOp): V {
     const key = K + K_CUT;
     if (this.forced === key) return { v: this.forcedVal & M(n), d: this.leafAt.get(key) ?? 1 };
@@ -285,7 +285,7 @@ class Run {
     }
     return x;
   }
-  /** Constantes opposées à l'index : l'intervalle utile commence à l'une d'elles. */
+  /** Constants compared with the index: the useful interval starts at one of them. */
   #note(op: number, c: bigint, n: number) {
     const m = M(n);
     switch (op) {
@@ -294,7 +294,7 @@ class Run {
       case OP.INT_SUB: case OP.INT_LESS: case OP.INT_LESSEQUAL: case OP.INT_SLESS: case OP.INT_SLESSEQUAL: case OP.INT_EQUAL: case OP.INT_NOTEQUAL: this.consts.add(c); this.consts.add((c + 1n) & m); break;
     }
   }
-  /** Part constante d'une somme, si elle ressemble à l'adresse d'une table. */
+  /** Constant part of a sum, if it looks like the address of a table. */
   #base(o: PcodeOp, a: V, b: V | undefined, n: number): number | undefined {
     const p = this.q.prog;
     const at = (z: V, w: V) => (z.v !== undefined && w.v === undefined && n === p.psize ? (z.v > 0xfffn && this.tableZone(p.toOff(z.v)) ? p.toOff(z.v) : w.b !== undefined ? w.b + Number(sx(z.v, n)) : undefined) : undefined);
@@ -309,7 +309,7 @@ class Run {
     const n = o.out!.size, a = this.get(o.in[0], K), b = o.in.length > 1 ? this.get(o.in[1], K + 1) : undefined, d = b ? join2(a.d, b.d) : a.d, m = M(n), is = o.in[0].size, x = a.v, y = b?.v;
     if (x === undefined || (b && y === undefined)) {
       if (this.collect && d && d !== MANY && b && this.cur >= this.strictFrom) { const c = x ?? y; if (c !== undefined) this.#note(o.op, c, is); }
-      // Résultats connus malgré une entrée inconnue
+      // Results known despite an unknown input
       if ((o.op === OP.INT_AND || o.op === OP.INT_MULT) && (x === 0n || y === 0n)) return { v: 0n, d: 0 };
       if ((o.op === OP.INT_XOR || o.op === OP.INT_SUB) && o.in[0].space === o.in[1]?.space && o.in[0].off === o.in[1].off) return { v: 0n, d: 0 };
       if (o.op === OP.BOOL_AND && (x === 0n || y === 0n)) return { v: 0n, d: 0 };
@@ -357,16 +357,16 @@ class Run {
   }
 }
 
-/** Cherche les cibles d'un saut indirect. `null` si la structure n'est pas celle d'une table. */
+/** Looks for the targets of an indirect jump. `null` if the structure is not that of a table. */
 export function recoverSwitch(q: SwitchQuery): SwitchResult | null {
   if (q.path.length > 1500) q = { ...q, path: q.path.slice(-1500) };
   const p = q.prog, path = new Path(q), n = q.path.length;
-  // Découpage du chemin en blocs
+  // Splitting of the path into blocks
   const starts = [0];
   for (let i = 0; i + 1 < n; i++) { const l = path.lifts[i]; if (!l) continue; const end = q.path[i] + l.len; if (q.path[i + 1] !== end || l.ops.some((o) => o.op === OP.CBRANCH && o.in[0].space !== 0 && p.toOff(o.in[0].off) !== end)) starts.push(i + 1); }
   let reach = 1;
   while (reach < starts.length && !q.join(q.path[starts[starts.length - reach]])) reach++;
-  const tried = new Set<number>(), shared = { tables: false, fixe: false };
+  const tried = new Set<number>(), shared = { tables: false, fixed: false };
   let free: SwitchResult | null = null;
   for (const k of [2, 3, 1, 4, 6, reach]) {
     if (k > reach) continue;
@@ -375,29 +375,29 @@ export function recoverSwitch(q: SwitchQuery): SwitchResult | null {
     tried.add(from);
     const r = attempt(path, from, shared, !!free);
     if (r?.bounded) return r;
-    if (!shared.tables && !shared.fixe) return null; // aucune lecture de table sur ce chemin
+    if (!shared.tables && !shared.fixed) return null; // no table read on this path
     if (r) free = r;
   }
   return free;
 }
 
 type One = { t: number; v: bigint; checked: boolean; loads: { at: number; n: number }[] };
-function attempt(path: Path, from: number, shared: { tables: boolean; fixe: boolean }, noFree: boolean): SwitchResult | null {
+function attempt(path: Path, from: number, shared: { tables: boolean; fixed: boolean }, noFree: boolean): SwitchResult | null {
   const q = path.q, p = q.prog, run = new Run(path, from);
   run.collect = true;
   try { run.exec(0, null); } catch (e) { shared.tables ||= run.tabLoads > 0; if (e instanceof Out) return null; throw e; }
   shared.tables ||= run.tabLoads > 0;
   const t = run.target as V | null;
-  if (t?.v !== undefined) shared.fixe = true;
+  if (t?.v !== undefined) shared.fixed = true;
   if (!t || t.v !== undefined || !t.d || t.d === MANY) return null;
   const leaf = run.leaves[t.d - 1];
   if (!leaf || leaf.kind === 'import') return null;
   run.collect = false;
   const snaps = new Map<number, State>();
-  /** État juste avant l'instruction où naît l'index. */
+  /** State just before the instruction where the index is born. */
   const snapAt = (i: number): State | null => {
     let z = snaps.get(i);
-    if (!z && i > 0) { run.forced = -1; run.stopAt = i; try { run.exec(0, null); } catch { /* chemin contredit */ } run.stopAt = -1; z = clone(run.st); snaps.set(i, z); }
+    if (!z && i > 0) { run.forced = -1; run.stopAt = i; try { run.exec(0, null); } catch { /* path contradicted */ } run.stopAt = -1; z = clone(run.st); snaps.set(i, z); }
     return z ?? null;
   };
   const one = (key: number, at: number, snap: State | null, v: bigint): One | null => {
@@ -411,19 +411,19 @@ function attempt(path: Path, from: number, shared: { tables: boolean; fixe: bool
     return { t: to, v: r.v, checked: run.checked, loads: run.loads };
   };
   const table = (l: { at: number; n: number }[][]) => { const u = [...new Set(l.map((x) => x.at(-1)?.at ?? -1))].filter((x) => x >= 0).sort((x, y) => x - y); let e = l[0]?.at(-1)?.n ?? 0, d = Infinity; for (let i = 1; i < u.length; i++) d = Math.min(d, u[i] - u[i - 1]); if (d !== Infinity) e = Math.min(d, 64); return u.length ? { table: u[0], esz: e } : {}; };
-  const scan = (key: number, at: number, size: number, start: bigint, bound: number): SwitchResult | null | 'libre' => {
+  const scan = (key: number, at: number, size: number, start: bigint, bound: number): SwitchResult | null | 'free' => {
     const out: number[] = [], loads: { at: number; n: number }[][] = [], mask = M(size), span = bound || (size === 1 ? 256 : 1024), snap = snapAt(at), done = new Set<number>();
     const patience = bound || size === 1 ? 1024 : start === 0n ? 64 : 2;
     let seen = false, checked = false, skipped = 0, over = false;
-    // Départ au milieu de l'intervalle utile : on remonte à son début
+    // Start in the middle of the useful interval: go back to its beginning
     if (start > 0n && !bound && size > 1) { for (let g = 0; g < 1024 && start > 0n; g++) { const r = one(key, at, snap, start - 1n); if (!r || r.t === -1 || !r.checked || !q.ok(r.t)) break; start--; } }
     for (let i = 0; i < span; i++) {
       const r = one(key, at, snap, (start + BigInt(i)) & mask);
       if (!r) { if (seen) break; return null; }
       if (r.checked) checked = true;
       if (r.t === -1) { if (!seen && !r.checked) return null; if (++skipped > (seen ? Math.max(40, patience) : patience)) { if (seen) { over = true; break; } return null; } continue; }
-      if (!r.checked && !bound) return 'libre';
-      if (!q.ok(r.t)) return out.length >= 2 && !bound ? 'libre' : null; // au-delà de la fin : la condition vue n'était pas la borne
+      if (!r.checked && !bound) return 'free';
+      if (!q.ok(r.t)) return out.length >= 2 && !bound ? 'free' : null; // beyond the end: the condition seen was not the bound
       if (!r.loads.length && !bound) return null;
       seen = true;
       skipped = 0;
@@ -432,32 +432,32 @@ function attempt(path: Path, from: number, shared: { tables: boolean; fixe: bool
       out.push(r.t); loads.push(r.loads);
       if (out.length > q.max) return null;
     }
-    // La condition vue ne borne pas l'index (elle n'écarte qu'une valeur)
-    if (out.length && !bound && span !== 256 && !over && !(seen && skipped > 8)) return 'libre';
+    // The condition seen does not bound the index (it only excludes one value)
+    if (out.length && !bound && span !== 256 && !over && !(seen && skipped > 8)) return 'free';
     return out.length && (checked || bound) ? { targets: out, bounded: true, ...table(loads) } : null;
   };
-  // Conditions du chemin qui portent sur l'index : sans elles, inutile d'énumérer
+  // Conditions of the path that apply to the index: without them, no point enumerating
   const lastCond = Math.max(-1, ...run.conds.filter((c) => c.d === t.d && c.i >= from).map((c) => c.i));
-  const libres: { key: number; at: number; size: number }[] = [];
+  const unbound: { key: number; at: number; size: number }[] = [];
   let hit: SwitchResult | null = null;
   const cands = [...new Map(run.cuts.map((c) => [c.key, c])).values()].slice(-16).reverse();
-  // De la valeur la plus proche du saut vers la plus lointaine : la première bornée est l'index
+  // From the value closest to the jump to the farthest: the first bounded one is the index
   for (const c of cands) {
-    if (!c.bound && c.at > lastCond) { libres.push(c); continue; }
+    if (!c.bound && c.at > lastCond) { unbound.push(c); continue; }
     const r = scan(c.key, c.at, c.size, 0n, c.bound);
-    if (r === 'libre') { libres.push(c); continue; }
+    if (r === 'free') { unbound.push(c); continue; }
     if (r && (r.targets.length >= 2 || !c.bound)) { hit = r; break; }
   }
-  if (lastCond < 0) libres.push(leaf);
+  if (lastCond < 0) unbound.push(leaf);
   else if (!hit || hit.targets.length < 2) {
     const bases = [0n, ...[...run.consts].filter((c) => c !== 0n).slice(0, 14)];
-    for (const b of bases) { const r = scan(leaf.key, leaf.at, leaf.size, b, 0); if (r === 'libre') { libres.push(leaf); break; } if (r && r.targets.length > (hit?.targets.length ?? 0)) { hit = r; break; } }
+    for (const b of bases) { const r = scan(leaf.key, leaf.at, leaf.size, b, 0); if (r === 'free') { unbound.push(leaf); break; } if (r && r.targets.length > (hit?.targets.length ?? 0)) { hit = r; break; } }
   }
   if (hit) return hit;
   if (noFree) return null;
-  // Sans comparaison : la liste s'arrête à la première cible impossible ; l'appelant la borne
+  // Without a comparison: the list stops at the first impossible target; the caller bounds it
   const site = q.path[q.path.length - 1];
-  for (const c of libres) {
+  for (const c of unbound) {
     const snap = snapAt(c.at), s = [0n, 1n, 2n].map((v) => one(c.key, c.at, snap, v)), [r0, r1] = s, l0 = r0?.loads.at(-1), l1 = r1?.loads.at(-1);
     if (!r0 || !r1 || r0.t < 0 || r1.t < 0 || !l0 || !l1) continue;
     const esz = Math.abs(l1.at - l0.at), tb = l0.at;
@@ -466,7 +466,7 @@ function attempt(path: Path, from: number, shared: { tables: boolean; fixe: bool
     let lo = Infinity, closed = false;
     for (let i = 0; i < 512; i++) {
       const at = tb + i * esz;
-      if (at >= lo) { closed = tb >= site && tb - site <= 16; break; } // table collée au saut, close par sa première cible
+      if (at >= lo) { closed = tb >= site && tb - site <= 16; break; } // table stuck to the jump, closed by its first target
       const x = quick ? quick(i) : one(c.key, c.at, snap, BigInt(i))?.t ?? -1;
       if (x < 0 || !q.ok(x)) break;
       out.push(x);
@@ -477,7 +477,7 @@ function attempt(path: Path, from: number, shared: { tables: boolean; fixe: bool
   return null;
 }
 
-/** Relation linéaire entre la valeur lue dans la table et la cible, déduite de quelques essais. */
+/** Linear relation between the value read in the table and the target, inferred from a few tries. */
 function formula(q: SwitchQuery, s: (One | null)[], tb: number, esz: number, n: number, exact: (i: number) => number): ((i: number) => number) | null {
   const p = q.prog, bits = p.psize * 8, u = (v: bigint) => BigInt.asUintN(bits, v);
   const val = (i: number) => { const a = tb + i * esz, t = n === p.psize ? p.ptrs.get(a) : undefined; return t !== undefined ? p.va(t) : p.big(a, n); };
@@ -489,7 +489,7 @@ function formula(q: SwitchQuery, s: (One | null)[], tb: number, esz: number, n: 
     const fit = (e: (v: bigint) => bigint) => { const c = u(pts[0][1] - k * e(pts[0][0])); return pts.every(([v, t]) => u(c + k * e(v)) === u(t)) ? (v: bigint) => c + k * e(v) : null; };
     const sg = fit((v) => sx(v, n)), un = fit((v) => v);
     if (!sg && !un) continue;
-    // Signé ou non : la première valeur qui les départage est exécutée pour de bon
+    // Signed or not: the first value that tells them apart is executed for real
     let pick = sg && un ? null : sg ?? un;
     return (i) => {
       const a = tb + i * esz;

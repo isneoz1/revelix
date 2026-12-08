@@ -1,4 +1,4 @@
-// Bytecode Lua 5.1 à 5.4 et LuaJIT : lecture, désassemblage, pseudo-Lua.
+// Lua 5.1 to 5.4 and LuaJIT bytecode: reading, disassembly, pseudo-Lua.
 import { Cursor } from '../util/bin.ts';
 import { structureRegisters, type RBlock, type RIns } from './regvm.ts';
 
@@ -8,7 +8,7 @@ const O53 = 'MOVE LOADK LOADKX LOADBOOL LOADNIL GETUPVAL GETTABUP GETTABLE SETTA
 const O54 = 'MOVE LOADI LOADF LOADK LOADKX LOADFALSE LFALSESKIP LOADTRUE LOADNIL GETUPVAL SETUPVAL GETTABUP GETTABLE GETI GETFIELD SETTABUP SETTABLE SETI SETFIELD NEWTABLE SELF ADDI ADDK SUBK MULK MODK POWK DIVK IDIVK BANDK BORK BXORK SHRI SHLI ADD SUB MUL MOD POW DIV IDIV BAND BOR BXOR SHL SHR MMBIN MMBINI MMBINK UNM BNOT NOT LEN CONCAT CLOSE TBC JMP EQ LT LE EQK EQI LTI LEI GTI GEI TEST TESTSET CALL TAILCALL RETURN RETURN0 RETURN1 FORLOOP FORPREP TFORPREP TFORCALL TFORLOOP SETLIST CLOSURE VARARG VARARGPREP EXTRAARG'.split(' ');
 const LJ21 = 'ISLT ISGE ISLE ISGT ISEQV ISNEV ISEQS ISNES ISEQN ISNEN ISEQP ISNEP ISTC ISFC IST ISF ISTYPE ISNUM MOV NOT UNM LEN ADDVN SUBVN MULVN DIVVN MODVN ADDNV SUBNV MULNV DIVNV MODNV ADDVV SUBVV MULVV DIVVV MODVV POW CAT KSTR KCDATA KSHORT KNUM KPRI KNIL UGET USETV USETS USETN USETP UCLO FNEW TNEW TDUP GGET GSET TGETV TGETS TGETB TGETR TSETV TSETS TSETB TSETM TSETR CALLM CALL CALLMT CALLT ITERC ITERN VARG ISNEXT RETM RET RET0 RET1 FORI JFORI FORL IFORL JFORL ITERL IITERL JITERL LOOP ILOOP JLOOP JMP FUNCF IFUNCF JFUNCF FUNCV IFUNCV JFUNCV FUNCC FUNCCW'.split(' ');
 const LJ20 = LJ21.filter((x) => !['ISTYPE', 'ISNUM', 'TGETR', 'TSETR'].includes(x));
-// Format des opérandes LuaJIT : mode de D (ou B,C)
+// LuaJIT operand format: mode of D (or B,C)
 const LJD: Record<string, string> = { ISEQS: 'str', ISNES: 'str', ISEQN: 'num', ISNEN: 'num', ISEQP: 'pri', ISNEP: 'pri', KSTR: 'str', KCDATA: 'cdata', KSHORT: 'lits', KNUM: 'num', KPRI: 'pri', USETS: 'str', USETN: 'num', USETP: 'pri', FNEW: 'func', TDUP: 'tab', GGET: 'str', GSET: 'str', JMP: 'jump', FORI: 'jump', JFORI: 'jump', FORL: 'jump', IFORL: 'jump', JFORL: 'lit', ITERL: 'jump', IITERL: 'jump', JITERL: 'lit', LOOP: 'jump', ILOOP: 'jump', JLOOP: 'lit', UCLO: 'jump', ISNEXT: 'jump' };
 
 export interface LuaFn { id: string; source: string; line: number; lastLine: number; params: number; vararg: boolean; stack: number; code: number[]; k: any[]; protos: LuaFn[]; upvals: { instack: number; idx: number; name: string }[]; lines: number[]; locals: { name: string; start: number; end: number }[]; jitK?: { num: any[]; gc: any[] } }
@@ -18,11 +18,11 @@ const str = (b: Buffer): string => { const t = b.toString('utf8'); return t.incl
 export const luaQuote = (s: string): string => '"' + s.replace(/[\\"]/g, '\\$&').replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/\t/g, '\\t').replace(/[\x00-\x1f\x7f]/g, (c) => '\\' + c.charCodeAt(0).toString().padStart(3, '0')) + '"';
 
 export function parseLua(b: Buffer): LuaFile {
-  if (b[0] !== 0x1b) throw new Error('Signature Lua absente');
+  if (b[0] !== 0x1b) throw new Error('Lua signature missing');
   if (b.toString('latin1', 1, 3) === 'LJ') return parseJit(b);
-  if (b.toString('latin1', 1, 4) !== 'Lua') throw new Error('Signature Lua absente');
+  if (b.toString('latin1', 1, 4) !== 'Lua') throw new Error('Lua signature missing');
   const v = b[4], c = new Cursor(b, true);
-  if (v < 0x51 || v > 0x54) throw new Error(`Lua ${v >> 4}.${v & 15} non pris en charge`);
+  if (v < 0x51 || v > 0x54) throw new Error(`Lua ${v >> 4}.${v & 15} not supported`);
   c.pos = 6;
   let si = 4, sz = 8, sn = 8, sint = 8, floatNum = true, le = true;
   if (v <= 0x52) { le = c.ru8() === 1; si = c.ru8(); sz = c.ru8(); c.ru8(); sn = c.ru8(); floatNum = c.ru8() === 0; if (v === 0x52) c.pos += 6; c.le = le; }
@@ -35,7 +35,7 @@ export function parseLua(b: Buffer): LuaFile {
   const string = (): Buffer | null => { let n: number; if (v >= 0x53) { n = v === 0x54 ? varint() : c.ru8(); if (v === 0x53 && n === 0xff) n = size(); if (n === 0) return null; return c.rbytes(n - 1); } n = size(); if (n === 0) return null; const s = c.rbytes(n); return s.subarray(0, n - 1); };
   const all: LuaFn[] = [];
   let stripped = true;
-  const list = <T>(f: () => T): T[] => { const n = int(); if (n < 0 || n > 10_000_000) throw new Error('compteur invalide'); return Array.from({ length: n }, f); };
+  const list = <T>(f: () => T): T[] => { const n = int(); if (n < 0 || n > 10_000_000) throw new Error('invalid counter'); return Array.from({ length: n }, f); };
   const fn = (id: string, parentSrc: string): LuaFn => {
     const f: LuaFn = { id, source: '', line: 0, lastLine: 0, params: 0, vararg: false, stack: 0, code: [], k: [], protos: [], upvals: [], lines: [], locals: [] };
     all.push(f);
@@ -129,16 +129,16 @@ export function luaDis(file: LuaFile, f: LuaFn): string {
     if (/^(GETTABLE|SETTABLE|SELF|ADD|SUB|MUL|DIV|IDIV|MOD|POW|BAND|BOR|BXOR|SHL|SHR|EQ|LT|LE|GETTABUP|SETTABUP)$/.test(i.op)) return `R${i.a} ${rk(i.b)} ${rk(i.c)}`;
     return `R${i.a} ${i.b} ${i.c}`;
   };
-  return `; ${f.id} ${f.source ? `${f.source}:${f.line}-${f.lastLine}` : ''} paramètres ${f.params}${f.vararg ? ' ...' : ''}, registres ${f.stack}\n${ins.map((i) => `${String(f.lines[i.pc] ?? '').padStart(5)} ${String(i.pc).padStart(5)} ${i.op.padEnd(11)} ${txt(i)}`.trimEnd()).join('\n')}`;
+  return `; ${f.id} ${f.source ? `${f.source}:${f.line}-${f.lastLine}` : ''} parameters ${f.params}${f.vararg ? ' ...' : ''}, registers ${f.stack}\n${ins.map((i) => `${String(f.lines[i.pc] ?? '').padStart(5)} ${String(i.pc).padStart(5)} ${i.op.padEnd(11)} ${txt(i)}`.trimEnd()).join('\n')}`;
 }
 export function luaDecompile(file: LuaFile, f: LuaFn, depth = 0): string {
-  if (file.ver.startsWith('JIT')) return `-- LuaJIT : désassemblage\n${luaDis(file, f).split('\n').map((l) => '-- ' + l).join('\n')}${f.protos.map((p) => '\n' + luaDecompile(file, p)).join('')}`;
+  if (file.ver.startsWith('JIT')) return `-- LuaJIT: disassembly\n${luaDis(file, f).split('\n').map((l) => '-- ' + l).join('\n')}${f.protos.map((p) => '\n' + luaDecompile(file, p)).join('')}`;
   const v = file.ver, v54 = v === '5.4', ins = luaIns(file, f), K = (n: number) => f.k[n], ks = (n: number) => luaK(f.k[n]);
   const isName = (s: string) => /^[A-Za-z_]\w*$/.test(s) && !/^(and|break|do|else|elseif|end|false|for|function|goto|if|in|local|nil|not|or|repeat|return|then|true|until|while)$/.test(s);
   const key = (o: string, k: any) => (k instanceof LuaStr && isName(str(k.s)) ? `${o}.${str(k.s)}` : `${o}[${luaK(k)}]`);
   const P: Record<string, [string, number]> = { ADD: ['+', 12], SUB: ['-', 12], MUL: ['*', 13], DIV: ['/', 13], IDIV: ['//', 13], MOD: ['%', 13], POW: ['^', 16], BAND: ['&', 8], BOR: ['|', 6], BXOR: ['~', 7], SHL: ['<<', 11], SHR: ['>>', 11], CONCAT: ['..', 11.5] };
   const upn = (n: number) => f.upvals[n]?.name || `up${n}`;
-  // Noms des registres : variables locales connues, sinon rN
+  // Register names: known local variables, otherwise rN
   const names = new Map<number, string>();
   const act: { name: string; reg: number; start: number; end: number }[] = [];
   { const live: typeof act = []; for (const l of f.locals) { for (let i = live.length - 1; i >= 0; i--) if (live[i].end <= l.start) live.splice(i, 1); const used = new Set(live.map((x) => x.reg)); let r = 0; while (used.has(r)) r++; const e = { name: l.name, reg: r, start: l.start, end: l.end }; live.push(e); act.push(e); } }
@@ -184,7 +184,7 @@ export function luaDecompile(file: LuaFile, f: LuaFn, depth = 0): string {
         case 'ADDK': case 'SUBK': case 'MULK': case 'MODK': case 'POWK': case 'DIVK': case 'IDIVK': case 'BANDK': case 'BORK': case 'BXORK': { const [sy, p] = P[i.op.slice(0, -1)]; R({ def: [A], uses: [i.b], need: [p], p, text: (a) => `${a[0]} ${sy} ${ks(i.c)}` }); break; }
         case 'ADD': case 'SUB': case 'MUL': case 'DIV': case 'IDIV': case 'MOD': case 'POW': case 'BAND': case 'BOR': case 'BXOR': case 'SHL': case 'SHR': { const [sy, p] = P[i.op]; get2(A, i.b, i.c, (x, y) => `${x} ${sy} ${y}`, { p, need: [p, p + 1], effect: false }); break; }
         case 'MMBIN': case 'MMBINI': case 'MMBINK': case 'VARARGPREP': case 'EXTRAARG': case 'CLOSE': break;
-        case 'TBC': R({ uses: [A], text: (a) => `-- à fermer : ${a[0]}`, stmt: true }); break;
+        case 'TBC': R({ uses: [A], text: (a) => `-- to close: ${a[0]}`, stmt: true }); break;
         case 'UNM': R({ def: [A], uses: [i.b], need: [15], p: 15, text: (a) => `-${a[0]}` }); break; case 'BNOT': R({ def: [A], uses: [i.b], need: [15], p: 15, text: (a) => `~${a[0]}` }); break; case 'NOT': R({ def: [A], uses: [i.b], need: [15], p: 15, text: (a) => `not ${a[0]}` }); break; case 'LEN': R({ def: [A], uses: [i.b], need: [15], p: 15, text: (a) => `#${a[0]}`, read: true }); break;
         case 'CONCAT': { const from = v54 ? A : i.b, to = v54 ? A + i.b - 1 : i.c; const u = Array.from({ length: to - from + 1 }, (_, q) => from + q); R({ def: [A], uses: u, need: u.map(() => 12), p: 11.5, text: (a) => a.join(' .. '), effect: false }); break; }
         case 'CALL': case 'TAILCALL': {
@@ -201,7 +201,7 @@ export function luaDecompile(file: LuaFile, f: LuaFn, depth = 0): string {
         case 'RETURN0': rb.term = { k: 'end', ins: { def: [], uses: [], text: () => 'return' } }; break;
         case 'RETURN1': rb.term = { k: 'end', ins: { def: [], uses: [A], text: (a) => `return ${a[0]}` } }; break;
         case 'VARARG': { const n2 = (v54 ? i.c : i.b) - 1; R({ def: n2 < 0 ? [A] : Array.from({ length: n2 }, (_, q) => A + q), text: () => '...', effect: n2 > 1 }); open = n2 < 0 ? A : -1; break; }
-        case 'SETLIST': { const n2 = i.b === 0 ? open - A : i.b, base = v54 ? i.c + (i.k ? (ins[pc + 1]?.ax ?? 0) * 256 : 0) : ((i.c || (ins[pc + 1]?.raw ?? 1)) - 1) * 50; const u = Array.from({ length: Math.max(0, n2) }, (_, q) => A + 1 + q); R({ uses: [A, ...u], text: (a) => `${a[0]} = { ${a.slice(1).join(', ')} }${base ? ` -- à partir de l'indice ${base + 1}` : ''}`, stmt: true, effect: true }); if (!v54 && i.c === 0) pc++; open = -1; break; }
+        case 'SETLIST': { const n2 = i.b === 0 ? open - A : i.b, base = v54 ? i.c + (i.k ? (ins[pc + 1]?.ax ?? 0) * 256 : 0) : ((i.c || (ins[pc + 1]?.raw ?? 1)) - 1) * 50; const u = Array.from({ length: Math.max(0, n2) }, (_, q) => A + 1 + q); R({ uses: [A, ...u], text: (a) => `${a[0]} = { ${a.slice(1).join(', ')} }${base ? ` -- from index ${base + 1}` : ''}`, stmt: true, effect: true }); if (!v54 && i.c === 0) pc++; open = -1; break; }
         case 'CLOSURE': { const p = f.protos[i.bx]; R({ def: [A], text: () => `function_${p?.id.replace(/\./g, '_')}` }); if (v === '5.1' && p) for (let q = 0; q < p.upvals.length; q++) { const x = ins[pc + 1 + q]; if (x && !p.upvals[q].name) p.upvals[q].name = x.op === 'MOVE' ? nm(x.b) : upn(x.b); } if (v === '5.1' && p) pc += p.upvals.length; break; }
         case 'JMP': rb.term = { k: 'goto', to: t! }; break;
         case 'FORPREP': { rb.term = { k: 'goto', to: v54 ? t! - 1 : t! }; R({ def: [A + 3], uses: [A, A + 1, A + 2], text: (a) => `\u0003${a[0]}, ${a[1]}${a[2] === '1' ? '' : `, ${a[2]}`}`, effect: true, stmt: false }); rb.ins[rb.ins.length - 1] = { def: [], uses: [A, A + 1, A + 2], text: (a) => `${nm(A + 3)} = \u0003${a[0]}, ${a[1]}${a[2] === '1' ? '' : `, ${a[2]}`}`, stmt: true, effect: true }; break; }
@@ -217,7 +217,7 @@ export function luaDecompile(file: LuaFile, f: LuaFn, depth = 0): string {
           else if (/I$/.test(i.op)) cond = { def: [], uses: [A], need: [10], text: (a) => `${a[0]} ${C[i.op]} ${i.b - 127}` };
           else if (i.op === 'EQK') cond = { def: [], uses: [A], need: [10], text: (a) => `${a[0]} == ${ks(i.b)}` };
           else { const X = v54 ? { u: [A], t: (z: string) => z } : rk(i.b), Y = v54 ? { u: [i.b], t: (z: string) => z } : rk(i.c); cond = { def: [], uses: [...X.u, ...Y.u], need: [10, 10], text: (a) => { let q = 0; const x = X.u.length ? a[q++] : X.t(''), y = Y.u.length ? a[q] : Y.t(''); return `${x} ${C[i.op]} ${y}`; } }; }
-          // si (cond) ~= want alors pc++ : le saut suivant est pris quand cond == want
+          // if (cond) ~= want then pc++: the next jump is taken when cond == want
           const base = cond.text;
           if (!want) cond = { ...cond, text: (a) => `!(${base(a)})` };
           rb.term = { k: 'if', cond, then: pc + 1, else: pc + 2 };
@@ -235,13 +235,13 @@ export function luaDecompile(file: LuaFile, f: LuaFn, depth = 0): string {
   if (lua[lua.length - 1]?.trim() === 'return') lua.pop();
   const I = '  '.repeat(depth), ps = [...Array.from({ length: f.params }, (_, r) => nm(r)), ...(f.vararg ? ['...'] : [])];
   let text = lua.map((l) => I + '  ' + l).join('\n');
-  // Fonctions internes insérées à leur point de création
-  for (const p of f.protos) { const tag = `function_${p.id.replace(/\./g, '_')}`; const code = luaDecompile(file, p, 0), n2 = code.indexOf('\n'), head = n2 < 0 ? code : code.slice(0, n2), rest = n2 < 0 ? '' : code.slice(n2 + 1); const re = new RegExp(`\\b${tag}\\b`); const at = text.search(re); if (at >= 0) { const ls = text.lastIndexOf('\n', at) + 1, ind = text.slice(ls).match(/^\s*/)![0]; text = text.slice(0, at) + head + '\n' + rest.split('\n').map((l) => ind + l).join('\n') + text.slice(at + tag.length); } else text += `\n-- non rattachée\n${code}`; }
+  // Inner functions inserted at their creation point
+  for (const p of f.protos) { const tag = `function_${p.id.replace(/\./g, '_')}`; const code = luaDecompile(file, p, 0), n2 = code.indexOf('\n'), head = n2 < 0 ? code : code.slice(0, n2), rest = n2 < 0 ? '' : code.slice(n2 + 1); const re = new RegExp(`\\b${tag}\\b`); const at = text.search(re); if (at >= 0) { const ls = text.lastIndexOf('\n', at) + 1, ind = text.slice(ls).match(/^\s*/)![0]; text = text.slice(0, at) + head + '\n' + rest.split('\n').map((l) => ind + l).join('\n') + text.slice(at + tag.length); } else text += `\n-- not attached\n${code}`; }
   const decl = new Set<string>();
   for (const l of lua) { const m = l.match(/^\s*(r\d+|[A-Za-z_]\w*) = /); if (m && [...names].some(([r, x]) => x === m[1] && r >= f.params)) decl.add(m[1]); }
   return `function(${ps.join(', ')})${f.source && depth === 0 ? ` -- ${f.source}:${f.line}` : ''}\n${decl.size ? `${I}  local ${[...decl].join(', ')}\n` : ''}${text}\n${I}end`;
 }
-/** Syntaxe à accolades → Lua. */
+/** Brace syntax → Lua. */
 function toLua(body: string[]): string[] {
   const op = (c: string): string => { let out = '', i = 0; while (i < c.length) { if (c[i] === '"') { let j = i + 1; while (j < c.length && c[j] !== '"') { if (c[j] === '\\') j++; j++; } out += c.slice(i, j + 1); i = j + 1; continue; } if (c.startsWith('!=', i)) { out += '~='; i += 2; } else if (c[i] === '!') { out += 'not '; i++; } else if (c.startsWith('&&', i)) { out += 'and'; i += 2; } else if (c.startsWith('||', i)) { out += 'or'; i += 2; } else out += c[i++]; } return out; };
   const out: string[] = [], fors: string[] = [];
@@ -251,7 +251,7 @@ function toLua(body: string[]): string[] {
     if ((m = s.match(/^(\w+) = \u0003(.*)$/s))) { fors.push(m[2]); continue; }
     if ((m = s.match(/^while \(\u0002(for .*)\) \{$/s))) { const h = m[1]; if (/ in /.test(h)) out.push(`${ind}${h} do`); else out.push(`${ind}${h} = ${fors.pop() ?? '…'} do`); continue; }
     if (/^do \{$/.test(s)) { out.push(`${ind}repeat`); continue; }
-    if ((m = s.match(/^\} while \((.*)\);$/s))) { if (m[1].startsWith('\u0002for')) out.push(`${ind}until false -- boucle for`); else out.push(`${ind}until not (${op(m[1])})`); continue; }
+    if ((m = s.match(/^\} while \((.*)\);$/s))) { if (m[1].startsWith('\u0002for')) out.push(`${ind}until false -- for loop`); else out.push(`${ind}until not (${op(m[1])})`); continue; }
     if ((m = s.match(/^while \((.*)\) \{$/s))) { out.push(`${ind}while ${op(m[1])} do`); continue; }
     if ((m = s.match(/^if \((.*)\) \{$/s))) { out.push(`${ind}if ${op(m[1])} then`); continue; }
     if ((m = s.match(/^\} else if \((.*)\) \{$/s))) { out.push(`${ind}elseif ${op(m[1])} then`); continue; }

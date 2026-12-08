@@ -10,7 +10,7 @@ flowchart LR
     UI["Web UI<br/>(local, token)"]
   end
   subgraph Core["Core"]
-    REG["Registry<br/>135 tools · schemas · validation"]
+    REG["Registry<br/>136 tools · schemas · validation"]
     SES["Session<br/>targets · policy · slots cache"]
     DB[("Knowledge base<br/>SQLite: notes, evidence,<br/>questions, signatures")]
   end
@@ -45,8 +45,8 @@ flowchart LR
 A tool is one object in `src/tools/def-*.ts`:
 
 ```ts
-{ name: 'call_args', group: 'flow', title: 'Arguments des appels', core: true, slow: true,
-  desc: '…', input: { target: TARGET, func: t.req('fonction ou import appelé'), … },
+{ name: 'call_args', group: 'flow', title: 'Call arguments', core: true, slow: true,
+  desc: '…', input: { target: TARGET, func: t.req('called function or import'), … },
   run: async (args, ctx) => ({ data, text, limits, next }) }
 ```
 
@@ -74,7 +74,7 @@ Each language has its own reader and decompiler in `src/managed/` (`.NET` IL →
 
 ## Formats and containers
 
-`src/formats/identify.ts` recognises more than 300 types by signature, footer and structure. `src/archive/` opens containers recursively (archives, disk images, file systems, firmware, mobile packages) with codecs written in TypeScript (`codecs.ts`, `lzfse.ts`: LZMA/LZMA2/XZ, bzip2, LZ4, LZFSE, Snappy…) plus Node's built-in deflate, brotli and zstd. `src/formats/decode.ts` gives a structured view of data formats.
+`src/formats/identify.ts` recognizes more than 300 types by signature, footer and structure. `src/archive/` opens containers recursively (archives, disk images, file systems, firmware, mobile packages) with codecs written in TypeScript (`codecs.ts`, `lzfse.ts`: LZMA/LZMA2/XZ, bzip2, LZ4, LZFSE, Snappy…) plus Node's built-in deflate, brotli and zstd. `src/formats/decode.ts` gives a structured view of data formats.
 
 ## Performance
 
@@ -89,12 +89,12 @@ Each language has its own reader and decompiler in `src/managed/` (`.NET` IL →
 |---|---|
 | `bin/` | `revelix` launcher (`rea2` kept as an alias) |
 | `src/core/` | registry, schemas, session, database, rendering, settings |
-| `src/tools/` | the 135 tool definitions |
-| `src/native/` | binary loading, analysis, decompiler front end, types, symbols; fuzzy hashes (ssdeep, TLSH), byte signatures, transforms, IOC extraction, script deobfuscation, key recovery; code signatures and Windows catalogues (`codesign.ts`); software inventories of files, archives, container images and whole systems, with vulnerability lookup and prioritisation (`sbom.ts`); direct system calls (`syscalls.ts`, with `syscalltab.ts` generated from the kernels' tables by `scripts/gen-syscalls.mjs`) |
+| `src/tools/` | the 136 tool definitions |
+| `src/native/` | binary loading, analysis, decompiler front end, types, symbols; fuzzy hashes (ssdeep, TLSH), byte signatures, transforms, IOC extraction, script deobfuscation, key recovery; code signatures and Windows catalogs (`codesign.ts`); software inventories of files, archives, container images and whole systems, with vulnerability lookup and prioritization (`sbom.ts`); direct system calls (`syscalls.ts`, with `syscalltab.ts` generated from the kernels' tables by `scripts/gen-syscalls.mjs`) |
 | `src/engines/` | Ghidra WebAssembly host and SLEIGH |
 | `src/rust/` | Rust translation and verification |
 | `src/managed/`, `src/mobile/`, `src/web/` | managed languages, Android, JavaScript (routes: `web/routes.ts`) |
-| `src/archive/`, `src/formats/` | containers and file formats; network captures with TLS fingerprints (JA3, JA3S, JA4) and QUIC Initial decryption (`formats/pcap.ts`); firmware structures (`fwinfo.ts`: vector tables, NVS, MBN, Image4, ESP images); console ROMs (`roms.ts`); GPU and media assets with extractable regions (`assets.ts`); LabVIEW RSRC (`labview.ts`); deno compile (`deno.ts`); audit logs (`auditlog.ts`); packages (`pkginfo.ts`: .deb, .vsix, OCI, macOS .pkg); applications packed into an executable (`packed.ts`: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoHotkey, WiX Burn, Delphi forms, .NET resources, PS2EXE, OneNote; `autoit.ts` with its token tables `autoittab.ts`; `inno.ts` with the per-version layouts `innotab.ts`), all reached through `packedOf` in `archive/archive.ts` for `open`, `decode`, `unpack` and `triage` |
+| `src/archive/`, `src/formats/` | containers and file formats; network captures with TLS fingerprints (JA3, JA3S, JA4) and QUIC Initial decryption (`formats/pcap.ts`); firmware structures (`fwinfo.ts`: vector tables, NVS, MBN, Image4, ESP images); console ROMs (`roms.ts`); GPU and media assets with extractable regions (`assets.ts`); LabVIEW RSRC (`labview.ts`); deno compile (`deno.ts`); audit logs (`auditlog.ts`); the offline Sigma rule engine and its log readers (`sigma.ts`, `sigmalogs.ts`, `yaml.ts`); packages (`pkginfo.ts`: .deb, .vsix, OCI, macOS .pkg); applications packed into an executable (`packed.ts`: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoHotkey, WiX Burn, Delphi forms, .NET resources, PS2EXE, OneNote; `autoit.ts` with its token tables `autoittab.ts`; `inno.ts` with the per-version layouts `innotab.ts`), all reached through `packedOf` in `archive/archive.ts` for `open`, `decode`, `unpack` and `triage` |
 | `src/dynamic/`, `src/external/` | emulator, DevTools, devices, external tools, federation |
 | `src/mcp/`, `src/cli/`, `src/ui/` | front ends |
 | `engines/` | WebAssembly decompiler, SLEIGH specifications, type databases |

@@ -1,13 +1,14 @@
-// XML binaire Android et table de ressources (resources.arsc).
+// Android binary XML and resource table (resources.arsc).
 import { escapeXml } from '../util/xml.ts';
+import { plural } from '../util/cut.ts';
 
 const ATTR: Record<number, string> = { 0x01010000: 'theme', 0x01010001: 'label', 0x01010002: 'icon', 0x01010003: 'name', 0x01010004: 'manageSpaceActivity', 0x01010005: 'allowClearUserData', 0x01010006: 'permission', 0x01010007: 'readPermission', 0x01010008: 'writePermission', 0x01010009: 'protectionLevel', 0x0101000a: 'permissionGroup', 0x0101000b: 'sharedUserId', 0x0101000c: 'hasCode', 0x0101000d: 'persistent', 0x0101000e: 'enabled', 0x0101000f: 'debuggable', 0x01010010: 'exported', 0x01010011: 'process', 0x01010012: 'taskAffinity', 0x01010013: 'multiprocess', 0x01010014: 'finishOnTaskLaunch', 0x01010015: 'clearTaskOnLaunch', 0x01010016: 'stateNotNeeded', 0x01010017: 'excludeFromRecents', 0x01010018: 'authorities', 0x01010019: 'syncable', 0x0101001a: 'initOrder', 0x0101001b: 'grantUriPermissions', 0x0101001c: 'priority', 0x0101001d: 'launchMode', 0x0101001e: 'screenOrientation', 0x0101001f: 'configChanges', 0x01010020: 'description', 0x01010021: 'targetPackage', 0x01010022: 'handleProfiling', 0x01010023: 'functionalTest', 0x01010024: 'value', 0x01010025: 'resource', 0x01010026: 'mimeType', 0x01010027: 'scheme', 0x01010028: 'host', 0x01010029: 'port', 0x0101002a: 'path', 0x0101002b: 'pathPrefix', 0x0101002c: 'pathPattern', 0x0101002d: 'action', 0x0101002e: 'data', 0x0101002f: 'targetClass', 0x0101020c: 'minSdkVersion', 0x0101021b: 'versionCode', 0x0101021c: 'versionName', 0x01010270: 'targetSdkVersion', 0x01010271: 'maxSdkVersion', 0x01010272: 'testOnly', 0x01010280: 'allowBackup', 0x01010281: 'glEsVersion', 0x0101028e: 'required', 0x01010299: 'installLocation', 0x010102b7: 'installLocation', 0x010102d3: 'hardwareAccelerated', 0x01010473: 'requiredAccountType', 0x010103af: 'supportsRtl', 0x010103f2: 'banner', 0x010104d6: 'resizeableActivity', 0x010104ea: 'networkSecurityConfig', 0x010104ec: 'usesCleartextTraffic', 0x010104ee: 'extractNativeLibs', 0x010104f4: 'directBootAware', 0x010104f6: 'roundIcon', 0x0101052c: 'roundIcon', 0x01010527: 'networkSecurityConfig', 0x01010572: 'compileSdkVersion', 0x01010573: 'compileSdkVersionCodename', 0x0101057a: 'appComponentFactory', 0x01010594: 'usesNonSdkApi', 0x01010599: 'foregroundServiceType', 0x01010603: 'requestLegacyExternalStorage', 0x010104f2: 'fullBackupContent', 0x010104eb: 'fullBackupContent', 0x01010616: 'preserveLegacyExternalStorage', 0x0101063e: 'dataExtractionRules', 0x0101064b: 'localeConfig', 0x0101064f: 'enableOnBackInvokedCallback' };
 const CFG_UNITS = ['px', 'dip', 'sp', 'pt', 'in', 'mm'];
 
-/** Table de chaînes (UTF-8 ou UTF-16). */
+/** String table (UTF-8 or UTF-16). */
 export function stringPool(b: Buffer, o: number): string[] {
   const hs = b.readUInt16LE(o + 2), n = b.readUInt32LE(o + 8), fl = b.readUInt32LE(o + 16), ss = b.readUInt32LE(o + 20), utf8 = !!(fl & 0x100), size = b.readUInt32LE(o + 4), out: string[] = [];
-  if (n > 5_000_000) throw new Error('table de chaînes invalide');
+  if (n > 5_000_000) throw new Error('invalid string table');
   for (let i = 0; i < n; i++) {
     try {
       let p = o + ss + b.readUInt32LE(o + hs + i * 4);
@@ -37,14 +38,14 @@ export function fmtValue(type: number, data: number, str: (i: number) => string,
 }
 export interface XNode { name: string; attrs: { ns: string; name: string; value: string; raw?: number; type?: number; id?: number }[]; kids: XNode[]; text?: string; line: number }
 export function parseAxml(b: Buffer, ref?: (id: number) => string | undefined): XNode {
-  if (b.length < 8 || b.readUInt16LE(0) !== 3) throw new Error('XML binaire Android attendu');
+  if (b.length < 8 || b.readUInt16LE(0) !== 3) throw new Error('Android binary XML expected');
   const root: XNode = { name: '#document', attrs: [], kids: [], line: 0 }, stack = [root];
   let strs: string[] = [], ids: number[] = [];
   const ns = new Map<string, string>(), S = (i: number) => (i === 0xffffffff || i === -1 ? '' : strs[i] ?? '');
   for (let p = b.readUInt16LE(2) || 8; p + 8 <= b.length;) {
     const t = b.readUInt16LE(p), hs = b.readUInt16LE(p + 2), sz = b.readUInt32LE(p + 4);
     if (sz < 8 || p + sz > b.length + 4) break;
-    if (t === 1) { try { strs = stringPool(b, p); } catch { /* table illisible */ } }
+    if (t === 1) { try { strs = stringPool(b, p); } catch { /* unreadable table */ } }
     else if (t === 0x0180) ids = Array.from({ length: (sz - hs) >> 2 }, (_, i) => b.readUInt32LE(p + hs + i * 4));
     else if (t === 0x0100) ns.set(S(b.readUInt32LE(p + hs + 4)), S(b.readUInt32LE(p + hs)));
     else if (t === 0x0102) {
@@ -71,7 +72,7 @@ export interface ResEntry { id: number; type: string; name: string; values: { co
 export class Arsc {
   readonly entries = new Map<number, ResEntry>(); packages: { id: number; name: string }[] = []; strings: string[] = [];
   constructor(b: Buffer) {
-    if (b.readUInt16LE(0) !== 2) throw new Error('resources.arsc attendu');
+    if (b.readUInt16LE(0) !== 2) throw new Error('resources.arsc expected');
     const S = (i: number) => this.strings[i] ?? '';
     for (let p = b.readUInt16LE(2); p + 8 <= b.length;) {
       const t = b.readUInt16LE(p), sz = b.readUInt32LE(p + 4);
@@ -95,11 +96,11 @@ export class Arsc {
               if (flags & 8) { key = b.readUInt16LE(e); vtype = flags >> 8; raw = b.readUInt32LE(e + 4); value = fmtValue(vtype, raw, S, (x) => this.nameOf(x)); }
               else {
                 key = b.readUInt32LE(e + 4);
-                if (flags & 1) { const parent = b.readUInt32LE(e + 8), cnt = b.readUInt32LE(e + 12); bag = []; for (let k = 0, z = e + 16; k < cnt && z + 12 <= b.length && k < 5000; k++, z += 12) { const nm = b.readUInt32LE(z); bag.push({ key: nm >>> 24 === 2 ? ({ 4: 'other', 5: 'zero', 6: 'one', 7: 'two', 8: 'few', 9: 'many' } as any)[nm & 0xffff] ?? String(nm & 0xffff) : this.nameOf(nm) ?? (nm >>> 24 === 1 && nm >>> 16 === 0x100 ? `^${nm & 0xffff}` : '0x' + nm.toString(16)), value: fmtValue(b[z + 7], b.readUInt32LE(z + 8), S, (x) => this.nameOf(x)) }); } value = `{${parent ? ` parent ${this.nameOf(parent) ?? '0x' + parent.toString(16)} ;` : ''} ${bag.length} valeurs }`; }
+                if (flags & 1) { const parent = b.readUInt32LE(e + 8), cnt = b.readUInt32LE(e + 12); bag = []; for (let k = 0, z = e + 16; k < cnt && z + 12 <= b.length && k < 5000; k++, z += 12) { const nm = b.readUInt32LE(z); bag.push({ key: nm >>> 24 === 2 ? ({ 4: 'other', 5: 'zero', 6: 'one', 7: 'two', 8: 'few', 9: 'many' } as any)[nm & 0xffff] ?? String(nm & 0xffff) : this.nameOf(nm) ?? (nm >>> 24 === 1 && nm >>> 16 === 0x100 ? `^${nm & 0xffff}` : '0x' + nm.toString(16)), value: fmtValue(b[z + 7], b.readUInt32LE(z + 8), S, (x) => this.nameOf(x)) }); } value = `{${parent ? ` parent ${this.nameOf(parent) ?? '0x' + parent.toString(16)};` : ''} ${plural(bag.length, 'value')} }`; }
                 else { vtype = b[e + 11]; raw = b.readUInt32LE(e + 12); value = fmtValue(vtype, raw, S, (x) => this.nameOf(x)); }
               }
               let r = this.entries.get(rid);
-              if (!r) { r = { id: rid, type: ty, name: keys[key] ?? `entree${idx}`, values: [] }; this.entries.set(rid, r); }
+              if (!r) { r = { id: rid, type: ty, name: keys[key] ?? `entry${idx}`, values: [] }; this.entries.set(rid, r); }
               r.values.push({ config: cfg, value, raw, vtype, bag });
             };
             if (fl & 1) for (let k = 0; k < n; k++) { const x = b.readUInt32LE(q + ch + k * 4); add(x & 0xffff, (x >>> 16) * 4); }
@@ -111,12 +112,12 @@ export class Arsc {
       }
       p += sz;
     }
-    // Deuxième passe : les références lues avant la définition de leur nom
+    // Second pass: the references read before the definition of their name
     for (const e of this.entries.values()) for (const v of e.values) if (v.raw !== undefined && (v.vtype === 1 || v.vtype === 2)) v.value = fmtValue(v.vtype, v.raw, S, (x) => this.nameOf(x));
   }
   nameOf(id: number): string | undefined { const e = this.entries.get(id >>> 0); return e ? `${e.type}/${e.name}` : id >>> 24 === 1 ? `android:0x${(id >>> 0).toString(16)}` : undefined; }
-  /** Valeur finale d'une ressource, en suivant les renvois. */
-  resolve(id: number, depth = 0): string | undefined { const e = this.entries.get(id >>> 0); if (!e || depth > 8) return undefined; const v = e.values.find((x) => x.config === 'défaut') ?? e.values[0]; if (!v) return undefined; if (v.vtype === 1 && v.raw !== undefined) return this.resolve(v.raw, depth + 1) ?? v.value; return v.value; }
+  /** Final value of a resource, following the references. */
+  resolve(id: number, depth = 0): string | undefined { const e = this.entries.get(id >>> 0); if (!e || depth > 8) return undefined; const v = e.values.find((x) => x.config === 'default') ?? e.values[0]; if (!v) return undefined; if (v.vtype === 1 && v.raw !== undefined) return this.resolve(v.raw, depth + 1) ?? v.value; return v.value; }
   find(q: string): ResEntry[] { const l = q.toLowerCase(); if (/^0x[0-9a-f]+$/i.test(q)) { const e = this.entries.get(Number(q)); return e ? [e] : []; } return [...this.entries.values()].filter((e) => `${e.type}/${e.name}`.toLowerCase().includes(l) || e.values.some((v) => v.value.toLowerCase().includes(l))); }
 }
 function config(b: Buffer, o: number): string {
@@ -133,5 +134,5 @@ function config(b: Buffer, o: number): string {
   if (sz >= 28 && u16(24)) out.push(`v${u16(24)}`);
   if (sz >= 32) { const sl = u8(28) & 0x0f; if (sl) out.push(['', 'small', 'normal', 'large', 'xlarge'][sl] ?? ''); const ui = u8(29) & 0x30; if (ui === 0x20) out.push('night'); else if (ui === 0x10) out.push('notnight'); if (u16(30)) out.push(`sw${u16(30)}dp`); }
   if (sz >= 36) { if (u16(32)) out.push(`w${u16(32)}dp`); if (u16(34)) out.push(`h${u16(34)}dp`); }
-  return out.filter(Boolean).join('-') || 'défaut';
+  return out.filter(Boolean).join('-') || 'default';
 }

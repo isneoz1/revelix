@@ -1,14 +1,14 @@
-// Images PNG : décodage, comparaison pixel à pixel, écriture de l'image des différences.
+// PNG images: decoding, pixel-by-pixel comparison, writing of the difference image.
 import { deflateSync } from 'node:zlib';
 import { inflateTolerant } from '../archive/codecs.ts';
 
 export interface Image { w: number; h: number; rgba: Uint8Array }
 export function readPng(b: Buffer): Image {
-  if (b.length < 33 || b.readUInt32BE(0) !== 0x89504e47) throw new Error('image PNG attendue');
+  if (b.length < 33 || b.readUInt32BE(0) !== 0x89504e47) throw new Error('PNG image expected');
   let w = 0, h = 0, depth = 8, color = 6, lace = 0, pal: Buffer | null = null, trns: Buffer | null = null;
   const idat: Buffer[] = [];
   for (let p = 8; p + 12 <= b.length;) { const n = b.readUInt32BE(p), t = b.toString('latin1', p + 4, p + 8), d = b.subarray(p + 8, p + 8 + n); if (t === 'IHDR') { w = d.readUInt32BE(0); h = d.readUInt32BE(4); depth = d[8]; color = d[9]; lace = d[12]; } else if (t === 'PLTE') pal = d; else if (t === 'tRNS') trns = d; else if (t === 'IDAT') idat.push(d); else if (t === 'IEND') break; p += 12 + n; }
-  if (!w || !h || w * h > 200e6) throw new Error('dimensions PNG invalides');
+  if (!w || !h || w * h > 200e6) throw new Error('invalid PNG dimensions');
   const raw = inflateTolerant(Buffer.concat(idat), 'zlib'), ch = [1, 0, 3, 1, 2, 0, 4][color], bpp = Math.max(1, (ch * depth) >> 3), out = new Uint8Array(w * h * 4);
   let o = 0;
   const pass = (pw: number, ph: number, put: (x: number, y: number) => number) => {
@@ -38,7 +38,7 @@ export function writePng(m: Image): Buffer {
   const h = Buffer.alloc(13); h.writeUInt32BE(m.w, 0); h.writeUInt32BE(m.h, 4); h[8] = 8; h[9] = 6;
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), chunk('IHDR', h), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
-/** Différences : proportion, zones (blocs de 32 px réunis), image où elles ressortent. */
+/** Differences: proportion, zones (merged 32 px blocks), image where they stand out. */
 export function compareImages(a: Image, b: Image, tol = 8): { pixels: number; percent: number; regions: { x: number; y: number; w: number; h: number; pixels: number }[]; sizes: string; diff: Image } {
   const w = Math.max(a.w, b.w), h = Math.max(a.h, b.h), out = new Uint8Array(w * h * 4), G = 32, gw = Math.ceil(w / G), gh = Math.ceil(h / G), grid = new Uint32Array(gw * gh);
   let n = 0;
@@ -48,5 +48,5 @@ export function compareImages(a: Image, b: Image, tol = 8): { pixels: number; pe
   }
   const seen = new Uint8Array(gw * gh), regions: { x: number; y: number; w: number; h: number; pixels: number }[] = [];
   for (let i = 0; i < grid.length; i++) { if (!grid[i] || seen[i]) continue; let x0 = gw, y0 = gh, x1 = 0, y1 = 0, p = 0; const st = [i]; seen[i] = 1; while (st.length) { const k = st.pop()!, x = k % gw, y = (k - x) / gw; p += grid[k]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) { const X = x + dx, Y = y + dy, q = Y * gw + X; if (X >= 0 && Y >= 0 && X < gw && Y < gh && grid[q] && !seen[q]) { seen[q] = 1; st.push(q); } } } regions.push({ x: x0 * G, y: y0 * G, w: Math.min(w, (x1 + 1) * G) - x0 * G, h: Math.min(h, (y1 + 1) * G) - y0 * G, pixels: p }); }
-  return { pixels: n, percent: +((n / (w * h)) * 100).toFixed(3), regions: regions.sort((p, q) => q.pixels - p.pixels), sizes: a.w === b.w && a.h === b.h ? `${w}×${h}` : `${a.w}×${a.h} et ${b.w}×${b.h}`, diff: { w, h, rgba: out } };
+  return { pixels: n, percent: +((n / (w * h)) * 100).toFixed(3), regions: regions.sort((p, q) => q.pixels - p.pixels), sizes: a.w === b.w && a.h === b.h ? `${w}×${h}` : `${a.w}×${a.h} and ${b.w}×${b.h}`, diff: { w, h, rgba: out } };
 }

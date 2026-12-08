@@ -1,13 +1,13 @@
-// Processeur d'un code brut (micrologiciel, extrait mémoire, code sans en-tête) : on compte les instructions
-// caractéristiques de chaque architecture (retours, prologues, épilogues, appels), sur des mots alignés et dans
-// les deux boutismes, comme le fait binwalk -A, puis on rapporte la densité par kilo-octet.
+// Processor of raw code (firmware, memory excerpt, headerless code): the characteristic instructions
+// of each architecture (returns, prologues, epilogues, calls) are counted, on aligned words and in
+// both endiannesses, as binwalk -A does, then the density per kilobyte is reported.
 
 interface Sig { m: number; v: number; w: number; n2?: { m: number; v: number } }
 interface Arch { id: string; name: string; lang: string; width: 2 | 4; be: boolean; sigs: Sig[] }
 const S = (m: number, v: number, w: number, n2?: { m: number; v: number }): Sig => ({ m: m >>> 0, v: v >>> 0, w, n2 });
 const both = (id: string, name: string, lang: (be: boolean) => string, width: 2 | 4, sigs: Sig[]): Arch[] => [
-  { id: id + '-le', name: name + ' (petit-boutiste)', lang: lang(false), width, be: false, sigs },
-  { id: id + '-be', name: name + ' (gros-boutiste)', lang: lang(true), width, be: true, sigs },
+  { id: id + '-le', name: name + ' (little-endian)', lang: lang(false), width, be: false, sigs },
+  { id: id + '-be', name: name + ' (big-endian)', lang: lang(true), width, be: true, sigs },
 ];
 const ARCHS: Arch[] = [
   ...both('arm', 'ARM 32 bits (A32)', (be) => `ARM:${be ? 'BE' : 'LE'}:32:v8`, 4, [S(0xffffffff, 0xe12fff1e, 3), S(0xffff4000, 0xe92d4000, 2), S(0xffff8000, 0xe8bd8000, 2), S(0xffffffff, 0xe49df004, 2), S(0xffffffff, 0xe1a0f00e, 2), S(0xfffff000, 0xe24dd000, 1), S(0xfffff000, 0xe52de000, 2), S(0xfffff000, 0xe49df000, 2)]),
@@ -27,24 +27,24 @@ const ARCHS: Arch[] = [
   { id: 'loongarch64', name: 'LoongArch 64 bits', lang: 'Loongarch:LE:64:lp64d', width: 4, be: false, sigs: [S(0xffffffff, 0x4c000020, 3), S(0xffc003ff, 0x02c00063, 2), S(0xffc003ff, 0x29c00061, 2), S(0xffc003ff, 0x28c00061, 2)] },
   { id: 'xtensa', name: 'Xtensa', lang: 'Xtensa:LE:32:default', width: 2, be: false, sigs: [S(0xffff, 0xf00d, 3), S(0xffff, 0xf01d, 3), S(0x0fff, 0x0136, 1)] },
 ];
-/** Motifs x86 (longueur variable) : recherche d'octets à toute position. */
+/** x86 patterns (variable length): byte search at any position. */
 const X86: { id: string; name: string; lang: string; pats: [(number | null)[], number][] }[] = [
-  { id: 's390x', name: 'IBM z/Architecture (s390x) — identification seulement', lang: '', pats: [[[0x07, 0xfe], 2], [[0xeb, null, 0xf0, null, 0x00, 0x24], 3], [[0xeb, null, 0xf0, null, 0x00, 0x04], 3], [[0xa7, 0xfb], 1], [[0xc0, 0xe5], 1], [[0xb9, 0x04, 0x00], 1]] },
+  { id: 's390x', name: 'IBM z/Architecture (s390x) — identification only', lang: '', pats: [[[0x07, 0xfe], 2], [[0xeb, null, 0xf0, null, 0x00, 0x24], 3], [[0xeb, null, 0xf0, null, 0x00, 0x04], 3], [[0xa7, 0xfb], 1], [[0xc0, 0xe5], 1], [[0xb9, 0x04, 0x00], 1]] },
   { id: 'x86', name: 'x86 32 bits', lang: 'x86:LE:32:default', pats: [[[0x55, 0x89, 0xe5], 3], [[0x55, 0x8b, 0xec], 3], [[0xc9, 0xc3], 2], [[0x5d, 0xc3], 2], [[0xf3, 0x0f, 0x1e, 0xfb], 3], [[0x83, 0xec], 0.5]] },
   { id: 'x64', name: 'x86-64', lang: 'x86:LE:64:default', pats: [[[0x55, 0x48, 0x89, 0xe5], 3], [[0x48, 0x83, 0xec], 2], [[0x48, 0x89, 0x5c, 0x24], 2], [[0xf3, 0x0f, 0x1e, 0xfa], 3], [[0x41, 0x5f, 0xc3], 2], [[0x41, 0x5e, 0xc3], 2], [[0x41, 0x5c, 0xc3], 2], [[0x48, 0x8b, 0x05], 1], [[0x48, 0x8d, 0x0d], 1]] },
 ];
 
-export interface CpuGuess { id: string; processeur: string; langage: string; score: number; par_ko: number; motifs: number; alignement?: number }
+export interface CpuGuess { id: string; processor: string; language: string; score: number; per_kib: number; patterns: number; alignment?: number }
 
 const bitsOf = (m: number) => { let k = 0; for (let v = m >>> 0; v; v &= v - 1) k++; return k; };
-/** Nombre de touches qu'un tirage au hasard (loi de Poisson de moyenne e) ne dépasse qu'une fois sur mille. */
+/** Number of hits that a random draw (Poisson law with mean e) exceeds only once in a thousand. */
 function quantile(e: number): number {
   if (e > 40) return Math.ceil(e + 3.1 * Math.sqrt(e));
   let k = 0, p = Math.exp(-e), cdf = p;
   while (1 - cdf >= 0.001 && k < 400) { k++; p *= e / k; cdf += p; }
   return k;
 }
-/** Part d'un motif au-delà du hasard : seules comptent les touches au-dessus du quantile 99,9 % d'un tirage aléatoire. */
+/** Share of a pattern beyond chance: only the hits above the 99.9% quantile of a random draw count. */
 const lift = (hits: number, positions: number, fixed: number) => Math.max(0, hits - quantile(positions * 2 ** -fixed));
 
 export function guessCpu(b: Uint8Array): CpuGuess[] {
@@ -70,7 +70,7 @@ export function guessCpu(b: Uint8Array): CpuGuess[] {
       a.sigs.forEach((g, k) => { hits += cnt[k]; sc += g.w * lift(cnt[k], positions, bitsOf(g.m) + (g.n2 ? bitsOf(g.n2.m) : 0)); });
       if (sc > best.s) best = { s: sc, hits, al };
     }
-    out.push({ id: a.id, processeur: a.name, langage: a.lang, score: Math.round(best.s * 10) / 10, par_ko: Math.round((best.s / kb) * 100) / 100, motifs: best.hits, ...(best.al ? { alignement: best.al } : {}) });
+    out.push({ id: a.id, processor: a.name, language: a.lang, score: Math.round(best.s * 10) / 10, per_kib: Math.round((best.s / kb) * 100) / 100, patterns: best.hits, ...(best.al ? { alignment: best.al } : {}) });
   }
   for (const x of X86) {
     let sc = 0, hits = 0;
@@ -80,8 +80,8 @@ export function guessCpu(b: Uint8Array): CpuGuess[] {
       for (let i = 0; i + p.length <= n; i++) { if (b[i] !== first) continue; let ok = true; for (let k = 1; ok && k < p.length; k++) if (p[k] !== null && b[i + k] !== p[k]) ok = false; if (ok) c++; }
       hits += c; sc += w * lift(c, n, 8 * p.filter((v) => v !== null).length);
     }
-    out.push({ id: x.id, processeur: x.name, langage: x.lang, score: Math.round(sc * 10) / 10, par_ko: Math.round((sc / kb) * 100) / 100, motifs: hits });
+    out.push({ id: x.id, processor: x.name, language: x.lang, score: Math.round(sc * 10) / 10, per_kib: Math.round((sc / kb) * 100) / 100, patterns: hits });
   }
-  // Un code réel donne plusieurs motifs par kilo-octet au-delà du hasard ; données compressées ou chiffrées : rien
+  // Real code gives several patterns per kilobyte beyond chance; compressed or encrypted data: nothing
   return out.filter((g) => g.score > 0).sort((p, q) => q.score - p.score);
 }

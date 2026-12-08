@@ -1,4 +1,4 @@
-// Outillage commun des essais : dossier de données temporaire, registre, session, fabriques de fichiers.
+// Shared test tooling: temporary data folder, registry, session, file factories.
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -7,7 +7,7 @@ import { deflateRawSync } from 'node:zlib';
 import { after } from 'node:test';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-/** Dossier de vrais échantillons (facultatif) : les essais qui en ont besoin sont sautés sans lui. */
+/** Folder of real samples (optional): the tests that need it are skipped without it. */
 export const SAMPLES = process.env.REVELIX_SAMPLES ?? '';
 export const sample = (...p: string[]): string | null => { const f = SAMPLES ? join(SAMPLES, ...p) : ''; return f && existsSync(f) ? f : null; };
 
@@ -21,13 +21,13 @@ export const reg = app.createRegistry();
 export const session = app.createSession({ db: ':memory:', cwd: home });
 after(async () => { session.dispose(); const { closePools } = await import('../src/engines/ghidra/engine.ts'); closePools(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }); });
 
-/** Écrit un fichier d'essai et rend son chemin. */
+/** Writes a test file and returns its path. */
 export function put(name: string, data: Uint8Array | string): string { const f = join(home, 'f', name); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, data); return f; }
 export async function call(tool: string, args: any = {}): Promise<any> { return (await reg.call(tool, args, session)).out; }
 export async function data(tool: string, args: any = {}): Promise<any> { const o = await call(tool, args); return o.data ?? o.text; }
 export async function text(tool: string, args: any = {}): Promise<string> { const r = await reg.call(tool, args, session); return reg.format(r, 1_000_000).text; }
 
-// ---------- Fabriques ----------
+// ---------- Factories ----------
 export const u16 = (v: number) => { const b = Buffer.alloc(2); b.writeUInt16LE(v & 0xffff); return b; };
 export const u32 = (v: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(v >>> 0); return b; };
 export const u64 = (v: number | bigint) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt.asUintN(64, BigInt(v))); return b; };
@@ -38,7 +38,7 @@ export const pad = (b: Uint8Array, n: number, v = 0) => Buffer.concat([b, Buffer
 const CRC = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; return c >>> 0; });
 export const crc32 = (b: Uint8Array) => { let c = 0xffffffff; for (const x of b) c = CRC[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
 
-/** Archive ZIP (entrées stockées ou dégonflées). */
+/** ZIP archive (stored or deflated entries). */
 export function zip(files: Record<string, Uint8Array | string>, store = false): Buffer {
   const parts: Buffer[] = [], dir: Buffer[] = [];
   let off = 0;
@@ -51,7 +51,7 @@ export function zip(files: Record<string, Uint8Array | string>, store = false): 
   const cd = Buffer.concat(dir);
   return cat(...parts, cd, 'PK\x05\x06', u16(0), u16(0), u16(dir.length), u16(dir.length), u32(cd.length), u32(off), u16(0));
 }
-/** Archive TAR ustar. */
+/** ustar TAR archive. */
 export function tar(files: Record<string, Uint8Array | string>): Buffer {
   const out: Buffer[] = [];
   for (const [n, d] of Object.entries(files)) {
@@ -63,7 +63,7 @@ export function tar(files: Record<string, Uint8Array | string>): Buffer {
   }
   return Buffer.concat([...out, Buffer.alloc(1024)]);
 }
-/** Petit ELF32 petit-boutiste (i386 par défaut) : sections nommées placées chacune à sa propre page, table des symboles (dynamique si dyn : exports). */
+/** Small little-endian ELF32 (i386 by default): named sections each placed on its own page, symbol table (dynamic if dyn: exports). */
 export function elf32(secs: { name: string; addr: number; data: Uint8Array; x?: boolean; w?: boolean }[], o: { machine?: number; type?: number; syms?: Record<string, number>; entry?: number; dyn?: boolean } = {}): Buffer {
   const ST = o.dyn ? '.dynsym' : '.symtab', SS = o.dyn ? '.dynstr' : '.strtab';
   const names = ['', ...secs.map((s) => s.name), ST, SS, '.shstrtab'], shstr = Buffer.from(names.join('\0') + '\0'), nameOff = (n: string) => (n ? shstr.indexOf('\0' + n + '\0') + 1 : 0);
@@ -82,7 +82,7 @@ export function elf32(secs: { name: string; addr: number; data: Uint8Array; x?: 
   [Buffer.alloc(40), ...secs.map((s, i) => sh(s.name, 1, 2 | (s.w ? 1 : 0) | (s.x ? 4 : 0), s.addr, offs[i], s.data.length)), sh(ST, o.dyn ? 11 : 2, o.dyn ? 2 : 0, 0, symOff, sym.length, nsh - 2, 1, 16), sh(SS, 3, o.dyn ? 2 : 0, 0, strOff, str.length), sh('.shstrtab', 3, 0, 0, shsOff, shstr.length)].forEach((s, i) => s.copy(out, shOff + 40 * i));
   return out;
 }
-/** DEX minimal : une classe et ses méthodes natives (statiques), descripteurs Java fournis. */
+/** Minimal DEX: one class and its native (static) methods, Java descriptors provided. */
 export function miniDex(cls: string, methods: [string, string[], string][]): Buffer {
   const strs = [...new Set([cls, 'Ljava/lang/Object;', ...methods.flatMap(([n, ps, r]) => [n, r, ...ps]), ...methods.map(([, ps, r]) => (r[0] === '[' ? 'L' : r[0]) + ps.map((t) => (t[0] === '[' ? 'L' : t[0])).join(''))])];
   const types = [...new Set([cls, 'Ljava/lang/Object;', ...methods.flatMap(([, ps, r]) => [r, ...ps])])];
@@ -103,7 +103,7 @@ export function miniDex(cls: string, methods: [string, string[], string][]): Buf
   Buffer.concat(parts).copy(b, dat);
   return b;
 }
-/** Petit exécutable ELF64 : un segment exécutable, table des symboles. */
+/** Small ELF64 executable: one executable segment, symbol table. */
 export function elf64(machine: number, code: Uint8Array, o: { base?: number; syms?: Record<string, number>; data?: Uint8Array; type?: number } = {}): Buffer {
   const base = o.base ?? 0x400000, names = ['', '.text', '.data', '.symtab', '.strtab', '.shstrtab'], shstr = Buffer.from(names.join('\0') + '\0'), nameOff = (n: string) => (n ? shstr.indexOf('\0' + n + '\0') + 1 : 0);
   const textOff = 0x1000, data = Buffer.from(o.data ?? []), dataOff = textOff + ((code.length + 0xfff) & ~0xfff), strs: Buffer[] = [Buffer.from([0])], syms: Buffer[] = [Buffer.alloc(24)];

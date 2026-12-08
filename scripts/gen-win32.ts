@@ -1,5 +1,5 @@
-// Génère engines/types/win32.json.gz à partir des .winmd (windows-bindgen, MIT/Apache-2.0).
-// Usage : node scripts/gen-win32.ts Windows.Win32.winmd Windows.Wdk.winmd
+// Generates engines/types/win32.json.gz from the .winmd files (windows-bindgen, MIT/Apache-2.0).
+// Usage: node scripts/gen-win32.ts Windows.Win32.winmd Windows.Wdk.winmd
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { DotNet, type NetType } from '../src/managed/dotnet.ts';
@@ -10,7 +10,7 @@ const PR: Record<string, string> = { void: 'void', bool: 'bool', char: 'wchar_t'
 const SPECIAL: Record<string, string> = { PSTR: 'typedef char *PSTR;', PWSTR: 'typedef wchar_t *PWSTR;', BSTR: 'typedef wchar_t *BSTR;', GUID: 'struct GUID { uint Data1; ushort Data2; ushort Data3; uchar Data4[8]; };' };
 for (const f of process.argv.slice(2)) {
   const n = new DotNet(readFileSync(f));
-  // SupportedArchitectureAttribute : 1 = x86, 2 = x64, 4 = arm64
+  // SupportedArchitectureAttribute: 1 = x86, 2 = x64, 4 = arm64
   const arch = new Map<string, number>();
   for (const r of n.tables[12]) {
     const p = r[0], m = r[1];
@@ -46,7 +46,7 @@ for (const f of process.argv.slice(2)) {
     const fs = t.fields.filter((x) => !x.isStatic);
     const union = (t.flags & 0x18) === 0x10 && fs.length > 0 && fs.every((x) => (x.offset ?? 0) === 0);
     const pack = t.layout?.pack;
-    return `${pre}${pack ? `\n#pragma pack(push, ${pack})\n` : ''}${union ? 'union' : 'struct'} ${cname(t)} { ${fs.map((x) => decl(x.type, id(x.name), t) + ';').join(' ') || 'uchar _vide;'} };${pack ? '\n#pragma pack(pop)\n' : ''}`;
+    return `${pre}${pack ? `\n#pragma pack(push, ${pack})\n` : ''}${union ? 'union' : 'struct'} ${cname(t)} { ${fs.map((x) => decl(x.type, id(x.name), t) + ';').join(' ') || 'uchar _empty;'} };${pack ? '\n#pragma pack(pop)\n' : ''}`;
   };
   n.types.forEach((t, i) => {
     if (t.declaring || t.name === '<Module>') return;
@@ -95,10 +95,10 @@ for (const f of process.argv.slice(2)) {
   });
 }
 for (const [k, v] of Object.entries(SPECIAL)) T[k] = v;
-// Alias historiques du SDK
+// Historical SDK aliases
 for (const [k, v] of Object.entries({ DWORD: 'uint', WORD: 'ushort', BYTE: 'uchar', LONG: 'int', ULONG: 'uint', USHORT: 'ushort', UCHAR: 'uchar', QWORD: 'ulonglong', LONGLONG: 'longlong', ULONGLONG: 'ulonglong', INT: 'int', UINT: 'uint', CHAR: 'char', WCHAR: 'wchar_t', FLOAT: 'float', LPVOID: 'void *', PVOID: 'void *', LPCVOID: 'void *', LPSTR: 'char *', LPCSTR: 'char *', LPWSTR: 'wchar_t *', LPCWSTR: 'wchar_t *', LPDWORD: 'uint *', PDWORD: 'uint *', SIZE_T: 'uintptr_t', ULONG_PTR: 'uintptr_t', LONG_PTR: 'intptr_t', DWORD_PTR: 'uintptr_t', UINT_PTR: 'uintptr_t', INT_PTR: 'intptr_t', DWORD64: 'ulonglong', ULONG64: 'ulonglong', HKEY: 'void *', HGLOBAL: 'void *', HLOCAL: 'void *', ACCESS_MASK: 'uint', KPRIORITY: 'int' })) T[k] ??= `typedef ${v} ${k};`;
 const json = JSON.stringify({ source: 'windows-bindgen 0.66.0 (Microsoft, MIT OR Apache-2.0)', f: F, t: T, dll: DLL, c: C });
 writeFileSync(new URL('../engines/types/win32.json.gz', import.meta.url), gzipSync(json, { level: 9 }));
-console.log(`fonctions ${Object.keys(F).length}, types ${Object.keys(T).length}, constantes ${Object.values(C).reduce((a, x) => a + Object.keys(x).length, 0)}, JSON ${(json.length / 1e6).toFixed(1)} Mo`);
+console.log(`functions ${Object.keys(F).length}, types ${Object.keys(T).length}, constants ${Object.values(C).reduce((a, x) => a + Object.keys(x).length, 0)}, JSON ${(json.length / 1e6).toFixed(1)} MB`);
 for (const k of ['CreateFileW', 'NtCreateFile', 'MessageBoxA', 'RegOpenKeyExW']) console.log(F[k]);
 for (const k of ['SECURITY_ATTRIBUTES', 'HANDLE', 'BOOL', 'IUnknown', 'WIN32_FIND_DATAW', 'INPUT', 'WNDPROC', 'CONTEXT@64']) console.log(k, '=>', T[k]?.slice(0, 260));

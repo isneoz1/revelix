@@ -1,4 +1,4 @@
-// Archives RAR 4 et RAR 5 : lecture, décompression (LZ, PPMd, filtres usuels), chiffrement AES, archives solides.
+// RAR 4 and RAR 5 archives: reading, decompression (LZ, PPMd, usual filters), AES encryption, solid archives.
 import { createDecipheriv, createHash, pbkdf2Sync } from 'node:crypto';
 import { CodecError } from './codecs.ts';
 import { Huff, BitsMsb } from './lz.ts';
@@ -6,7 +6,7 @@ import { Ppmd7, RangeRar } from './ppmd.ts';
 import type { Archive, Entry } from './archive.ts';
 
 const MAX = 2 ** 31 - 1;
-// ---------- Fenêtre glissante commune ----------
+// ---------- Shared sliding window ----------
 class Out {
   buf: Buffer; n = 0; readonly limit: number;
   constructor(size: number) { this.buf = Buffer.allocUnsafe(Math.min(size, 1 << 26)); this.limit = size; }
@@ -22,7 +22,7 @@ function deltaF(s: Buffer, ch: number): Buffer { const d = Buffer.alloc(s.length
 class Rar5 {
   #old = [0, 0, 0, 0]; #last = 0; #ld!: Huff; #dd!: Huff; #ldd!: Huff; #rd!: Huff; readonly out: Out; #filters: Filter[] = []; #ready = false;
   constructor(size: number) { this.out = new Out(size); }
-  /** Décompresse un fichier ; en mode solide, la fenêtre est celle des fichiers précédents. */
+  /** Decompresses a file; in solid mode, the window is that of the previous files. */
   file(b: Uint8Array, start: number, end: number, size: number, solid: boolean): Buffer {
     if (!solid) { this.#old = [0, 0, 0, 0]; this.#last = 0; this.out.n = 0; this.#ready = false; }
     this.#filters = [];
@@ -31,18 +31,18 @@ class Rar5 {
     const header = () => {
       bs.pos = (bs.pos + 7) & ~7;
       const fl = bs.get(8), bc = ((fl >> 3) & 3) + 1, ck = bs.get(8);
-      if (bc === 4) throw new CodecError('RAR5 : en-tête de bloc');
+      if (bc === 4) throw new CodecError('RAR5: block header');
       let sz = 0;
       for (let i = 0; i < bc; i++) sz += bs.get(8) * 2 ** (8 * i);
-      if (((0x5a ^ fl ^ sz ^ (sz >> 8) ^ (sz >> 16)) & 255) !== ck) throw new CodecError('RAR5 : somme de bloc');
+      if (((0x5a ^ fl ^ sz ^ (sz >> 8) ^ (sz >> 16)) & 255) !== ck) throw new CodecError('RAR5: block checksum');
       blockEnd = bs.pos + (sz - 1) * 8 + (fl & 7) + 1;
       lastBlock = !!(fl & 0x40);
-      if (fl & 0x80) this.#tables(bs); else if (!this.#ready) throw new CodecError('RAR5 : tables absentes');
+      if (fl & 0x80) this.#tables(bs); else if (!this.#ready) throw new CodecError('RAR5: tables missing');
     };
     const slot = (s: number): number => { if (s < 8) return 2 + s; const k = (s >> 2) - 1; return 2 + ((4 | (s & 3)) << k) + bs.get(k); };
     if (size > 0) header();
     while (o.n < stop) {
-      while (bs.pos >= blockEnd) { if (lastBlock) { if (o.n < stop) throw new CodecError('RAR5 : données tronquées'); break; } header(); }
+      while (bs.pos >= blockEnd) { if (lastBlock) { if (o.n < stop) throw new CodecError('RAR5: truncated data'); break; } header(); }
       const s = bs.sym(this.#ld);
       if (s < 256) { o.put(s); continue; }
       if (s >= 262) {
@@ -61,7 +61,7 @@ class Rar5 {
       } else if (s === 257) { if (this.#last) o.copy(this.#last, this.#old[0]); }
       else { const i = s - 258, d = this.#old[i]; this.#old.splice(i, 1); this.#old.unshift(d); const len = slot(bs.sym(this.#rd)); this.#last = len; o.copy(len, d); }
     }
-    // La fenêtre garde les octets bruts ; les filtres s'appliquent à la sortie
+    // The window keeps the raw bytes; the filters apply to the output
     const res = Buffer.from(o.buf.subarray(base, stop));
     for (const f of this.#filters) {
       const a = f.start - base;
@@ -77,17 +77,17 @@ class Rar5 {
     const bl = new Uint8Array(20), t = new Uint8Array(430);
     for (let i = 0; i < 20; i++) { const l = bs.get(4); if (l === 15) { let z = bs.get(4); if (!z) bl[i] = 15; else { z += 2; while (z-- > 0 && i < 20) bl[i++] = 0; i--; } } else bl[i] = l; }
     const bd = new Huff(bl);
-    for (let i = 0; i < 430;) { const n = bs.sym(bd); if (n < 16) t[i++] = n; else if (n < 18) { let k = n === 16 ? bs.get(3) + 3 : bs.get(7) + 11; if (!i) throw new CodecError('RAR5 : table'); while (k-- > 0 && i < 430) { t[i] = t[i - 1]; i++; } } else { let k = n === 18 ? bs.get(3) + 3 : bs.get(7) + 11; while (k-- > 0 && i < 430) t[i++] = 0; } }
+    for (let i = 0; i < 430;) { const n = bs.sym(bd); if (n < 16) t[i++] = n; else if (n < 18) { let k = n === 16 ? bs.get(3) + 3 : bs.get(7) + 11; if (!i) throw new CodecError('RAR5: table'); while (k-- > 0 && i < 430) { t[i] = t[i - 1]; i++; } } else { let k = n === 18 ? bs.get(3) + 3 : bs.get(7) + 11; while (k-- > 0 && i < 430) t[i++] = 0; } }
     this.#ld = new Huff(t.subarray(0, 306), 306, 11); this.#dd = new Huff(t.subarray(306, 370)); this.#ldd = new Huff(t.subarray(370, 386)); this.#rd = new Huff(t.subarray(386, 430));
     this.#ready = true;
   }
 }
-// ---------- RAR 3 (méthode 29) ----------
+// ---------- RAR 3 (method 29) ----------
 const LD = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224], LB = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5], SDD = [0, 4, 8, 16, 32, 64, 128, 192], SDB = [2, 2, 3, 4, 5, 6, 6, 6], DDEC: number[] = [], DBIT: number[] = [];
 { let d = 0; [4, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 14, 0, 12].forEach((n, bits) => { for (let i = 0; i < n; i++) { DDEC.push(d); DBIT.push(bits); d += 2 ** bits; } }); }
 const CRC = Uint32Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 const crc32 = (b: Uint8Array) => { let c = 0xffffffff; for (const x of b) c = CRC[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
-// Programmes de filtrage usuels, reconnus par leur taille et leur somme de contrôle
+// Usual filter programs, recognized by their size and checksum
 const STD: Record<string, number> = { '53:ad576887': 1, '57:3cd7e57e': 2, '120:3769893f': 3, '29:0e06077d': 4, '149:1c2c5dc8': 5, '216:bc85e701': 6 };
 class Rar3 {
   readonly out: Out; #old = [0, 0, 0, 0]; #last = 0; #ld!: Huff; #dd!: Huff; #ldd!: Huff; #rd!: Huff; #oldT = new Uint8Array(404); #prevLow = 0; #lowRep = 0; #ppm: Ppmd7 | null = null; #rc: RangeRar | null = null; #esc = 2; #isPpm = false; #tables = false; #progs: { type: number; count: number; len: number }[] = []; #lastFilter = 0; #filters: Filter[] = []; unknown = 0;
@@ -99,10 +99,10 @@ class Rar3 {
     const base = o.n, stop = base + size, rd = () => bs.get(8);
     if (size && (!solid || !this.#tables)) this.#readTables(bs, rd);
     while (o.n < stop) {
-      if (bs.over) throw new CodecError('RAR : données tronquées');
+      if (bs.over) throw new CodecError('RAR: truncated data');
       if (this.#isPpm) {
         const c = this.#ppm!.symbol(this.#rc!);
-        if (c < 0) throw new CodecError('RAR : PPMd invalide');
+        if (c < 0) throw new CodecError('RAR: invalid PPMd');
         if (c !== this.#esc) { o.put(c); continue; }
         const n = this.#sym();
         if (n === 0) { this.#readTables(bs, rd); continue; }
@@ -140,7 +140,7 @@ class Rar3 {
       else if (s < 263) { const i = s - 259, d = this.#old[i]; this.#old.splice(i, 1); this.#old.unshift(d); const ln = bs.sym(this.#rd), len = LD[ln] + 2 + bs.get(LB[ln]); this.#last = len; o.copy(len, d); }
       else { const i = s - 263, d = SDD[i] + 1 + bs.get(SDB[i]); this.#old = [d, this.#old[0], this.#old[1], this.#old[2]]; this.#last = 2; o.copy(2, d); }
     }
-    if (o.n < stop) throw new CodecError('RAR : données tronquées');
+    if (o.n < stop) throw new CodecError('RAR: truncated data');
     o.n = Math.max(o.n, stop);
     const res = Buffer.from(o.buf.subarray(base, stop));
     for (const f of this.#filters) {
@@ -158,14 +158,14 @@ class Rar3 {
     }
     return res;
   }
-  #sym(): number { const c = this.#ppm!.symbol(this.#rc!); if (c < 0) throw new CodecError('RAR : PPMd invalide'); return c; }
+  #sym(): number { const c = this.#ppm!.symbol(this.#rc!); if (c < 0) throw new CodecError('RAR: invalid PPMd'); return c; }
   #readTables(bs: BitsMsb, rd: () => number) {
     bs.pos = (bs.pos + 7) & ~7;
     if (bs.peek16() & 0x8000) {
       const fl = rd(), reset = !!(fl & 0x20), mb = reset ? rd() : 0;
       if (fl & 0x40) this.#esc = rd();
-      if (!reset && !this.#ppm) throw new CodecError('RAR : modèle PPMd absent');
-      if (reset) { let ord = (fl & 0x1f) + 1; if (ord > 16) ord = 16 + (ord - 16) * 3; if (ord === 1) throw new CodecError('RAR : ordre PPMd'); this.#ppm = new Ppmd7((mb + 1) << 20); this.#rc = new RangeRar(rd); this.#ppm.init(ord); } else this.#rc = new RangeRar(rd);
+      if (!reset && !this.#ppm) throw new CodecError('RAR: PPMd model missing');
+      if (reset) { let ord = (fl & 0x1f) + 1; if (ord > 16) ord = 16 + (ord - 16) * 3; if (ord === 1) throw new CodecError('RAR: PPMd order'); this.#ppm = new Ppmd7((mb + 1) << 20); this.#rc = new RangeRar(rd); this.#ppm.init(ord); } else this.#rc = new RangeRar(rd);
       this.#isPpm = true;
       return;
     }
@@ -176,16 +176,16 @@ class Rar3 {
     const bl = new Uint8Array(20), t = this.#oldT;
     for (let i = 0; i < 20; i++) { const l = bs.get(4); if (l === 15) { let z = bs.get(4); if (!z) bl[i] = 15; else { z += 2; while (z-- > 0 && i < 20) bl[i++] = 0; i--; } } else bl[i] = l; }
     const bd = new Huff(bl);
-    for (let i = 0; i < 404;) { const n = bs.sym(bd); if (n < 16) { t[i] = (n + t[i]) & 15; i++; } else if (n < 18) { let k = n === 16 ? bs.get(3) + 3 : bs.get(7) + 11; if (!i) throw new CodecError('RAR : table'); while (k-- > 0 && i < 404) { t[i] = t[i - 1]; i++; } } else { let k = n === 18 ? bs.get(3) + 3 : bs.get(7) + 11; while (k-- > 0 && i < 404) t[i++] = 0; } }
+    for (let i = 0; i < 404;) { const n = bs.sym(bd); if (n < 16) { t[i] = (n + t[i]) & 15; i++; } else if (n < 18) { let k = n === 16 ? bs.get(3) + 3 : bs.get(7) + 11; if (!i) throw new CodecError('RAR: table'); while (k-- > 0 && i < 404) { t[i] = t[i - 1]; i++; } } else { let k = n === 18 ? bs.get(3) + 3 : bs.get(7) + 11; while (k-- > 0 && i < 404) t[i++] = 0; } }
     this.#ld = new Huff(t.subarray(0, 299), 299, 11); this.#dd = new Huff(t.subarray(299, 359)); this.#ldd = new Huff(t.subarray(359, 376)); this.#rd = new Huff(t.subarray(376, 404));
     this.#tables = true;
   }
-  /** Appel d'un programme de filtrage : seuls les six programmes usuels de RAR existent en pratique. */
+  /** Call of a filter program: only the six usual RAR programs exist in practice. */
   #vm(fb: number, code: Buffer) {
     const bs = new BitsMsb(code), num = (): number => { const k = bs.get(2); if (k === 0) return bs.get(4); if (k === 1) { const v = bs.get(8); if (v >= 16) return v; return (0xffffff00 | (v << 4) | bs.get(4)) >>> 0; } if (k === 2) return bs.get(16); return bs.get(16) * 65536 + bs.get(16); };
     let pos: number;
     if (fb & 0x80) { pos = num(); if (pos === 0) this.#progs = []; else pos--; } else pos = this.#lastFilter;
-    if (pos > this.#progs.length) throw new CodecError('RAR : filtre');
+    if (pos > this.#progs.length) throw new CodecError('RAR: filter');
     this.#lastFilter = pos;
     const fresh = pos === this.#progs.length;
     if (fresh) this.#progs.push({ type: 0, count: 0, len: 0 }); else this.#progs[pos].count++;
@@ -237,19 +237,19 @@ function audio(s: Buffer, ch: number): Buffer {
   return d;
 }
 
-// ---------- Conteneurs ----------
+// ---------- Containers ----------
 interface RFile { path: string; size: number; raw: Buffer[]; more: boolean; cont: boolean; method: number; solid: boolean; dir: boolean; enc?: { salt: Buffer; iv?: Buffer; kdf?: number; check?: Buffer }; crc?: number; ver: number; link?: string; mtime?: number }
 export function rar(b: Buffer, password?: string, more: Buffer[] = []): Archive {
   const files: RFile[] = [], notes: string[] = [];
   let v5 = false, solid = false;
   for (const v of [b, ...more]) {
     const at = v.indexOf(Buffer.from('Rar!\x1a\x07', 'latin1'));
-    if (at < 0) throw new CodecError('RAR : signature absente');
+    if (at < 0) throw new CodecError('RAR: signature missing');
     v5 = v[at + 6] === 1;
     const r = v5 ? rar5(v, at + 8, password) : rar4(v, at + 7, password);
     solid ||= r.solid;
     for (const n of r.notes) if (!notes.includes(n)) notes.push(n);
-    // Un fichier coupé continue dans le volume suivant
+    // A split file continues in the next volume
     for (const f of r.files) { const last = files[files.length - 1]; if (f.cont && last?.more && last.path === f.path) { last.raw.push(...f.raw); last.more = f.more; last.crc = f.crc; } else files.push(f); }
   }
   return finish(files, notes, password, v5, solid);
@@ -260,9 +260,9 @@ function finish(files: RFile[], notes: string[], password: string | undefined, v
   const decrypt = (f: RFile): Buffer => {
     const raw = f.raw.length === 1 ? f.raw[0] : Buffer.concat(f.raw);
     if (!f.enc) return raw;
-    if (password === undefined) throw new CodecError('entrée chiffrée : indiquez le mot de passe (password)');
+    if (password === undefined) throw new CodecError('encrypted entry: give the password (password)');
     let key: Buffer, iv: Buffer;
-    if (v5) { if (f.enc.check && !checkPw5(password, f.enc)) throw new CodecError('mot de passe incorrect'); key = pbkdf2Sync(Buffer.from(password, 'utf8'), f.enc.salt, 2 ** f.enc.kdf!, 32, 'sha256'); iv = f.enc.iv!; }
+    if (v5) { if (f.enc.check && !checkPw5(password, f.enc)) throw new CodecError('wrong password'); key = pbkdf2Sync(Buffer.from(password, 'utf8'), f.enc.salt, 2 ** f.enc.kdf!, 32, 'sha256'); iv = f.enc.iv!; }
     else [key, iv] = key3(password, f.enc.salt);
     const c = createDecipheriv(v5 ? 'aes-256-cbc' : 'aes-128-cbc', key, iv);
     c.setAutoPadding(false);
@@ -270,12 +270,12 @@ function finish(files: RFile[], notes: string[], password: string | undefined, v
   };
   const one = (i: number): Buffer => {
     const f = files[i];
-    if (f.more || f.cont) throw new CodecError('fichier réparti sur plusieurs volumes : ouvrez le premier, les suivants doivent être dans le même dossier');
-    if (f.size > MAX) throw new CodecError('fichier trop volumineux');
+    if (f.more || f.cont) throw new CodecError('file spread over several volumes: open the first one, the following ones must be in the same folder');
+    if (f.size > MAX) throw new CodecError('file too large');
     const d = decrypt(f);
     if (f.method === 0) return d.subarray(0, f.size);
-    if (!v5 && f.ver !== 29 && f.ver !== 36) throw new CodecError(`RAR ${f.ver / 10} : méthode ancienne non prise en charge`);
-    if (!f.solid || !eng) { eng = v5 ? new Rar5(f.size) : new Rar3(f.size); if (f.solid && !solidAll) throw new CodecError('RAR : suite solide incomplète'); }
+    if (!v5 && f.ver !== 29 && f.ver !== 36) throw new CodecError(`RAR ${f.ver / 10}: old method not supported`);
+    if (!f.solid || !eng) { eng = v5 ? new Rar5(f.size) : new Rar3(f.size); if (f.solid && !solidAll) throw new CodecError('RAR: incomplete solid sequence'); }
     return eng.file(d, 0, d.length, f.size, f.solid);
   };
   const read = (i: number): Buffer => {
@@ -283,7 +283,7 @@ function finish(files: RFile[], notes: string[], password: string | undefined, v
     if (hit) return hit;
     const f = files[i];
     if (!f.solid) { const d = one(i); nextSolid = i + 1; if (files[i + 1]?.solid) cache.set(i, d); return d; }
-    // Suite solide : il faut passer par les fichiers précédents
+    // Solid sequence: the previous files must be gone through
     let s = i;
     while (s > 0 && files[s].solid) s--;
     if (nextSolid > i || nextSolid <= s) { nextSolid = s; eng = null; }
@@ -292,18 +292,18 @@ function finish(files: RFile[], notes: string[], password: string | undefined, v
     nextSolid = i + 1;
     return d;
   };
-  const entries: Entry[] = files.map((f, i) => ({ path: f.path, size: f.size, dir: f.dir || undefined, link: f.link, encrypted: !!f.enc || undefined, method: f.method === 0 ? 'stocké' : `méthode ${f.method}${f.solid ? ', solide' : ''}`, mtime: f.mtime, read: () => { if (f.dir) return Buffer.alloc(0); const d = read(i); if (f.crc !== undefined && !(f.enc && v5) && crc32(d) !== f.crc) throw new CodecError(`${f.path} : somme de contrôle fausse${f.enc ? ' (mot de passe incorrect ?)' : ''}`); return d; } }));
+  const entries: Entry[] = files.map((f, i) => ({ path: f.path, size: f.size, dir: f.dir || undefined, link: f.link, encrypted: !!f.enc || undefined, method: f.method === 0 ? 'stored' : `method ${f.method}${f.solid ? ', solid' : ''}`, mtime: f.mtime, read: () => { if (f.dir) return Buffer.alloc(0); const d = read(i); if (f.crc !== undefined && !(f.enc && v5) && crc32(d) !== f.crc) throw new CodecError(`${f.path}: wrong checksum${f.enc ? ' (wrong password?)' : ''}`); return d; } }));
   return { type: 'rar', entries, notes };
 }
 function rar5(b: Buffer, start: number, password?: string): { files: RFile[]; notes: string[]; solid: boolean } {
   const files: RFile[] = [], notes: string[] = ['RAR 5'];
   let buf = b, p = start, solidAll = false;
-  const vint = (): number => { let v = 0, m = 1; for (let i = 0; i < 10; i++) { const c = buf[p++]; v += (c & 127) * m; if (!(c & 128)) return v; m *= 128; } throw new CodecError('RAR5 : entier'); };
+  const vint = (): number => { let v = 0, m = 1; for (let i = 0; i < 10; i++) { const c = buf[p++]; v += (c & 127) * m; if (!(c & 128)) return v; m *= 128; } throw new CodecError('RAR5: integer'); };
   let hkey: Buffer | null = null;
   while (p + 7 < buf.length) {
     let real = -1, hdrBuf = buf;
     if (hkey) {
-      // En-têtes chiffrés : vecteur de 16 octets puis l'en-tête
+      // Encrypted headers: 16-byte vector then the header
       const iv = b.subarray(p, p + 16), first = (() => { const c = createDecipheriv('aes-256-cbc', hkey!, iv); c.setAutoPadding(false); return c.update(b.subarray(p + 16, p + 32)); })();
       let q = 4, sz = 0, m = 1;
       for (let i = 0; i < 3; i++) { const c = first[q++]; sz += (c & 127) * m; if (!(c & 128)) break; m *= 128; }
@@ -317,8 +317,8 @@ function rar5(b: Buffer, start: number, password?: string): { files: RFile[]; no
     p += 4;
     const hs = vint(), hstart = p, type = vint(), fl = vint(), extra = fl & 1 ? vint() : 0, dsize = fl & 2 ? vint() : 0, hend = hstart + hs, dataAt = real >= 0 ? real : hend;
     if (hend > buf.length || extra > hs) break;
-    if (crc32(buf.subarray(crcAt + 4, hend)) !== buf.readUInt32LE(crcAt)) { if (hkey) throw new CodecError('mot de passe incorrect'); notes.push(`en-tête abîmé à 0x${crcAt.toString(16)}`); if (!files.length) throw new CodecError('RAR5 : en-tête abîmé'); break; }
-    if (type === 1) { const af = vint(); solidAll = !!(af & 4); if (af & 1) notes.push('archive en plusieurs volumes'); if (solidAll) notes.push('solide'); }
+    if (crc32(buf.subarray(crcAt + 4, hend)) !== buf.readUInt32LE(crcAt)) { if (hkey) throw new CodecError('wrong password'); notes.push(`damaged header at 0x${crcAt.toString(16)}`); if (!files.length) throw new CodecError('RAR5: damaged header'); break; }
+    if (type === 1) { const af = vint(); solidAll = !!(af & 4); if (af & 1) notes.push('multi-volume archive'); if (solidAll) notes.push('solid'); }
     else if (type === 2) {
       const ff = vint(), size = vint();
       vint();
@@ -335,8 +335,8 @@ function rar5(b: Buffer, start: number, password?: string): { files: RFile[]; no
     } else if (type === 4) {
       vint();
       const efl = vint(), kdf = buf[p++], salt = buf.subarray(p, p + 16);
-      if (password === undefined) throw new CodecError('en-têtes chiffrés : indiquez le mot de passe (password)');
-      if (efl & 1 && !checkPw5(password, { salt, kdf, check: buf.subarray(p + 16, p + 28) })) throw new CodecError('mot de passe incorrect');
+      if (password === undefined) throw new CodecError('encrypted headers: give the password (password)');
+      if (efl & 1 && !checkPw5(password, { salt, kdf, check: buf.subarray(p + 16, p + 28) })) throw new CodecError('wrong password');
       hkey = pbkdf2Sync(Buffer.from(password, 'utf8'), salt, 2 ** kdf, 32, 'sha256');
     } else if (type === 5) break;
     buf = b;
@@ -350,7 +350,7 @@ function checkPw5(pw: string, e: { salt: Buffer; kdf?: number; check?: Buffer })
   for (let i = 0; i < 32; i++) v[i % 8] ^= k[i];
   return v.equals(e.check.subarray(0, 8));
 }
-/** Clé RAR 3 : SHA-1 itéré 262 144 fois. */
+/** RAR 3 key: SHA-1 iterated 262,144 times. */
 function key3(pw: string, salt: Buffer): [Buffer, Buffer] {
   const seed = Buffer.concat([Buffer.from(pw, 'utf16le'), salt]), h = createHash('sha1'), iv = Buffer.alloc(16), N = 0x40000;
   for (let i = 0; i < N; i++) { h.update(seed); h.update(Buffer.from([i & 255, (i >> 8) & 255, (i >> 16) & 255])); if (i % (N / 16) === 0) iv[i / (N / 16)] = h.copy().digest()[19]; }
@@ -364,7 +364,7 @@ function rar4(b: Buffer, start: number, password?: string): { files: RFile[]; no
   while (p + 7 <= b.length) {
     let buf = b, o = p, dataFrom = -1;
     if (hdrEnc) {
-      if (password === undefined) throw new CodecError('en-têtes chiffrés : indiquez le mot de passe (password)');
+      if (password === undefined) throw new CodecError('encrypted headers: give the password (password)');
       const [k, iv] = key3(password, b.subarray(p, p + 8)), c = createDecipheriv('aes-128-cbc', k, iv);
       c.setAutoPadding(false);
       const first = c.update(b.subarray(p + 8, p + 24)), sz = first.readUInt16LE(5), total = (sz + 15) & ~15;
@@ -372,9 +372,9 @@ function rar4(b: Buffer, start: number, password?: string): { files: RFile[]; no
       o = 0; dataFrom = p + 8 + total;
     }
     const type = buf[o + 2], fl = buf.readUInt16LE(o + 3), hs = buf.readUInt16LE(o + 5);
-    if (hs < 7 || type < 0x72 || type > 0x7b) { if (hdrEnc) throw new CodecError('mot de passe incorrect'); break; }
+    if (hs < 7 || type < 0x72 || type > 0x7b) { if (hdrEnc) throw new CodecError('wrong password'); break; }
     let add = fl & 0x8000 ? buf.readUInt32LE(o + 7) : 0;
-    if (type === 0x73) { solidAll = !!(fl & 8); hdrEnc = !!(fl & 0x80); if (fl & 1) notes.push('archive en plusieurs volumes'); if (solidAll) notes.push('solide'); }
+    if (type === 0x73) { solidAll = !!(fl & 8); hdrEnc = !!(fl & 0x80); if (fl & 1) notes.push('multi-volume archive'); if (solidAll) notes.push('solid'); }
     else if (type === 0x74 || type === 0x7a) {
       const psLo = buf.readUInt32LE(o + 7), usLo = buf.readUInt32LE(o + 11), crc = buf.readUInt32LE(o + 16), ver = buf[o + 24], meth = buf[o + 25], nl = buf.readUInt16LE(o + 26);
       let q = o + 32, ps = psLo, us = usLo;
@@ -388,10 +388,10 @@ function rar4(b: Buffer, start: number, password?: string): { files: RFile[]; no
     } else if (type === 0x7b) break;
     p = (dataFrom >= 0 ? dataFrom : p + hs) + add;
   }
-  if (hdrEnc) notes.push('en-têtes chiffrés');
+  if (hdrEnc) notes.push('encrypted headers');
   return { files, notes, solid: solidAll };
 }
-/** Nom RAR 4 : ASCII suivi d'une forme compacte d'UTF-16. */
+/** RAR 4 name: ASCII followed by a compact form of UTF-16. */
 function rarName(n: Buffer, uni: boolean): string {
   const z = n.indexOf(0);
   if (!uni || z < 0) return uni ? n.toString('utf8') : n.toString('latin1');

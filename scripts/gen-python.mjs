@@ -1,5 +1,5 @@
-// Génère engines/types/python-opcodes.json à partir des fichiers officiels de CPython.
-// Utilisation : node scripts/gen-python.mjs <dossier contenant opcode-X.Y.py, meta-X.Y.py, corem-X.Y.h, magic.h>
+// Generates engines/types/python-opcodes.json from the official CPython files.
+// Usage: node scripts/gen-python.mjs <folder containing opcode-X.Y.py, meta-X.Y.py, corem-X.Y.h, magic.h>
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -48,4 +48,4 @@ const mg = readFileSync(join(dir, 'magic.h'), 'utf8');
 for (const x of mg.matchAll(/^\s*Python (\d\.\d+)[\w.+]*:?\s+(\d{4,5})/gm)) out.magics[x[2]] = x[1];
 writeFileSync(new URL('../engines/types/python-opcodes.json', import.meta.url), JSON.stringify(out));
 for (const [v, d] of Object.entries(out.versions)) console.log(v, Object.keys(d.ops).length, 'have', d.have, 'const', d.const.length, 'name', d.name.length, 'local', d.local.length, 'free', d.free.length, 'jrel', d.jrel.length, 'jabs', d.jabs.length, 'caches', Object.keys(d.caches).length, 'bin', d.bin.length);
-console.log(Object.keys(out.magics).length, 'nombres magiques');
+console.log(Object.keys(out.magics).length, 'magic numbers');

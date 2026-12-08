@@ -1,23 +1,23 @@
-// Décodeur x86/x64 très rapide : longueur, flux de contrôle et références mémoire.
-// Sert à parcourir des millions d'instructions ; l'affichage détaillé passe par iced-x86 ou SLEIGH.
+// Very fast x86/x64 decoder: length, control flow and memory references.
+// Used to walk millions of instructions; the detailed display goes through iced-x86 or SLEIGH.
 
 export const FLOW = { SEQ: 0, JMP: 1, COND: 2, CALL: 3, RET: 4, JMPI: 5, CALLI: 6, STOP: 7, INT: 8 } as const;
 
 export interface X86Insn {
   len: number; flow: number;
-  /** Cible d'un saut/appel direct, en déplacement depuis le début de l'instruction (sinon NaN). */
+  /** Target of a direct jump/call, as a displacement from the start of the instruction (otherwise NaN). */
   target: number;
-  /** Référence mémoire : 0 aucune, 1 relative à RIP (disp depuis le début), 2 absolue, 3 table indexée (disp32 + index). */
+  /** Memory reference: 0 none, 1 RIP-relative (disp from the start), 2 absolute, 3 indexed table (disp32 + index). */
   mem: number; disp: number;
-  /** Immédiat (taille 4 ou 8) susceptible d'être une adresse. */
+  /** Immediate (size 4 or 8) that may be an address. */
   imm: number; immSize: number;
   op: number; map: number; modrm: number; rex: number;
-  /** L'opérande mémoire est écrit. */
+  /** The memory operand is written. */
   write: boolean; lea: boolean;
 }
 export const newInsn = (): X86Insn => ({ len: 0, flow: 0, target: NaN, mem: 0, disp: 0, imm: 0, immSize: 0, op: 0, map: 0, modrm: 0, rex: 0, write: false, lea: false });
 
-// Drapeaux : 1 = ModRM, 2 = imm8, 4 = imm16, 8 = immZ (16/32), 16 = immV (jusqu'à 64), 32 = moffs, 64 = rel8, 128 = relZ, 256 = invalide en 64 bits, 512 = pointeur lointain
+// Flags: 1 = ModRM, 2 = imm8, 4 = imm16, 8 = immZ (16/32), 16 = immV (up to 64), 32 = moffs, 64 = rel8, 128 = relZ, 256 = invalid in 64-bit mode, 512 = far pointer
 const T1 = new Uint16Array(256);
 for (let i = 0; i < 0x40; i += 8) { T1[i] = T1[i + 1] = T1[i + 2] = T1[i + 3] = 1; T1[i + 4] = 2; T1[i + 5] = 8; T1[i + 6] = T1[i + 7] = 256; }
 for (const i of [0x60, 0x61, 0x82, 0x9a, 0xce, 0xd4, 0xd5, 0xd6, 0xea]) T1[i] |= 256;
@@ -45,7 +45,7 @@ for (let i = 0x80; i < 0x90; i++) T2[i] = 128;
 for (const i of [0x0f, 0x70, 0x71, 0x72, 0x73, 0xa4, 0xac, 0xba, 0xc2, 0xc4, 0xc5, 0xc6]) T2[i] = 1 | 2;
 for (const i of [0x04, 0x0a, 0x0c, 0x24, 0x25, 0x26, 0x27, 0x36, 0x39, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f, 0xa6, 0xa7]) T2[i] = 0x8000;
 
-/** Décode à `p`. Renvoie false si l'octet n'est pas une instruction valide ou si le tampon est trop court. */
+/** Decodes at `p`. Returns false if the byte is not a valid instruction or if the buffer is too short. */
 export function decodeX86(b: Uint8Array, p: number, bits: number, o: X86Insn): boolean {
   const start = p, end = Math.min(b.length, p + 15);
   let op66 = false, a67 = false, rex = 0;
@@ -125,7 +125,7 @@ export function decodeX86(b: Uint8Array, p: number, bits: number, o: X86Insn): b
     o.modrm = modrm;
   }
   if (map === 0 && (c === 0xf6 || c === 0xf7) && ((modrm >> 3) & 7) < 2) f |= c === 0xf6 ? 2 : 8;
-  // Immédiats
+  // Immediates
   if (f & 32) {
     if (asz === 8) { o.immSize = 8; if (p + 8 > end) return false; o.imm = u64(b, p); } else if (asz === 4) { if (p + 4 > end) return false; memKind = 2; memDisp = b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24); }
     p += asz;
@@ -197,7 +197,7 @@ function u64(b: Uint8Array, p: number): number {
   return hi * 4294967296 + lo;
 }
 
-/** Octets de bourrage x86 (NOP multi-octets, int3, zéros) : longueur du bourrage à `p`. */
+/** x86 padding bytes (multi-byte NOPs, int3, zeros): length of the padding at `p`. */
 export function x86Padding(b: Uint8Array, p: number, end: number): number {
   const s = p;
   while (p < end) {
@@ -211,7 +211,7 @@ export function x86Padding(b: Uint8Array, p: number, end: number): number {
   }
   return Math.min(p, end) - s;
 }
-/** Heuristique de prologue x86/x64. */
+/** x86/x64 prologue heuristic. */
 export function x86Prologue(b: Uint8Array, p: number, bits: number): boolean {
   const c = b[p], d = b[p + 1], e = b[p + 2], f = b[p + 3];
   if (c === 0xf3 && d === 0x0f && e === 0x1e && (f === 0xfa || f === 0xfb)) return true;
@@ -229,7 +229,7 @@ export function x86Prologue(b: Uint8Array, p: number, bits: number): boolean {
   }
   return x86WeakPrologue(b, p);
 }
-/** Débuts de fonction 32 bits fréquents aussi au milieu d'une fonction ou dans des données. */
+/** 32-bit function starts that are also frequent in the middle of a function or in data. */
 export function x86WeakPrologue(b: Uint8Array, p: number): boolean {
   const c = b[p], d = b[p + 1], e = b[p + 2];
   return (c === 0x83 && d === 0xec) || (c === 0x81 && d === 0xec) || (c === 0x55 && (d === 0x56 || d === 0x57 || d === 0x53)) || (c === 0x53 && d === 0x56) || (c === 0x56 && d === 0x57) || (c === 0x6a && e === 0x68);

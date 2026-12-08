@@ -1,5 +1,5 @@
-// Structuration générique d'un graphe de flot en code lisible (if / while / do / switch / try).
-// Partagée par les décompilateurs .NET, DEX, Lua, Hermes, etc.
+// Generic structuring of a flow graph into readable code (if / while / do / switch / try).
+// Shared by the .NET, DEX, Lua, Hermes, etc. decompilers.
 
 export type Term =
   | { k: 'goto'; to: number }
@@ -7,7 +7,7 @@ export type Term =
   | { k: 'switch'; expr: string; cases: { labels: string[]; to: number }[]; def: number }
   | { k: 'end' };
 export interface SBlock { id: number; stmts: string[]; term: Term; label?: string }
-export interface TryRegion { start: number; blocks: Set<number>; handlers: { head: string; block: number }[]; fin?: number }
+export interface TryRegion { start: number; blocks: Set<number>; handlers: { head: string; block: number }[]; end?: number }
 
 const NEG: [RegExp, string][] = [[/^(.+) == (.+)$/, '$1 != $2'], [/^(.+) != (.+)$/, '$1 == $2'], [/^(.+) <= (.+)$/, '$1 > $2'], [/^(.+) >= (.+)$/, '$1 < $2'], [/^(.+) < (.+)$/, '$1 >= $2'], [/^(.+) > (.+)$/, '$1 <= $2']];
 const DUAL: [string, string][] = [[' == ', ' != '], [' != ', ' == '], [' <= ', ' > '], [' >= ', ' < '], [' < ', ' >= '], [' > ', ' <= '], [' === ', ' !== '], [' !== ', ' === ']];
@@ -15,25 +15,25 @@ export function negate(c: string): string {
   const t = c.trim();
   if (/^![\w.]+(?:\[[^[\]]*\]|\([^()]*\)|\.\w+)*$/.test(t) || (/^!\w[\w.]*\(.*\)$/.test(t) && balanced(t.slice(t.indexOf('(') + 1, -1)))) return t.slice(1);
   if (t.startsWith('!(') && t.endsWith(')') && balanced(t.slice(2, -1))) return t.slice(2, -1);
-  // De Morgan sur une suite de « et » ou de « ou »
+  // De Morgan on a sequence of “and” or of “or”
   for (const [op, dual] of [[' || ', ' && '], [' && ', ' || ']] as const) { const l = splitTop(t, op); if (l.length > 1 && l.length < 12 && (op === ' && ' ? splitTop(t, ' || ').length === 1 : true) && !/\?/.test(t)) { const parts = l.map((x) => { const z = x.trim(), inner = z.startsWith('(') && z.endsWith(')') && balanced(z.slice(1, -1)) ? z.slice(1, -1) : z, q = negate(inner); return /&&|\|\|/.test(q) && !(q.startsWith('(') && balanced(q.slice(1, -1))) ? `(${q})` : q; }); return parts.join(dual); } }
-  // Comparaison unique au premier niveau
+  // Single comparison at the top level
   if (splitTop(t, ' && ').length === 1 && splitTop(t, ' || ').length === 1 && splitTop(t, ' ? ').length === 1) { const hit = DUAL.filter(([o]) => splitTop(t, o).length === 2); if (hit.length === 1 && !DUAL.some(([o]) => splitTop(t, o).length > 2)) return splitTop(t, hit[0][0]).join(hit[0][1]); }
   if (!/&&|\|\||\?|\(/.test(t) || (/^[^&|?]+$/.test(t) && balanced(t) && /^[^=<>!]+ (?:==|!=|<=|>=|<|>) [^=<>!]+$/.test(t))) for (const [r, s] of NEG) if (r.test(t)) return t.replace(r, s);
   return /^[\w.]+(?:\[[^[\]]*\]|\([^()]*\)|\.\w+)*$/.test(t) ? `!${t}` : `!(${t})`;
 }
-/** Découpe au premier niveau de parenthèses, hors chaînes. */
+/** Splits at the top level of parentheses, outside strings. */
 function splitTop(s: string, op: string): string[] { const out: string[] = []; let d = 0, from = 0; for (let i = 0; i < s.length; i++) { const c = s[i]; if (c === '"' || c === "'") { const q = c; i++; while (i < s.length && s[i] !== q) { if (s[i] === '\\') i++; i++; } continue; } if (c === '(' || c === '[' || c === '{') d++; else if (c === ')' || c === ']' || c === '}') d--; else if (!d && s.startsWith(op, i)) { out.push(s.slice(from, i)); i += op.length - 1; from = i + 1; } } out.push(s.slice(from)); return out; }
 const balanced = (s: string) => { let d = 0; for (const c of s) { if (c === '(') d++; else if (c === ')' && --d < 0) return false; } return d === 0; };
 
 const CTL = /&&|\|\||\?|\b(?:and|or)\b/;
 const par = (c: string) => (CTL.test(c) && !(c.startsWith('(') && c.endsWith(')') && balanced(c.slice(1, -1))) ? `(${c})` : c);
-/** Regroupe les conditions en chaîne (et / ou), les choix « c ? x : y » et les blocs qui se suivent. Rend une copie. */
+/** Groups chained conditions (and / or), the “c ? x : y” choices and the blocks that follow each other. Returns a copy. */
 function condense(src: Map<number, SBlock>, entry: number, tries: TryRegion[], temps?: RegExp, nullable = false): Map<number, SBlock> {
   const blocks = new Map<number, SBlock>();
   for (const [k, b] of src) blocks.set(k, { ...b, stmts: [...b.stmts] });
   const fixed = new Set<number>([entry]);
-  for (const t of tries) { fixed.add(t.start); for (const h of t.handlers) fixed.add(h.block); if (t.fin !== undefined) fixed.add(t.fin); }
+  for (const t of tries) { fixed.add(t.start); for (const h of t.handlers) fixed.add(h.block); if (t.end !== undefined) fixed.add(t.end); }
   const zone = (a: number, b: number) => tries.every((t) => t.blocks.has(a) === t.blocks.has(b));
   const succ = (b: SBlock): number[] => { const t = b.term; return t.k === 'goto' ? [t.to] : t.k === 'if' ? [t.then, t.else] : t.k === 'switch' ? [...t.cases.map((c) => c.to), t.def] : []; };
   const n = new Map<number, number>();
@@ -43,7 +43,7 @@ function condense(src: Map<number, SBlock>, entry: number, tries: TryRegion[], t
   const retarget = (a: SBlock, t: Term) => { for (const x of succ(a)) n.set(x, (n.get(x) ?? 1) - 1); a.term = t; for (const x of succ(a)) n.set(x, (n.get(x) ?? 0) + 1); };
   const same = (x: string) => x;
   const uses = (v: string): number => { const re = new RegExp(`(?<![\\w.])${v}(?!\\w)`, 'g'); let k = 0; for (const q of blocks.values()) { for (const z of q.stmts) k += (z.match(re) ?? []).length; k += q.term.k === 'if' ? (q.term.cond.match(re) ?? []).length : q.term.k === 'switch' ? (q.term.expr.match(re) ?? []).length : 0; } return k; };
-  // Une expression déjà figée est utilisée au plus une fois : on peut la replacer
+  // An already frozen expression is used at most once: it can be put back
   const inline = (b: SBlock): boolean => {
     if (!temps) return false;
     for (let i = 0; i < b.stmts.length; i++) {
@@ -65,10 +65,10 @@ function condense(src: Map<number, SBlock>, entry: number, tries: TryRegion[], t
     }
     return false;
   };
-  /** « x ?? y », « x?.membre » : valeur gardée dans une variable temporaire, testée puis reprise. */
+  /** “x ?? y”, “x?.member”: value kept in a temporary variable, tested then reused. */
   const coalesce = (a: SBlock): boolean => {
     const t = a.term as Extract<Term, { k: 'if' }>;
-    // s = x ; si x est nul, s = y
+    // s = x; if x is null, s = y
     { const q = t.cond.match(/^([\w.]+) (==|!=) null$/), m = a.stmts[a.stmts.length - 1]?.match(/^(\w+) = ([\w.]+);$/); if (q && m && temps?.test(m[1]) && m[2] === q[1]) { const nn = q[2] === '!=' ? t.then : t.else, nu = nn === t.then ? t.else : t.then, E = blocks.get(nu); if (E && free(nu, a.id) && E.term.k === 'goto' && E.term.to === nn && E.stmts.length === 1 && E.stmts[0].startsWith(`${m[1]} = `)) { const y = E.stmts[0].slice(m[1].length + 3, -1); drop(nu); retarget(a, { k: 'goto', to: nn }); a.stmts[a.stmts.length - 1] = `${m[1]} = ${m[2]} ?? ${par(y)};`; return true; } } }
     const cm = t.cond.match(/^(!?)(tmp\d+)(?: (==|!=) null)?$/);
     if (!cm || (cm[1] && cm[3])) return false;
@@ -85,19 +85,19 @@ function condense(src: Map<number, SBlock>, entry: number, tries: TryRegion[], t
     }
     if (L < 1 || !a.stmts[L - 1].startsWith(`var ${v} = `)) return false;
     const x = a.stmts[L - 1].slice(`var ${v} = `.length, -1), B = blocks.get(nonNull), E = blocks.get(isNull);
-    // return x?.membre ; sinon return null
+    // return x?.member; otherwise return null
     if (B && E && free(nonNull, a.id) && free(isNull, a.id) && B.term.k === 'end' && E.term.k === 'end' && B.stmts.length === 1 && E.stmts.length === 1 && E.stmts[0] === 'return null;' && B.stmts[0].startsWith(`return ${v}.`) && uses(v) === 3) { const r = B.stmts[0].slice(`return ${v}`.length); drop(nonNull); drop(isNull); retarget(a, { k: 'end' }); a.stmts.splice(L - 1, 1, `return ${par(x)}?${r}`); return true; }
     // return x ?? y
     if (B && E && free(nonNull, a.id) && free(isNull, a.id) && B.term.k === 'end' && E.term.k === 'end' && B.stmts.length === 1 && E.stmts.length === 1 && B.stmts[0] === `return ${v};` && /^return [\s\S]+;$/.test(E.stmts[0]) && uses(v) === 3) { const r = E.stmts[0].slice(7, -1); drop(nonNull); drop(isNull); retarget(a, { k: 'end' }); a.stmts.splice(L - 1, 1, `return ${par(x)} ?? ${par(r)};`); return true; }
     if (!B || !free(nonNull, a.id) || B.stmts.length !== 1 || B.term.k !== 'goto' || uses(v) !== 3) return false;
-    // s = x?.membre ; sinon null
+    // s = x?.member; otherwise null
     const mb = B.stmts[0].match(/^(\w+) = (tmp\d+)(\.[\s\S]*);$/);
     if (mb && mb[2] === v && E && free(isNull, a.id) && E.term.k === 'goto' && E.term.to === B.term.to && E.stmts.length === 1 && E.stmts[0] === `${mb[1]} = null;`) { const to = B.term.to; drop(nonNull); drop(isNull); retarget(a, { k: 'goto', to }); a.stmts.splice(L - 1, 1, `${mb[1]} = ${par(x)}?${mb[3]};`); return true; }
-    // x?.Appel();
+    // x?.Call();
     if (B.term.to === isNull && B.stmts[0].startsWith(`${v}.`) && /\)$/.test(B.stmts[0].slice(0, -1)) && !/ = /.test(B.stmts[0])) { const to = isNull, rest = B.stmts[0].slice(v.length); drop(nonNull); retarget(a, { k: 'goto', to }); a.stmts.splice(L - 1, 1, `${par(x)}?${rest}`); return true; }
     return false;
   };
-  /** Valeur d'un « et » ou d'un « ou » : s = x ; si x (ou non x) est tranché on garde x, sinon s = y. */
+  /** Value of an “and” or an “or”: s = x; if x (or not x) decides, x is kept, otherwise s = y. */
   const logical = (a: SBlock): boolean => {
     const t = a.term as Extract<Term, { k: 'if' }>, m = a.stmts[a.stmts.length - 1]?.match(/^(\w+) = ([\s\S]*);$/);
     if (!m || !temps!.test(m[1])) return false;
@@ -114,7 +114,7 @@ function condense(src: Map<number, SBlock>, entry: number, tries: TryRegion[], t
     }
     return false;
   };
-  /** « v = x » en fin de plusieurs blocs puis « local = v » : écrit directement dans la variable. */
+  /** “v = x” at the end of several blocks then “local = v”: written directly into the variable. */
   const rename = (b: SBlock): boolean => {
     const m = temps && b.stmts[0]?.match(/^([A-Za-z_]\w*) = (\w+);$/);
     if (!m || !temps!.test(m[2]) || temps!.test(m[1])) return false;
@@ -126,7 +126,7 @@ function condense(src: Map<number, SBlock>, entry: number, tries: TryRegion[], t
     b.stmts.shift();
     return true;
   };
-  // Valeurs de pile rangées mais jamais relues
+  // Stack values stored but never read back
   if (temps) {
     const reads = new Map<string, number>(), see = (x: string, skip = '') => { for (const m of x.matchAll(/(?<![\w.])(s\d+_\d+)(?!\w)/g)) if (!(m.index === 0 && m[1] === skip)) reads.set(m[1], (reads.get(m[1]) ?? 0) + 1); };
     for (const q of blocks.values()) { for (const z of q.stmts) see(z, z.match(/^(s\d+_\d+) = /)?.[1] ?? ''); if (q.term.k === 'if') see(q.term.cond); else if (q.term.k === 'switch') see(q.term.expr); }
@@ -169,13 +169,13 @@ function condense(src: Map<number, SBlock>, entry: number, tries: TryRegion[], t
   return blocks;
 }
 
-export function structure(source: Map<number, SBlock>, entry: number, tries: TryRegion[] = [], opts: { indent?: string; maxDepth?: number; labels?: boolean; /** recopie les petits blocs terminaux au lieu d'un goto */ dup?: number; /** variables temporaires de pile à replacer */ temps?: RegExp; /** opérateurs « ?? » et « ?. » */ nullable?: boolean } = {}): string[] {
+export function structure(source: Map<number, SBlock>, entry: number, tries: TryRegion[] = [], opts: { indent?: string; maxDepth?: number; labels?: boolean; /** duplicates the small terminal blocks instead of a goto */ dup?: number; /** temporary stack variables to put back */ temps?: RegExp; /** “??” and “?.” operators */ nullable?: boolean } = {}): string[] {
   const blocks = condense(source, entry, tries, opts.temps, opts.nullable);
   const IND = opts.indent ?? '    ';
   const succ = (b: SBlock): number[] => { const t = b.term; return (t.k === 'goto' ? [t.to] : t.k === 'if' ? [t.then, t.else] : t.k === 'switch' ? [...t.cases.map((c) => c.to), t.def] : []).filter((x) => blocks.has(x)); };
   const handlersOf = new Map<number, number[]>();
-  for (const t of tries) handlersOf.set(t.start, [...(handlersOf.get(t.start) ?? []), ...t.handlers.map((h) => h.block), ...(t.fin !== undefined ? [t.fin] : [])]);
-  // Ordre postfixe inverse
+  for (const t of tries) handlersOf.set(t.start, [...(handlersOf.get(t.start) ?? []), ...t.handlers.map((h) => h.block), ...(t.end !== undefined ? [t.end] : [])]);
+  // Reverse postorder
   const order: number[] = [], seen = new Set<number>();
   const st: [number, number[], number][] = [];
   const all = (id: number) => [...succ(blocks.get(id)!), ...(handlersOf.get(id) ?? []).filter((x) => blocks.has(x))];
@@ -187,12 +187,12 @@ export function structure(source: Map<number, SBlock>, entry: number, tries: Try
   const idx = new Map(order.map((x, i) => [x, i]));
   const preds = new Map<number, number[]>();
   for (const id of order) for (const s of all(id)) preds.set(s, [...(preds.get(s) ?? []), id]);
-  // Dominateurs
+  // Dominators
   const idom = new Map<number, number>([[entry, entry]]);
   const inter = (a: number, b: number) => { while (a !== b) { while (idx.get(a)! > idx.get(b)!) a = idom.get(a)!; while (idx.get(b)! > idx.get(a)!) b = idom.get(b)!; } return a; };
   for (let ch = true; ch;) { ch = false; for (const id of order) { if (id === entry) continue; let d: number | undefined; for (const p of preds.get(id) ?? []) if (idom.has(p)) d = d === undefined ? p : inter(p, d); if (d !== undefined && idom.get(id) !== d) { idom.set(id, d); ch = true; } } }
   const dom = (a: number, b: number) => { for (let x = b; ; x = idom.get(x)!) { if (x === a) return true; if (x === entry || !idom.has(x)) return false; } };
-  // Boucles naturelles
+  // Natural loops
   const loops = new Map<number, Set<number>>();
   for (const id of order) for (const s of succ(blocks.get(id)!)) if (idom.has(id) && dom(s, id)) {
     const body = loops.get(s) ?? new Set([s]);
@@ -200,7 +200,7 @@ export function structure(source: Map<number, SBlock>, entry: number, tries: Try
     while (w.length) { const x = w.pop()!; if (body.has(x)) continue; body.add(x); w.push(...(preds.get(x) ?? [])); }
     loops.set(s, body);
   }
-  // Post-dominateurs (sortie virtuelle -1)
+  // Post-dominators (virtual exit -1)
   const rs = (id: number) => { const s = succ(blocks.get(id)!); return s.length ? s : [-1]; };
   const ridx = new Map<number, number>([[-1, Infinity]]);
   order.forEach((x, i) => ridx.set(x, i));
@@ -243,14 +243,14 @@ export function structure(source: Map<number, SBlock>, entry: number, tries: Try
   const emitTry = (t: TryRegion, c: Ctx, fall: number | undefined): number | undefined => {
     (t as any).done = true;
     line(c.depth, 'try {');
-    // Suite : premier bloc hors région atteint depuis la région
+    // Continuation: first block outside the region reached from the region
     let follow: number | undefined;
-    for (const b of t.blocks) if (blocks.has(b)) for (const s of succ(blocks.get(b)!)) if (!t.blocks.has(s) && !t.handlers.some((h) => h.block === s) && s !== t.fin && (follow === undefined || (idx.get(s) ?? 1e9) < (idx.get(follow) ?? 1e9))) follow = s;
+    for (const b of t.blocks) if (blocks.has(b)) for (const s of succ(blocks.get(b)!)) if (!t.blocks.has(s) && !t.handlers.some((h) => h.block === s) && s !== t.end && (follow === undefined || (idx.get(s) ?? 1e9) < (idx.get(follow) ?? 1e9))) follow = s;
     const sub = { ...c, depth: c.depth + 1, stop: new Set(c.stop) };
     if (follow !== undefined) sub.stop.add(follow);
     region(t.start, sub, follow);
     for (const h of t.handlers) { line(c.depth, `} ${h.head} {`); if (!done.has(h.block)) region(h.block, sub, follow); else jump(h.block, sub, follow); }
-    if (t.fin !== undefined) { line(c.depth, '} finally {'); if (!done.has(t.fin)) region(t.fin, sub, follow); }
+    if (t.end !== undefined) { line(c.depth, '} finally {'); if (!done.has(t.end)) region(t.end, sub, follow); }
     line(c.depth, '}');
     return follow === fall ? undefined : follow;
   };
@@ -275,7 +275,7 @@ export function structure(source: Map<number, SBlock>, entry: number, tries: Try
       mark(head);
       region(enter, sub, head);
     } else {
-      // do … while : le verrou teste la condition
+      // do … while: the latch tests the condition
       const latches = [...body].filter((b) => succ(blocks.get(b)!).includes(head));
       const lb = latches.length === 1 ? blocks.get(latches[0])! : undefined;
       if (lb && lb.term.k === 'if' && (lb.term.then === follow || lb.term.else === follow) && lb.id !== head) {
@@ -292,7 +292,7 @@ export function structure(source: Map<number, SBlock>, entry: number, tries: Try
     line(c.depth, '}');
     return label(follow >= 0 && follow !== fall ? follow : undefined);
   };
-  /** Émet le corps d'une boucle à partir de son en-tête (déjà reconnu comme tel). */
+  /** Emits the body of a loop from its header (already recognized as such). */
   const region2 = (head: number, c: Ctx, fall: number | undefined): boolean => { const n = emitBlock(head, c, fall); if (n !== undefined) region(n, c, fall); return true; };
   const mark = (id: number) => out.push(`\u0001${id}`);
   const emitBlock = (id: number, c: Ctx, fall: number | undefined): number | undefined => {
@@ -310,7 +310,7 @@ export function structure(source: Map<number, SBlock>, entry: number, tries: Try
       let merge = ipd.get(id);
       if (merge === -1 || merge === undefined || (c.loop && !c.loop.body.has(merge) && merge !== c.loop.follow)) merge = undefined;
       const one = (cond: string, x: number, rest: number) => {
-        // if (cond) { x } ; suite = rest
+        // if (cond) { x }; continuation = rest
         line(c.depth, `if (${cond}) {`);
         const sub: Ctx = { ...c, depth: c.depth + 1, stop: new Set([...c.stop, rest]) };
         if (isExit(x)) { const d = out.length; jump(x, { ...c, depth: c.depth + 1 }, undefined); if (x === fall && out.length === d) void 0; } else region(x, sub, rest);
@@ -368,7 +368,7 @@ export function structure(source: Map<number, SBlock>, entry: number, tries: Try
     return to;
   };
   region(entry, { stop: new Set(), depth: 0 }, undefined);
-  // Blocs visés par un goto mais jamais émis
+  // Blocks targeted by a goto but never emitted
   for (let g = 0; g < 2000; g++) { const miss = [...labels].find((l) => !done.has(l) && blocks.has(l)); if (miss === undefined) break; region(miss, { stop: new Set(), depth: 0 }, undefined); }
   return out.flatMap((l) => { if (l[0] !== '\u0001') return [l]; const id = Number(l.slice(1)); return labels.has(id) ? [`L${id}:`] : []; }).filter((l, i, a) => !(l.trim() === 'continue;' && a[i + 1]?.trim() === '}' && /^\s*$/.test('') && false));
 }

@@ -1,5 +1,5 @@
-// Fichiers abîmés passés aux outils : un message clair est admis, une erreur interne ou un blocage ne l'est pas.
-// node scripts/dev/toolfuzz.ts <graine> <tours> <fichier:outil[:vue]> …
+// Damaged files passed to the tools: a clear message is accepted, an internal error or a hang is not.
+// node scripts/dev/toolfuzz.ts <seed> <rounds> "<file>=><tool>[:<view>[:{json}]]=>…" …
 import { readFileSync, writeFileSync } from 'node:fs';
 import { InputError } from '../../src/core/schema.ts';
 import { createRegistry, createSession } from '../../src/app.ts';
@@ -14,16 +14,16 @@ for (const spec of specs) {
     const x = session.add(`mem/${r}/${name}`, b, {}, true);
     for (const c of calls) {
       const [tool, view, extra] = c.split(':');
-      if (process.env.LAST) writeFileSync(process.env.LAST, `${name} ${c} ${r}`); // dernier essai, pour retrouver un blocage
+      if (process.env.LAST) writeFileSync(process.env.LAST, `${name} ${c} ${r}`); // last attempt, to find a hang
       n++; const t0 = performance.now();
       const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 20_000);
       try { await reg.call(tool, { target: x.id, ...(view ? { view } : {}), ...(extra ? JSON.parse(extra.replace(/;/g, ':')) : {}) }, session, { raw: true, signal: ac.signal }); }
-      catch (e0: any) { const e = e0.cause instanceof TypeError ? e0.cause : e0; if (e instanceof TypeError || e instanceof ReferenceError || (e instanceof RangeError && !/hors limites/.test(e.message)) || /ERR_|Invalid array length|call stack/.test(`${e.code ?? ''} ${e.message}`)) { const k = `${c} : ${e.name} ${e.message} ${(e.stack ?? '').split('\n')[1]?.replace(/.*src\//, '') ?? ''}`; bad.set(k, (bad.get(k) ?? 0) + 1); } void InputError; }
+      catch (e0: any) { const e = e0.cause instanceof TypeError ? e0.cause : e0; if (e instanceof TypeError || e instanceof ReferenceError || (e instanceof RangeError && !/beyond the limits/.test(e.message)) || /ERR_|Invalid array length|call stack/.test(`${e.code ?? ''} ${e.message}`)) { const k = `${c}: ${e.name} ${e.message} ${(e.stack ?? '').split('\n')[1]?.replace(/.*src\//, '') ?? ''}`; bad.set(k, (bad.get(k) ?? 0) + 1); } void InputError; }
       clearTimeout(tm);
-      const ms = performance.now() - t0; if (ms > 4000) { slow++; console.log('LENT', name, c, r, Math.round(ms)); }
+      const ms = performance.now() - t0; if (ms > 4000) { slow++; console.log('SLOW', name, c, r, Math.round(ms)); }
     }
     session.close(x.id);
   }
 }
-console.log(`${n} appels, ${slow} lents, ${bad.size} erreurs internes`); for (const [k, v] of [...bad].sort((p, q) => q[1] - p[1]).slice(0, 40)) console.log('✗', v, k.slice(0, 230));
+console.log(`${n} calls, ${slow} slow, ${bad.size} internal errors`); for (const [k, v] of [...bad].sort((p, q) => q[1] - p[1]).slice(0, 40)) console.log('✗', v, k.slice(0, 230));
 process.exit(0);

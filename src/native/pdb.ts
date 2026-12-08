@@ -1,5 +1,6 @@
-// Fichiers PDB (MSF 7.0) : identité, types (TPI), modules, fonctions, variables, lignes.
+// PDB files (MSF 7.0): identity, types (TPI), modules, functions, variables, lines.
 import { Bin } from '../util/bin.ts';
+import { plural } from '../util/cut.ts';
 
 const BASIC: Record<number, [string, number]> = { 0x00: ['void', 0], 0x03: ['void', 0], 0x08: ['HRESULT', 4], 0x10: ['char', 1], 0x20: ['unsigned char', 1], 0x68: ['signed char', 1], 0x69: ['unsigned char', 1], 0x70: ['char', 1], 0x71: ['wchar_t', 2], 0x7a: ['char16_t', 2], 0x7b: ['char32_t', 4], 0x7c: ['char', 1], 0x11: ['short', 2], 0x21: ['unsigned short', 2], 0x72: ['short', 2], 0x73: ['unsigned short', 2], 0x12: ['long', 4], 0x22: ['unsigned long', 4], 0x74: ['int', 4], 0x75: ['unsigned int', 4], 0x13: ['long long', 8], 0x23: ['unsigned long long', 8], 0x76: ['long long', 8], 0x77: ['unsigned long long', 8], 0x14: ['__int128', 16], 0x24: ['unsigned __int128', 16], 0x40: ['float', 4], 0x41: ['double', 8], 0x42: ['long double', 10], 0x46: ['half', 2], 0x30: ['bool', 1], 0x31: ['short', 2], 0x32: ['int', 4], 0x33: ['long long', 8] };
 
@@ -18,9 +19,9 @@ export class Pdb {
   readonly publics: PdbPublic[] = []; #funcs?: PdbFunc[]; #data?: PdbData[];
   #tpi!: Bin; #tOff: Uint32Array = new Uint32Array(0); #tMin = 0x1000; #ps = 8; #names!: Bin; #byName?: Map<string, number>;
   constructor(buf: Buffer) {
-    if (!isPdb(buf)) throw new Error('Ce n’est pas un PDB (MSF 7.0).');
+    if (!isPdb(buf)) throw new Error('This is not a PDB (MSF 7.0).');
     const b = (this.b = new Bin(buf)), bs = b.u32(32), nDir = b.u32(44), dirMap = b.u32(52);
-    if (bs < 512 || bs > 65536) throw new Error('Taille de bloc PDB invalide.');
+    if (bs < 512 || bs > 65536) throw new Error('Invalid PDB block size.');
     const blocks = (n: number, at: (i: number) => number) => Buffer.concat(Array.from({ length: Math.ceil(n / bs) }, (_, i) => b.slice(at(i) * bs, Math.min(bs, n - i * bs))), n);
     const dir = new Bin(blocks(nDir, (i) => b.u32(dirMap * bs + i * 4)));
     const ns = dir.u32(0), sizes = Array.from({ length: ns }, (_, i) => dir.u32(4 + i * 4));
@@ -28,7 +29,7 @@ export class Pdb {
     for (const s of sizes) { const n = s === 0xffffffff ? 0 : s, k = Math.ceil(n / bs), at = p; this.streams.push(n ? blocks(n, (i) => dir.u32(at + i * 4)) : Buffer.alloc(0)); p += k * 4; }
     const info = new Bin(this.streams[1] ?? Buffer.alloc(0));
     this.signature = info.u32(4); this.age = info.u32(8); this.guid = info.guid(12);
-    // Table des noms de flux → /names
+    // Stream name table → /names
     const strLen = info.u32(28), strs = 32, h = strs + strLen, cap = info.u32(h + 4), pw = info.u32(h + 8);
     let q = h + 12 + pw * 4;
     const dw = info.u32(q);
@@ -81,7 +82,7 @@ export class Pdb {
       case 0x1506: { const [, e] = this.#num(o + 8); return t.cstr(e, 4096, 'utf8'); }
       case 0x1507: return t.cstr(o + 12, 4096, 'utf8');
       case 0x1205: return this.typeName(t.u32(o), depth + 1);
-      case 0x1201: return 'liste';
+      case 0x1201: return 'list';
       default: return `t_${id.toString(16)}`;
     }
   }
@@ -113,7 +114,7 @@ export class Pdb {
       else if (k === 0x150e) { const [n, z] = str(o + 8); out.statics.push(`static ${this.typeName(t.u32(o + 4))} ${n}`); o = z; }
       else if (k === 0x1502) { const [v, e] = this.#num(o + 4), [n, z] = str(e); out.enums.push([n, v]); o = z; }
       else if (k === 0x1511) { const at = t.u16(o + 2), intro = ((at >> 2) & 7) === 4 || ((at >> 2) & 7) === 6, [n, z] = str(o + 8 + (intro ? 4 : 0)); out.methods.push(`${((at >> 2) & 7) === 1 || intro ? 'virtual ' : ((at >> 2) & 7) === 2 ? 'static ' : ''}${this.proc(t.u32(o + 4), n)}`); o = z; }
-      else if (k === 0x150f) { const [n, z] = str(o + 8); out.methods.push(`${n} (${t.u16(o + 2)} surcharges)`); o = z; }
+      else if (k === 0x150f) { const [n, z] = str(o + 8); out.methods.push(`${n} (${t.u16(o + 2)} overloads)`); o = z; }
       else if (k === 0x1510) { const [n, z] = str(o + 8); out.nested.push(n); o = z; }
       else if (k === 0x1400) { const [off, e] = this.#num(o + 8); out.bases.push(`${this.typeName(t.u32(o + 4))}${off ? ` (+0x${off.toString(16)})` : ''}`); out.members.push({ off, type: t.u32(o + 4), name: `base_${this.typeName(t.u32(o + 4)).replace(/\W+/g, '_')}` }); o = e; }
       else if (k === 0x1401 || k === 0x1402) { out.bases.push(`virtual ${this.typeName(t.u32(o + 4))}`); const [, e] = this.#num(o + 12), [, z] = this.#num(e); o = z; }
@@ -122,12 +123,12 @@ export class Pdb {
       else return;
     }
   }
-  /** Identifiant d'un type complet à partir de son nom. */
+  /** ID of a complete type from its name. */
   find(name: string): number | undefined {
     if (!this.#byName) { this.#byName = new Map(); for (let i = 0; i < this.#tOff.length; i++) { const id = this.#tMin + i, r = this.#t(id)!; if (![0x1504, 0x1505, 0x1519, 0x1506, 0x1507].includes(r[0])) continue; const fwd = this.#tpi.u16(r[1] + 2) & 0x80, n = this.typeName(id); if (!fwd || !this.#byName.has(n)) this.#byName.set(n, id); } }
     return this.#byName.get(name);
   }
-  /** Types nommés (complets). */
+  /** Named types (complete). */
   types(filter?: RegExp): { id: number; kind: string; name: string; size: number }[] { this.find(''); const K: Record<number, string> = { 0x1504: 'class', 0x1505: 'struct', 0x1519: 'interface', 0x1506: 'union', 0x1507: 'enum' }, out: any[] = []; for (const [n, id] of this.#byName!) if (!filter || filter.test(n)) out.push({ id, kind: K[this.#t(id)![0]], name: n, size: this.size(id) }); return out; }
   typeText(id: number): string {
     const r = this.#t(id), t = this.#tpi;
@@ -138,10 +139,10 @@ export class Pdb {
     this.#fields(t.u32(o + 4), f);
     const kw = k === 0x1506 ? 'union' : k === 0x1504 ? 'class' : 'struct';
     const decl = (m: Member) => { const n = this.typeName(m.type), a = n.match(/^(.*) (\[[^\]]*\](?: \[[^\]]*\])*)$/); return a ? `${a[1]} ${m.name}${a[2].replace(/ /g, '')}` : /\(\*\)/.test(n) ? n.replace('(*)', `(*${m.name})`) : `${n} ${m.name}${m.bit ? ` : ${m.bit[1]}` : ''}`; };
-    return `${kw} ${this.typeName(id)}${f.bases.length ? ` : ${f.bases.join(', ')}` : ''} { // ${this.size(id)} octets\n${f.members.sort((x, y) => x.off - y.off).map((m) => `    /* +0x${m.off.toString(16).padStart(3, '0')} */ ${decl(m)};${m.bit ? ` // bit ${m.bit[0]}` : ''}`).join('\n')}${f.statics.length ? '\n' + f.statics.map((s) => `    ${s};`).join('\n') : ''}${f.methods.length ? '\n' + f.methods.slice(0, 200).map((s) => `    ${s};`).join('\n') : ''}\n};`;
+    return `${kw} ${this.typeName(id)}${f.bases.length ? ` : ${f.bases.join(', ')}` : ''} { // ${plural(this.size(id), 'byte')}\n${f.members.sort((x, y) => x.off - y.off).map((m) => `    /* +0x${m.off.toString(16).padStart(3, '0')} */ ${decl(m)};${m.bit ? ` // bit ${m.bit[0]}` : ''}`).join('\n')}${f.statics.length ? '\n' + f.statics.map((s) => `    ${s};`).join('\n') : ''}${f.methods.length ? '\n' + f.methods.slice(0, 200).map((s) => `    ${s};`).join('\n') + (f.methods.length > 200 ? `\n    // … ${f.methods.length - 200} more methods` : '') : ''}\n};`;
   }
 
-  /** Forme structurée d'un type, pour conversion. */
+  /** Structured form of a type, for conversion. */
   raw(id: number): { k: 'mod'; to: number } | { k: 'ptr'; to: number } | { k: 'array'; of: number; size: number } | { k: 'func'; ret: number; args: number[]; names?: string[]; variadic: boolean; self: boolean } | { k: 'enum'; name: string; size: number; values: [string, number][] } | { k: 'struct'; name: string; size: number; union: boolean; fwd: boolean; members: Member[] } | null {
     const r = this.#t(id), t = this.#tpi;
     if (!r) return null;
@@ -156,7 +157,7 @@ export class Pdb {
     if (k === 0x1205) return { k: 'mod', to: t.u32(o) };
     return null;
   }
-  // ---------- Symboles ----------
+  // ---------- Symbols ----------
   #scan() {
     const fs: PdbFunc[] = [], ds: PdbData[] = [], seen = new Set<string>();
     const data = (s: Bin, o: number, n: number, g: boolean) => { const rva = this.#rva(s.u16(o + 8), s.u32(o + 4)); if (!rva) return; const nm = s.cstr(o + 10, n, 'utf8'), k = `${rva}:${nm}`; if (!seen.has(k)) { seen.add(k); ds.push({ rva, name: nm, type: s.u32(o), global: g }); } };
@@ -171,8 +172,8 @@ export class Pdb {
         else if (k === 0x0006 || k === 0x114e || k === 0x114f) { if (depth > 0 && --depth === 0) cur = null; }
         else if (cur && k === 0x1111 && cur.locals!.length < 300) { const nm = s.cstr(o + 10, n, 'utf8'); cur.locals!.push({ name: nm, type: this.typeName(s.u32(o + 4)), where: `rsp+0x${s.u32(o).toString(16)}` }); }
         else if (cur && k === 0x110b && cur.locals!.length < 300) { const of = s.i32(o); cur.locals!.push({ name: s.cstr(o + 8, n, 'utf8'), type: this.typeName(s.u32(o + 4)), where: `bp${of < 0 ? '-' : '+'}0x${Math.abs(of).toString(16)}` }); }
-        else if (cur && k === 0x113e && cur.locals!.length < 300) { const nm = s.cstr(o + 6, n, 'utf8'); cur.locals!.push({ name: nm, type: this.typeName(s.u32(o)), where: s.u16(o + 4) & 1 ? 'paramètre' : 'variable' }); }
-        else if (cur && k === 0x1106 && cur.locals!.length < 300) cur.locals!.push({ name: s.cstr(o + 6, n, 'utf8'), type: this.typeName(s.u32(o)), where: `registre ${s.u16(o + 4)}` });
+        else if (cur && k === 0x113e && cur.locals!.length < 300) { const nm = s.cstr(o + 6, n, 'utf8'); cur.locals!.push({ name: nm, type: this.typeName(s.u32(o)), where: s.u16(o + 4) & 1 ? 'parameter' : 'variable' }); }
+        else if (cur && k === 0x1106 && cur.locals!.length < 300) cur.locals!.push({ name: s.cstr(o + 6, n, 'utf8'), type: this.typeName(s.u32(o)), where: `register ${s.u16(o + 4)}` });
         else if (k === 0x110c) data(s, o, n, false); else if (k === 0x110d) data(s, o, n, true);
       });
     }
@@ -182,7 +183,7 @@ export class Pdb {
   }
   get funcs(): PdbFunc[] { if (!this.#funcs) this.#scan(); return this.#funcs!; }
   get data(): PdbData[] { if (!this.#data) this.#scan(); return this.#data!; }
-  /** Lignes source d'un module (C13). */
+  /** Source lines of a module (C13). */
   lines(modIndex: number): { rva: number; file: string; line: number }[] {
     const m = this.modules[modIndex], st = m && this.streams[m.stream], out: { rva: number; file: string; line: number }[] = [];
     if (!st || !m.c13) return out;

@@ -1,18 +1,18 @@
-// Empreintes floues : ssdeep (CTPH, implémentation indépendante compatible avec ssdeep 2.14) et TLSH (portage
-// de l'implémentation de référence de Trend Micro, 128 seaux, somme de contrôle d'un octet, préfixe « T1 »).
-// Les deux servent à retrouver des fichiers proches : variantes d'un même programme, versions successives.
-// Partie TLSH : traduction en TypeScript de https://github.com/trendmicro/tlsh — Copyright 2013 Trend Micro
-// Incorporated, sous licence Apache-2.0 (voir THIRD_PARTY_NOTICES.md et engines/ghidra/LICENSE-APACHE-2.0).
+// Fuzzy hashes: ssdeep (CTPH, independent implementation compatible with ssdeep 2.14) and TLSH (port
+// of the Trend Micro reference implementation, 128 buckets, one-byte checksum, “T1” prefix).
+// Both are used to find similar files: variants of the same program, successive versions.
+// TLSH part: TypeScript translation of https://github.com/trendmicro/tlsh — Copyright 2013 Trend Micro
+// Incorporated, under the Apache-2.0 license (see THIRD_PARTY_NOTICES.md and engines/ghidra/LICENSE-APACHE-2.0).
 import { createHash } from 'node:crypto';
 import { V_TABLE, TOPVAL } from './tlshtables.ts';
 
 // ───────────── ssdeep ─────────────
-// Un hachage glissant sur 7 octets découpe le contenu en morceaux ; chaque morceau donne un caractère (6 bits d'un
-// hachage FNV). Deux tailles de bloc (b et 2b) sont gardées pour pouvoir comparer des fichiers de tailles voisines.
+// A rolling hash over 7 bytes splits the content into chunks; each chunk gives one character (6 bits of an
+// FNV hash). Two block sizes (b and 2b) are kept to be able to compare files of neighboring sizes.
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const WINDOW = 7, MIN_BLOCK = 3, SIG = 64, FNV_PRIME = 0x01000193, FNV_INIT = 0x28021967;
 
-/** Un passage : signature pour la taille de bloc `bs` (64 caractères au plus) et pour 2·bs (32 au plus). */
+/** One pass: signature for the block size `bs` (64 characters at most) and for 2·bs (32 at most). */
 function ctphPass(b: Uint8Array, bs: number): { p1: string; p2: string; n1: number } {
   const win = new Uint8Array(WINDOW), d1: string[] = [], d2: string[] = [], bs2 = bs * 2;
   let s1 = 0, s2 = 0, s3 = 0, h1 = FNV_INIT, h2 = FNV_INIT, tail1 = '', tail2 = '', w = 0;
@@ -26,31 +26,33 @@ function ctphPass(b: Uint8Array, bs: number): { p1: string; p2: string; n1: numb
     h2 = (Math.imul(h2, FNV_PRIME) ^ c) >>> 0;
     const r = (s1 + s2 + s3) >>> 0;
     if (r % bs !== bs - 1) continue;
-    // Une fois la signature pleine, le dernier caractère couvre tout le reste (il est réécrit, sans remise à zéro).
+    // Once the signature is full, the last character covers all the rest (it is rewritten, without a reset).
     if (d1.length < SIG - 1) { d1.push(B64[h1 & 63]); h1 = FNV_INIT; } else tail1 = B64[h1 & 63];
     if (r % bs2 !== bs2 - 1) continue;
     if (d2.length < SIG / 2 - 1) { d2.push(B64[h2 & 63]); h2 = FNV_INIT; } else tail2 = B64[h2 & 63];
   }
-  // Le morceau final n'est ajouté que si la fenêtre n'est pas nulle (fin de fichier faite d'au moins 7 zéros sinon).
+  // The final chunk is added only if the window is not zero (otherwise the end of the file is made of at least 7 zeros).
   const live = ((s1 + s2 + s3) >>> 0) !== 0;
   return { p1: d1.join('') + (live ? B64[h1 & 63] : tail1), p2: d2.join('') + (live ? B64[h2 & 63] : tail2), n1: d1.length };
 }
 
-/** Empreinte ssdeep d'un contenu (« taille:signature:signature »). */
+/** ssdeep hash of a content (“size:signature:signature”). */
 export function ssdeep(b: Uint8Array): string {
   let bs = MIN_BLOCK;
   while (bs * SIG < b.length) bs *= 2;
   for (;;) {
     const r = ctphPass(b, bs);
-    // Trop peu de morceaux pour cette taille de bloc : on recommence avec un bloc deux fois plus petit.
+    // Too few chunks for this block size: start again with a block half as large.
     if (bs > MIN_BLOCK && r.n1 < SIG / 2) { bs /= 2; continue; }
     return `${bs}:${r.p1}:${r.p2}`;
   }
 }
 
-/** ssdeep incrémental, pour un fichier de toute taille lu par blocs (taille totale connue d'avance) : tous les niveaux de
- * bloc utiles sont tenus en un seul passage ; un niveau qui ne peut plus être choisi est abandonné (comme ssdeep 2.14),
- * si bien que quelques niveaux seulement restent actifs. Résultat identique à ssdeep(). */
+/**
+ * Incremental ssdeep, for a file of any size read in blocks (total size known in advance): all the useful block
+ * levels are kept in a single pass; a level that can no longer be chosen is dropped (like ssdeep 2.14),
+ * so only a few levels remain active. Same result as ssdeep().
+ */
 export class SsdeepStream {
   #win = new Uint8Array(WINDOW); #w = 0; #s1 = 0; #s2 = 0; #s3 = 0; #n = 0; #start = 0;
   #lv: { h: number; half: number; dig: string[]; over: string; halfdig: string }[] = [{ h: FNV_INIT, half: FNV_INIT, dig: [], over: '', halfdig: '' }];
@@ -70,14 +72,14 @@ export class SsdeepStream {
         const bs = MIN_BLOCK * 2 ** i;
         if (r % bs !== bs - 1) break;
         const l = lv[i];
-        // Premier morceau de ce niveau : le niveau suivant naît avec le même état (rien n'y a encore été découpé).
+        // First chunk of this level: the next level is born with the same state (nothing has been split there yet).
         if (!l.dig.length && i === lv.length - 1 && lv.length < 31) lv.push({ h: l.h, half: l.half, dig: [], over: '', halfdig: '' });
         const ch = B64[l.h & 63];
         l.halfdig = B64[l.half & 63];
         if (l.dig.length < SIG - 1) { l.dig.push(ch); l.h = FNV_INIT; l.over = ''; if (l.dig.length < SIG / 2) { l.half = FNV_INIT; l.halfdig = ''; } }
         else {
           l.over = ch;
-          // Niveau plein dont le suivant a déjà 32 caractères, sous l'estimation initiale : il ne sera jamais choisi.
+          // Full level whose next one already has 32 characters, below the initial estimate: it will never be chosen.
           if (lv.length - this.#start >= 2 && MIN_BLOCK * 2 ** this.#start * SIG < this.size && lv[this.#start + 1].dig.length >= SIG / 2) this.#start++;
         }
       }
@@ -99,10 +101,10 @@ export class SsdeepStream {
   }
 }
 
-/** Plus de trois caractères identiques consécutifs n'apportent rien à la comparaison : on les ramène à trois. */
+/** More than three identical consecutive characters add nothing to the comparison: they are reduced to three. */
 const squeeze = (s: string) => s.replace(/(.)\1{3,}/g, '$1$1$1');
 
-/** Distance d'édition où une substitution coûte 2 (= suppression + insertion) : n + m − 2·plus longue sous-suite commune. */
+/** Edit distance where a substitution costs 2 (= deletion + insertion): n + m − 2·longest common subsequence. */
 function editDistance(a: string, b: string): number {
   const prev = new Uint16Array(b.length + 1), cur = new Uint16Array(b.length + 1);
   for (let i = 1; i <= a.length; i++) {
@@ -119,23 +121,23 @@ function commonRun(a: string, b: string): boolean {
   return false;
 }
 function scoreParts(a: string, b: string, bs: number): number {
-  // Sans sous-chaîne commune de 7 caractères, la ressemblance n'est pas significative.
+  // Without a common substring of 7 characters, the similarity is not significant.
   if (a.length > SIG || b.length > SIG || !commonRun(a, b)) return 0;
   let s = Math.floor((editDistance(a, b) * SIG) / (a.length + b.length));
   s = Math.floor((100 * s) / SIG);
   if (s >= 100) return 0;
   s = 100 - s;
-  // Petits blocs : on borne le score pour ne pas surestimer la ressemblance de très petits contenus.
+  // Small blocks: the score is capped so as not to overestimate the similarity of very small contents.
   const cap = Math.floor(bs / MIN_BLOCK) * Math.min(a.length, b.length);
   return bs >= Math.floor((99 + WINDOW) / WINDOW) * MIN_BLOCK ? s : Math.min(s, cap);
 }
 const SSDEEP_RE = /^(\d+):([A-Za-z0-9+/]*):([A-Za-z0-9+/]*)(?:,.*)?$/;
 export const isSsdeep = (s: string) => SSDEEP_RE.test(s.trim());
 
-/** Ressemblance de deux empreintes ssdeep, de 0 (rien en commun) à 100 (identiques). */
+/** Similarity of two ssdeep hashes, from 0 (nothing in common) to 100 (identical). */
 export function ssdeepCompare(x: string, y: string): number {
   const m = SSDEEP_RE.exec(x.trim()), n = SSDEEP_RE.exec(y.trim());
-  if (!m || !n) throw new Error('empreinte ssdeep invalide (attendu « taille:signature:signature »)');
+  if (!m || !n) throw new Error('invalid ssdeep hash (expected “size:signature:signature”)');
   const b1 = Number(m[1]), b2 = Number(n[1]);
   if (b1 !== b2 && b1 !== b2 * 2 && b2 !== b1 * 2) return 0;
   const a1 = squeeze(m[2]), a2 = squeeze(m[3]), c1 = squeeze(n[2]), c2 = squeeze(n[3]);
@@ -146,8 +148,8 @@ export function ssdeepCompare(x: string, y: string): number {
 }
 
 // ───────────── TLSH ─────────────
-// Histogramme de 128 seaux alimenté par des triplets d'octets d'une fenêtre de 5 (hachage de Pearson), puis codage
-// de chaque seau sur 2 bits selon les quartiles. Distance : 0 = identique ; < 50 très proche ; > 200 sans rapport.
+// Histogram of 128 buckets fed by byte triplets of a 5-byte window (Pearson hashing), then each bucket
+// is encoded on 2 bits according to the quartiles. Distance: 0 = identical; < 50 very close; > 200 unrelated.
 const MIN_TLSH = 50;
 const pearson = (salt: number, a: number, b: number, c: number) => V_TABLE[V_TABLE[V_TABLE[salt ^ a] ^ b] ^ c];
 function lCapturing(len: number): number {
@@ -163,7 +165,7 @@ function lCapturing(len: number): number {
 const swapNibbles = (x: number) => ((x & 0x0f) << 4) | (x >> 4);
 const hex2 = (x: number) => x.toString(16).toUpperCase().padStart(2, '0');
 
-/** TLSH incrémental (fichier lu par blocs) : même résultat que tlsh(). */
+/** Incremental TLSH (file read in blocks): same result as tlsh(). */
 export class TlshStream {
   #bucket = new Uint32Array(256); #check = 0; #n = 0; #a0 = 0; #a1 = 0; #a2 = 0; #a3 = 0;
   update(b: Uint8Array): this {
@@ -183,7 +185,7 @@ export class TlshStream {
   }
   digest(): string | null { return this.#n < MIN_TLSH ? null : tlshFinal(this.#bucket, this.#check, this.#n); }
 }
-/** Empreinte TLSH (« T1… », 72 caractères), ou null si le contenu est trop court ou trop uniforme. */
+/** TLSH hash (“T1…”, 72 characters), or null if the content is too short or too uniform. */
 export function tlsh(b: Uint8Array): string | null {
   if (b.length < MIN_TLSH) return null;
   const bucket = new Uint32Array(256);
@@ -221,13 +223,13 @@ const TLSH_RE = /^(?:T1)?([0-9A-Fa-f]{70})$/;
 export const isTlsh = (s: string) => TLSH_RE.test(s.trim());
 function tlshParts(s: string) {
   const m = TLSH_RE.exec(s.trim());
-  if (!m) throw new Error('empreinte TLSH invalide (attendu « T1 » suivi de 70 chiffres hexadécimaux)');
+  if (!m) throw new Error('invalid TLSH hash (expected “T1” followed by 70 hexadecimal digits)');
   const by = Buffer.from(m[1], 'hex'), q = swapNibbles(by[2]);
   return { check: swapNibbles(by[0]), len: swapNibbles(by[1]), q1: q & 15, q2: q >> 4, code: by.subarray(3) };
 }
 const modDiff = (x: number, y: number, r: number) => { const d = Math.abs(x - y); return Math.min(d, r - d); };
 const PAIR = [0, 1, 2, 6];
-/** Distance TLSH (0 = identique) ; `withLength` compte aussi l'écart de taille, comme l'outil de référence. */
+/** TLSH distance (0 = identical); `withLength` also counts the size difference, like the reference tool. */
 export function tlshDiff(x: string, y: string, withLength = true): number {
   const a = tlshParts(x), b = tlshParts(y);
   let d = 0;
@@ -240,8 +242,8 @@ export function tlshDiff(x: string, y: string, withLength = true): number {
   return d;
 }
 
-// ───────────── En-tête Rich (PE) ─────────────
-/** MD5 de l'en-tête Rich déchiffré (de 0x80 jusqu'à « Rich »), calculé comme pefile et VirusTotal. */
+// ───────────── Rich header (PE) ─────────────
+/** MD5 of the decrypted Rich header (from 0x80 up to “Rich”), computed like pefile and VirusTotal. */
 export function richHash(b: Uint8Array): string | null {
   if (b.length < 0x80 + 16 || b[0] !== 0x4d || b[1] !== 0x5a) return null;
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength), lfanew = dv.getUint32(0x3c, true);

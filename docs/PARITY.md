@@ -1,14 +1,14 @@
-# Parité avec REA 6.10.1 et 7.0.0
+# Parity with REA 6.10.1 and 7.0.0
 
-Chaque outil de REA d'origine (274 : les 263 de la version 6.10.1 et les 11 ajoutés par la 7.0.0) et ce qui le remplace dans Revelix. Table vérifiée par `tests/parity.test.ts` : les outils, vues et actions cités existent.
+Each tool of the original REA (274: the 263 of version 6.10.1 and the 11 added by 7.0.0) and what replaces it in Revelix. Table checked by `tests/parity.test.ts`: the tools, views and actions cited exist.
 
-- repris nativement : 255
-- accessibles par la fédération ou un logiciel externe installé : 7
-- non repris : 12 (sessions Cutter, machines de construction agentenv)
+- carried over natively: 255
+- reachable through federation or an installed external software: 7
+- not carried over: 12 (Cutter sessions, agentenv build machines)
 
-Les outils non repris ou indirects restent utilisables en montant REA d'origine : `federate` (action `add`), si les logiciels qu'ils demandent (JEB, Cutter, agentenv…) sont installés.
+The tools that are not carried over or indirect stay usable by mounting the original REA: `federate` (action `add`), if the software they need (JEB, Cutter, agentenv…) is installed.
 
-| Outil d'origine | Revelix |
+| Original tool | Revelix |
 |---|---|
 | `annotate_native_function` | `annotate` |
 | `inspect_native_load_image` | `inspect`, `address` |
@@ -68,7 +68,7 @@ Les outils non repris ou indirects restent utilisables en montant REA d'origine 
 | `trace_native_values` | `slice` |
 | `observe_native_ui` | `process action=ui` (Windows) |
 | `capture_native_ui_scenario` | `process action=ui_action` (Windows) |
-| `observe_native_calls` | indirect : `console` (lldb, frida) |
+| `observe_native_calls` | indirect: `console` (lldb, frida) |
 | `inspect_macho` | `inspect` |
 | `inspect_signature` | `inspect view=certificates` |
 | `inspect_plist` | `decode`, `ios view=plist` |
@@ -76,8 +76,8 @@ Les outils non repris ou indirects restent utilisables en montant REA d'origine 
 | `demangle_swift` | `demangle` |
 | `inspect_with_objdump` | `inspect`, `disassemble` |
 | `execute_rizin_command` | `external_run`, `console` |
-| `list_cutter_sessions` | non repris |
-| `cutter_command` | non repris |
+| `list_cutter_sessions` | not carried over |
+| `cutter_command` | not carried over |
 | `start_gdb_session` | `console action=start` |
 | `gdb_console` | `console action=send` |
 | `gdb_session_status` | `console action=read` |
@@ -129,7 +129,7 @@ Les outils non repris ou indirects restent utilisables en montant REA d'origine 
 | `compare_wasm_interfaces` | `diff` |
 | `inspect_apk_signature` | `android view=signature` |
 | `inspect_sqlite_database` | `sqlite` |
-| `inspect_packet_fields` | indirect : `external_run` (Wireshark) |
+| `inspect_packet_fields` | indirect: `external_run` (Wireshark) |
 | `inspect_packet_capture` | `pcap` |
 | `inspect_signal_decoders` | `signal decoder=list` |
 | `decode_signal_recording` | `signal` |
@@ -151,7 +151,7 @@ Les outils non repris ou indirects restent utilisables en montant REA d'origine 
 | `inspect_android_class` | `android view=class` |
 | `inspect_android_method` | `android view=smali` |
 | `trace_android_references` | `android view=xrefs` |
-| `inspect_pcap_client` | indirect : `external` (Wireshark) |
+| `inspect_pcap_client` | indirect: `external` (Wireshark) |
 | `inspect_pcap_capture` | `pcap` |
 | `identify_flutter_build` | `dart` |
 | `inspect_dart_aot` | `dart` |
@@ -166,10 +166,10 @@ Les outils non repris ou indirects restent utilisables en montant REA d'origine 
 | `instrument_with_frida` | `console` (frida) |
 | `inspect_apktool_client` | `external` |
 | `decode_android_resources` | `android view=resources` |
-| `inspect_jeb_client` | indirect : `federate` |
-| `open_jeb_project` | indirect : `federate` |
-| `list_jeb_units` | indirect : `federate` |
-| `decompile_jeb_item` | indirect : `federate` |
+| `inspect_jeb_client` | indirect: `federate` |
+| `open_jeb_project` | indirect: `federate` |
+| `list_jeb_units` | indirect: `federate` |
+| `decompile_jeb_item` | indirect: `federate` |
 | `inspect_adb_client` | `device` |
 | `list_adb_devices` | `device` |
 | `inspect_adb_device` | `device` |
@@ -239,16 +239,16 @@ Les outils non repris ou indirects restent utilisables en montant REA d'origine 
 | `export_web_scripts` | `browser action=source` |
 | `export_environment_bundle` | `browser action=environment` |
 | `recover_javascript_sources` | `js view=unbundle` |
-| `start_build_computer` | non repris |
-| `act_on_build_computer` | non repris |
-| `start_build_capture` | non repris |
-| `mark_build_checkpoint` | non repris |
-| `stop_build_capture` | non repris |
-| `export_build_environment` | non repris |
-| `check_build_task` | non repris |
-| `record_build_consent` | non repris |
-| `close_build_computer` | non repris |
-| `measure_build_task` | non repris |
+| `start_build_computer` | not carried over |
+| `act_on_build_computer` | not carried over |
+| `start_build_capture` | not carried over |
+| `mark_build_checkpoint` | not carried over |
+| `stop_build_capture` | not carried over |
+| `export_build_environment` | not carried over |
+| `check_build_task` | not carried over |
+| `record_build_consent` | not carried over |
+| `close_build_computer` | not carried over |
+| `measure_build_task` | not carried over |
 | `close_binary` | `close` |
 | `reset_investigation` | `forget` |
 | `binary_session` | `status` |
@@ -273,7 +273,7 @@ Les outils non repris ou indirects restent utilisables en montant REA d'origine 
 | `get_navigation_context` | `address` |
 | `inspect_address_context` | `address` |
 | `match_native_functions` | `port_names`, `similar` |
-| `discover_tools` | `tools` (en MCP : find_tools puis call_tool) |
+| `discover_tools` | `tools` (over MCP: find_tools then call_tool) |
 | `inspect_deb_package` | `package` |
 | `inspect_esp_nvs` | `firmware view=nvs` |
 | `inspect_firmware_vector_table` | `firmware view=vectors`, `firmware view=riscv` |

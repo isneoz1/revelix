@@ -1,15 +1,15 @@
-// Chaînes cachées : construites sur la pile octet par octet (x86, x64), ou masquées par un XOR / une addition d'un octet.
+// Hidden strings: built on the stack byte by byte (x86, x64), or masked by a one-byte XOR / addition.
 import { decodeX86, newInsn, FLOW } from './x86.ts';
 import type { Program } from './program.ts';
 import type { Func } from './analyze.ts';
 
-/** Opérande mémoire [base + déplacement] d'une écriture « mov », préfixes et REX compris. */
+/** Memory operand [base + displacement] of a “mov” write, prefixes and REX included. */
 interface Mov { base: number; disp: number; size: number; imm?: number; src?: number }
 function parseMov(d: Uint8Array, o: number, bits: number): Mov | null {
   let q = o, op66 = false, rex = 0;
   for (;;) {
     const c = d[q];
-    if (c === 0x66) op66 = true; else if (c === 0xf0 || c === 0xf2 || c === 0xf3 || c === 0x2e || c === 0x36 || c === 0x3e || c === 0x26 || c === 0x64 || c === 0x65) { /* préfixe */ } else if (c === 0x67) return null; else break;
+    if (c === 0x66) op66 = true; else if (c === 0xf0 || c === 0xf2 || c === 0xf3 || c === 0x2e || c === 0x36 || c === 0x3e || c === 0x26 || c === 0x64 || c === 0x65) { /* prefix */ } else if (c === 0x67) return null; else break;
     q++;
   }
   if (bits === 64 && d[q] >= 0x40 && d[q] <= 0x4f) rex = d[q++];
@@ -22,7 +22,7 @@ function parseMov(d: Uint8Array, o: number, bits: number): Mov | null {
   else if ((m & 7) === 5 && mod === 0) return null;
   if (mod === 1) disp = (d[q++] << 24) >> 24;
   else if (mod === 2) { disp = d[q] | (d[q + 1] << 8) | (d[q + 2] << 16) | (d[q + 3] << 24); q += 4; }
-  if (base !== 4 && base !== 5) return null; // pile : rsp/esp ou rbp/ebp
+  if (base !== 4 && base !== 5) return null; // stack: rsp/esp or rbp/ebp
   const size = c === 0xc6 || c === 0x88 ? 1 : op66 ? 2 : rex & 8 ? 8 : 4;
   if (c === 0x88 || c === 0x89) return { base, disp, size, src: reg };
   const imm = size === 1 ? d[q] : size === 2 ? d[q] | (d[q + 1] << 8) : (d[q] | (d[q + 1] << 8) | (d[q + 2] << 16) | (d[q + 3] << 24)) >>> 0;
@@ -31,18 +31,18 @@ function parseMov(d: Uint8Array, o: number, bits: number): Mov | null {
 const PRINT = (c: number) => (c >= 0x20 && c < 0x7f) || c === 9 || c === 10 || c === 13;
 
 export interface StackString { func: number; at: number; text: string; wide: boolean }
-/** Écritures d'immédiats (et de registres fraîchement chargés) dans le cadre de pile, rassemblées en chaînes. */
+/** Writes of immediates (and of freshly loaded registers) into the stack frame, gathered into strings. */
 export function stackStrings(p: Program, f: Func, min = 4): StackString[] {
   const cpu = p.arch.cpu;
   if (cpu !== 'x86' && cpu !== 'x64') return [];
   const bits = cpu === 'x64' ? 64 : 32, insn = newInsn(), out: StackString[] = [];
   for (const b of [...f.blocks].sort((x, y) => x.start - y.start)) {
-    const frames = [new Map<number, [number, number]>(), new Map<number, [number, number]>()]; // base rsp, base rbp : décalage → [octet, adresse]
+    const frames = [new Map<number, [number, number]>(), new Map<number, [number, number]>()]; // rsp base, rbp base: offset → [byte, address]
     const regs = new Map<number, number>();
     let pushes = 0, pushAt = -1;
     const s = p.seg(b.start);
     if (!s) continue;
-    // Vraisemblance d'un texte : surtout des lettres et chiffres, une voyelle, plus de deux caractères distincts
+    // Plausibility of a text: mostly letters and digits, a vowel, more than two distinct characters
     const textual = (s0: string) => {
       const s = s0.replace(/[\r\n]+$/, '');
       if (!/[A-Za-z]{2}/.test(s) || new Set(s).size <= 2 || !/[aeiouyAEIOUY]/.test(s) || /[\r\n\t]/.test(s.trim())) return false;
@@ -57,7 +57,7 @@ export function stackStrings(p: Program, f: Func, min = 4): StackString[] {
         for (const g of groups) {
           const v = g.map((k) => fr.get(k)![0]), at = g.map((k) => fr.get(k)![1]);
           for (let i = 0; i < v.length;) {
-            // UTF-16 : caractère imprimable puis zéro, répétés
+            // UTF-16: printable character then zero, repeated
             let j = i;
             while (j + 1 < v.length && PRINT(v[j]) && v[j + 1] === 0) j += 2;
             if ((j - i) / 2 >= min) { emit(String.fromCharCode(...v.slice(i, j).filter((_, k) => k % 2 === 0)), Math.min(...at.slice(i, j)), true); i = j; continue; }
@@ -73,9 +73,9 @@ export function stackStrings(p: Program, f: Func, min = 4): StackString[] {
       const o = a - s.start;
       if (o >= s.data.length || !decodeX86(s.data, o, bits, insn)) break;
       const c = s.data[o + ((s.data[o] >= 0x40 && s.data[o] <= 0x4f && bits === 64) ? 1 : 0)];
-      // mov reg, imm32 : valeur connue d'un registre
+      // mov reg, imm32: known value of a register
       if (c >= 0xb8 && c <= 0xbf && insn.immSize === 4) { const rx = bits === 64 && s.data[o] >= 0x40 && s.data[o] <= 0x4f && s.data[o] & 1 ? 8 : 0; regs.set((c & 7) | rx, insn.imm); }
-      // push imm32 (32 bits) : chaîne empilée à l'envers
+      // push imm32 (32-bit): string pushed in reverse
       else if (bits === 32 && c === 0x68 && insn.immSize === 4) { pushes++; if (pushAt < 0) pushAt = a; const v = insn.imm; for (let k = 0; k < 4; k++) frames[0].set(-4 * pushes + k, [(v >>> (8 * k)) & 255, a]); }
       else {
         const m = parseMov(s.data, o, bits);
@@ -93,10 +93,10 @@ export function stackStrings(p: Program, f: Func, min = 4): StackString[] {
   return out;
 }
 
-/** Marqueurs recherchés une fois masqués : adresses, chemins, API, en-têtes. */
+/** Markers searched for once masked: addresses, paths, APIs, headers. */
 const MARKERS = ['http://', 'https://', 'This program', '.dll\0', '.exe\0', '32.dll', 'kernel32', 'KERNEL32', 'ntdll.', 'Software\\', 'SOFTWARE\\', 'CurrentVersion', 'cmd.exe', 'powershell', 'rundll32', 'LoadLibrary', 'GetProcAddress', 'VirtualAlloc', 'CreateProcess', 'User-Agent', 'Mozilla/', '\\System32', 'password', '<html', '/bin/sh', '/proc/', '/etc/passwd'];
 export interface XorHit { off: number; method: 'xor' | 'add'; key: number; marker: string; text: string }
-/** XOR ou addition d'un octet : la différence entre octets voisins ne dépend pas de la clé, une recherche suffit par marqueur. */
+/** One-byte XOR or addition: the difference between neighboring bytes does not depend on the key, one search per marker is enough. */
 export function xorSearch(b: Uint8Array, opts: { min?: number; max?: number } = {}): XorHit[] {
   const n = Math.min(b.length, 64 << 20), min = opts.min ?? 6, max = opts.max ?? 400, out: XorHit[] = [], seen = new Set<string>();
   if (n < 8) return out;
@@ -108,16 +108,16 @@ export function xorSearch(b: Uint8Array, opts: { min?: number; max?: number } = 
     for (const [method, diff, pat] of [['xor', dx, px], ['add', ds, ps]] as const) {
       for (let at = diff.indexOf(pat); at >= 0 && out.length < max; at = diff.indexOf(pat, at + 1)) {
         const key = method === 'xor' ? b[at] ^ m[0] : (b[at] - m[0]) & 255;
-        if (key === 0) continue; // texte en clair : déjà vu par strings
+        if (key === 0) continue; // plain text: already seen by strings
         const dec = (i: number) => (method === 'xor' ? b[i] ^ key : (b[i] - key) & 255);
         let s0 = at, e0 = at + m.length;
         while (s0 > 0 && at - s0 < 64 && PRINT(dec(s0 - 1))) s0--;
         while (e0 < n && e0 - at < 1024 && PRINT(dec(e0))) e0++;
-        // Remplissage répété avant le texte (octets identiques) : écarté de l'aperçu
+        // Repeated padding before the text (identical bytes): dropped from the preview
         while (s0 + 8 < at && dec(s0) === dec(s0 + 1) && dec(s0) === dec(s0 + 7)) s0++;
         while (e0 - 8 > at + m.length && dec(e0 - 1) === dec(e0 - 2) && dec(e0 - 1) === dec(e0 - 8)) e0--;
         if (e0 - s0 < min) continue;
-        // Texte varié : quelques caractères répétés viennent de données (tables, remplissage), pas d'un texte masqué
+        // Varied text: a few repeated characters come from data (tables, padding), not from a masked text
         const freq = new Map<number, number>();
         for (let i = s0; i < e0; i++) { const ch = dec(i); freq.set(ch, (freq.get(ch) ?? 0) + 1); }
         if (freq.size < 6 || Math.max(...freq.values()) > 0.4 * (e0 - s0)) continue;

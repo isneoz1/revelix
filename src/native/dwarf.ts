@@ -1,7 +1,8 @@
-// DWARF 2 à 5 : unités, fonctions, types, variables globales, lignes. ELF, Mach-O (dSYM), PE (MinGW).
+// DWARF 2 to 5: units, functions, types, global variables, lines. ELF, Mach-O (dSYM), PE (MinGW).
 import { inflateSync, zstdDecompressSync } from 'node:zlib';
 import { Bin } from '../util/bin.ts';
 import type { Program } from './program.ts';
+import { plural } from '../util/cut.ts';
 
 export interface DwarfFunc { addr: number; end: number; name: string; linkage: string; die: number; file: string; line: number; cu: number; external: boolean; noreturn: boolean }
 export interface DwarfVar { addr: number; name: string; die: number; cu: number }
@@ -9,7 +10,7 @@ export interface Cu { off: number; end: number; die: number; version: number; ad
 export interface Die { off: number; tag: number; parent: number; cu: number; name: string; type: number; size: number; kids: number[]; off2: number; spec: number; enc: number; val: bigint | null; upper: number; decl: boolean; bits: number; bitOff: number; dataBit: number; artificial: boolean }
 interface Abbrev { tag: number; kids: boolean; at: [number, number, number][] }
 
-const LANG: Record<number, string> = { 1: 'C89', 2: 'C', 3: 'Ada', 4: 'C++', 5: 'COBOL', 7: 'Fortran 77', 8: 'Fortran 90', 9: 'Pascal', 0xb: 'Java', 0xc: 'C99', 0xd: 'Ada 95', 0x10: 'Objective-C', 0x11: 'Objective-C++', 0x13: 'D', 0x14: 'Python', 0x15: 'OpenCL', 0x16: 'Go', 0x1a: 'C++11', 0x1b: 'OCaml', 0x1c: 'Rust', 0x1d: 'C11', 0x1e: 'Swift', 0x1f: 'Julia', 0x21: 'C++14', 0x22: 'Fortran 2003', 0x25: 'Kotlin', 0x26: 'Zig', 0x27: 'Crystal', 0x2a: 'C++17', 0x2b: 'C++20', 0x2c: 'C17', 0x8001: 'Assembleur', 0x8e57: 'Objective-C' };
+const LANG: Record<number, string> = { 1: 'C89', 2: 'C', 3: 'Ada', 4: 'C++', 5: 'COBOL', 7: 'Fortran 77', 8: 'Fortran 90', 9: 'Pascal', 0xb: 'Java', 0xc: 'C99', 0xd: 'Ada 95', 0x10: 'Objective-C', 0x11: 'Objective-C++', 0x13: 'D', 0x14: 'Python', 0x15: 'OpenCL', 0x16: 'Go', 0x1a: 'C++11', 0x1b: 'OCaml', 0x1c: 'Rust', 0x1d: 'C11', 0x1e: 'Swift', 0x1f: 'Julia', 0x21: 'C++14', 0x22: 'Fortran 2003', 0x25: 'Kotlin', 0x26: 'Zig', 0x27: 'Crystal', 0x2a: 'C++17', 0x2b: 'C++20', 0x2c: 'C17', 0x8001: 'Assembly', 0x8e57: 'Objective-C' };
 const KEEP = new Set([0x01, 0x02, 0x04, 0x05, 0x0d, 0x0f, 0x10, 0x11, 0x13, 0x15, 0x16, 0x17, 0x1c, 0x21, 0x24, 0x26, 0x28, 0x2e, 0x34, 0x35, 0x37, 0x39, 0x3b, 0x42, 0x47, 0x33, 0x19]);
 
 export class Dwarf {
@@ -28,7 +29,7 @@ export class Dwarf {
     if (c) return c;
     const m = new Map<number, Abbrev>(), b = this.#abbrev;
     let o = off;
-    try { for (;;) { let code: number, tag: number; [code, o] = b.uleb(o); if (!code) break; [tag, o] = b.uleb(o); const kids = b.u8(o++) === 1, at: [number, number, number][] = []; for (;;) { let n: number, f: number, v = 0; [n, o] = b.uleb(o); [f, o] = b.uleb(o); if (f === 0x21) [v, o] = b.sleb(o); if (!n && !f) break; at.push([n, f, v]); } m.set(code, { tag, kids, at }); } } catch { /* table tronquée */ }
+    try { for (;;) { let code: number, tag: number; [code, o] = b.uleb(o); if (!code) break; [tag, o] = b.uleb(o); const kids = b.u8(o++) === 1, at: [number, number, number][] = []; for (;;) { let n: number, f: number, v = 0; [n, o] = b.uleb(o); [f, o] = b.uleb(o); if (f === 0x21) [v, o] = b.sleb(o); if (!n && !f) break; at.push([n, f, v]); } m.set(code, { tag, kids, at }); } } catch { /* truncated table */ }
     this.#abCache.set(off, m);
     return m;
   }
@@ -42,13 +43,13 @@ export class Dwarf {
       let abbrev: number, addrSize: number, die: number;
       if (version >= 5) { const ut = b.u8(h + 2); addrSize = b.u8(h + 3); abbrev = W(h + 4); die = h + 4 + w; if (ut === 4 || ut === 5) die += 8; else if (ut === 2 || ut === 6) die += 8 + w; } else { abbrev = W(h + 2); addrSize = b.u8(h + 2 + w); die = h + 3 + w; }
       const cu: Cu = { off: o, end, die, version, addrSize, dw64, abbrev, name: '', dir: '', producer: '', dwo: '', lang: 0, stmt: -1, low: 0, strOff: dw64 ? 16 : 8, addrBase: dw64 ? 16 : 8, rngBase: 0 };
-      if (version >= 2 && version <= 5) { try { const a = this.#attrs(cu, die, true); Object.assign(cu, { strOff: a.n(0x72) ?? cu.strOff, addrBase: a.n(0x73) ?? a.n(0x2133) ?? cu.addrBase, rngBase: a.n(0x74) ?? 0 }); const r = this.#attrs(cu, die, false); cu.name = r.s(0x03); cu.dir = r.s(0x1b); cu.producer = r.s(0x25); cu.dwo = r.s(0x76) || r.s(0x2130); cu.lang = r.n(0x13) ?? 0; cu.stmt = r.n(0x10) ?? -1; cu.low = r.n(0x11) ?? 0; this.cus.push(cu); } catch { this.warnings.push(`unité illisible à 0x${o.toString(16)}`); } }
+      if (version >= 2 && version <= 5) { try { const a = this.#attrs(cu, die, true); Object.assign(cu, { strOff: a.n(0x72) ?? cu.strOff, addrBase: a.n(0x73) ?? a.n(0x2133) ?? cu.addrBase, rngBase: a.n(0x74) ?? 0 }); const r = this.#attrs(cu, die, false); cu.name = r.s(0x03); cu.dir = r.s(0x1b); cu.producer = r.s(0x25); cu.dwo = r.s(0x76) || r.s(0x2130); cu.lang = r.n(0x13) ?? 0; cu.stmt = r.n(0x10) ?? -1; cu.low = r.n(0x11) ?? 0; this.cus.push(cu); } catch { this.warnings.push(`unreadable unit at 0x${o.toString(16)}`); } }
       o = end;
     }
   }
   #strx(cu: Cu, i: number): string { const w = cu.dw64 ? 8 : 4, o = cu.strOff + i * w; if (!this.#strOffs.has(o, w)) return ''; return this.#str.cstr(w === 8 ? this.#strOffs.n64(o) : this.#strOffs.u32(o), 1 << 16, 'utf8'); }
   #addrx(cu: Cu, i: number): number { const o = cu.addrBase + i * cu.addrSize; return this.#addr.has(o, cu.addrSize) ? this.#addr.ptr(o, cu.addrSize) : 0; }
-  /** Lit une valeur ; renvoie [nombre, texte, octets, fin, classe]. */
+  /** Reads a value; returns [number, text, bytes, end, class]. */
   #form(cu: Cu, form: number, o: number, implicit: number, lite: boolean): [number, string, Buffer | null, number] {
     const b = this.#info, w = cu.dw64 ? 8 : 4, sec = (x: number) => (w === 8 ? b.n64(x) : b.u32(x));
     switch (form) {
@@ -83,18 +84,18 @@ export class Dwarf {
       case 0x1f20: case 0x1f21: return [0, '', null, o + w];
       case 0x1f01: { const [v, p] = b.uleb(o); return [this.#addrx(cu, v), '', null, p]; }
       case 0x1f02: { const [v, p] = b.uleb(o); return [0, lite ? '' : this.#strx(cu, v), null, p]; }
-      default: throw new Error(`forme DWARF 0x${form.toString(16)}`);
+      default: throw new Error(`DWARF form 0x${form.toString(16)}`);
     }
   }
   #attrs(cu: Cu, o: number, lite: boolean) {
     const ab = this.#abbrevs(cu.abbrev);
     let [code, p] = this.#info.uleb(o);
     const a = ab.get(code), num = new Map<number, number>(), str = new Map<number, string>(), blk = new Map<number, Buffer>(), forms = new Map<number, number>();
-    if (!a) throw new Error('abréviation inconnue');
+    if (!a) throw new Error('unknown abbreviation');
     for (const [n, f, v] of a.at) { const [x, s, bl, e] = this.#form(cu, f, p, v, lite); p = e; num.set(n, x); if (s) str.set(n, s); if (bl) blk.set(n, bl); forms.set(n, f); }
     return { tag: a.tag, kids: a.kids, end: p, n: (k: number) => num.get(k), s: (k: number) => str.get(k) ?? '', b: (k: number) => blk.get(k), f: (k: number) => forms.get(k) };
   }
-  /** Parcourt toutes les unités (une fois). */
+  /** Walks all units (once). */
   scan(max = 4_000_000): this {
     if (this.#full) return this;
     this.#full = true;
@@ -107,11 +108,11 @@ export class Dwarf {
           if (this.#info.u8(o) === 0) { o++; if (stack.length) stack.pop(); if (!stack.length) break; continue; }
           const at = o, a = this.#attrs(cu, o, false), parent = stack.length ? stack[stack.length - 1] : -1;
           o = a.end;
-          if (++total > max) { this.warnings.push(`lecture limitée à ${max} entrées`); return this; }
+          if (++total > max) { this.warnings.push(`reading limited to ${plural(max, 'entry', 'entries')}`); return this; }
           if (KEEP.has(a.tag)) this.#keep(ci, cu, at, a, parent);
           if (a.kids) stack.push(KEEP.has(a.tag) ? at : a.tag === 0x1d || a.tag === 0x0b || a.tag === 0x48 || a.tag === 0x4109 ? -2 : parent); else if (!stack.length) break;
         }
-      } catch (e: any) { this.warnings.push(`unité « ${cu.name} » : ${e.message}`); }
+      } catch (e: any) { this.warnings.push(`unit “${cu.name}”: ${e.message}`); }
     }
     this.funcs.sort((x, y) => x.addr - y.addr);
     return this;
@@ -142,10 +143,10 @@ export class Dwarf {
     try {
       if (cu.version >= 5) { const b = this.#rng; let o = off; for (let i = 0; i < 2000; i++) { const k = b.u8(o++); if (!k) break; const U = () => { const [v, p] = b.uleb(o); o = p; return v; }, A = () => { const v = b.ptr(o, as); o += as; return v; }; if (k === 1) base = this.#addrx(cu, U()); else if (k === 2) { const x = this.#addrx(cu, U()); out.push([x, this.#addrx(cu, U())]); } else if (k === 3) { const x = this.#addrx(cu, U()); out.push([x, x + U()]); } else if (k === 4) { const x = U(); out.push([base + x, base + U()]); } else if (k === 5) base = A(); else if (k === 6) { const x = A(); out.push([x, A()]); } else if (k === 7) { const x = A(); out.push([x, x + U()]); } else break; } }
       else { const b = this.#ranges; for (let o = off, i = 0; i < 2000; i++, o += as * 2) { const x = b.ptr(o, as), y = b.ptr(o + as, as); if (!x && !y) break; if (x === (as === 8 ? 18446744073709551615 : 0xffffffff)) { base = y; continue; } out.push([base + x, base + y]); } }
-    } catch { /* plage tronquée */ }
+    } catch { /* truncated range */ }
     return out.filter(([x, y]) => y > x);
   }
-  // ---------- Lignes ----------
+  // ---------- Lines ----------
   #lineHeader(ci: number) {
     const cu = this.cus[ci], b = this.#line;
     if (cu.stmt < 0 || !b.has(cu.stmt, 16)) return null;
@@ -201,7 +202,7 @@ export class Dwarf {
   langName(n: number) { return LANG[n] ?? (n ? `0x${n.toString(16)}` : ''); }
   // ---------- Types ----------
   get(off: number): Die | undefined { return this.dies.get(off); }
-  qualified(d: Die): string { const parts = [d.name || '(anonyme)']; for (let q = this.dies.get(d.parent); q && [0x39, 0x02, 0x13, 0x17].includes(q.tag); q = this.dies.get(q.parent)) parts.unshift(q.name || '(anonyme)'); return parts.join('::'); }
+  qualified(d: Die): string { const parts = [d.name || '(anonymous)']; for (let q = this.dies.get(d.parent); q && [0x39, 0x02, 0x13, 0x17].includes(q.tag); q = this.dies.get(q.parent)) parts.unshift(q.name || '(anonymous)'); return parts.join('::'); }
   typeName(off: number, depth = 0): string {
     if (off < 0) return 'void';
     const d = this.dies.get(off);
@@ -224,14 +225,14 @@ export class Dwarf {
     if (!d) return '?';
     const kids = d.kids.map((k) => this.dies.get(k)!).filter(Boolean);
     if (d.tag === 0x16) return `typedef ${this.typeName(d.type)} ${d.name};`;
-    if (d.tag === 0x04) return `enum ${this.qualified(d)}${d.size > 0 ? ` /* ${d.size} octets */` : ''} {\n${kids.filter((k) => k.tag === 0x28).map((k) => `    ${k.name} = ${k.val},`).join('\n')}\n};`;
+    if (d.tag === 0x04) return `enum ${this.qualified(d)}${d.size > 0 ? ` /* ${plural(d.size, 'byte')} */` : ''} {\n${kids.filter((k) => k.tag === 0x28).map((k) => `    ${k.name} = ${k.val},`).join('\n')}\n};`;
     const mem = kids.filter((k) => k.tag === 0x0d), base = kids.filter((k) => k.tag === 0x1c), fn = kids.filter((k) => k.tag === 0x2e);
-    return `${d.tag === 0x17 ? 'union' : d.tag === 0x02 ? 'class' : 'struct'} ${this.qualified(d)}${base.length ? ` : ${base.map((k) => this.typeName(k.type)).join(', ')}` : ''} { // ${d.size} octets\n${mem.map((k) => { const n = this.typeName(k.type), a = n.match(/^(.*?) ((?:\[\d*\])+)$/); return `    /* +0x${Math.max(0, k.off2).toString(16).padStart(3, '0')} */ ${a ? `${a[1]} ${k.name}${a[2]}` : /\(\*\)/.test(n) ? n.replace('(*)', `(*${k.name})`) : `${n} ${k.name}`}${k.bits ? ` : ${k.bits}` : ''};`; }).join('\n')}${fn.length ? '\n' + fn.slice(0, 100).map((k) => `    ${this.procText(k, k.name)};`).join('\n') : ''}\n};`;
+    return `${d.tag === 0x17 ? 'union' : d.tag === 0x02 ? 'class' : 'struct'} ${this.qualified(d)}${base.length ? ` : ${base.map((k) => this.typeName(k.type)).join(', ')}` : ''} { // ${plural(d.size, 'byte')}\n${mem.map((k) => { const n = this.typeName(k.type), a = n.match(/^(.*?) ((?:\[\d*\])+)$/); return `    /* +0x${Math.max(0, k.off2).toString(16).padStart(3, '0')} */ ${a ? `${a[1]} ${k.name}${a[2]}` : /\(\*\)/.test(n) ? n.replace('(*)', `(*${k.name})`) : `${n} ${k.name}`}${k.bits ? ` : ${k.bits}` : ''};`; }).join('\n')}${fn.length ? '\n' + fn.slice(0, 100).map((k) => `    ${this.procText(k, k.name)};`).join('\n') + (fn.length > 100 ? `\n    // … ${fn.length - 100} more methods` : '') : ''}\n};`;
   }
 }
 const join = (dir: string, f: string, root: string): string => { if (/^([A-Za-z]:|\/)/.test(f)) return f; const d = /^([A-Za-z]:|\/)/.test(dir) || !root || dir === root ? dir : `${root}/${dir}`; return d ? `${d}/${f}`.replace(/\\/g, '/') : f; };
 
-/** Sections .debug_* décompressées, quel que soit le conteneur. */
+/** Decompressed .debug_* sections, whatever the container. */
 export function debugSections(p: Program): Map<string, Buffer> {
   const out = new Map<string, Buffer>(), file = Buffer.from(p.file.buffer, p.file.byteOffset, p.file.length);
   const put = (n: string, b: Buffer) => { if (b.length && !out.has(n)) out.set(n, b); };

@@ -1,6 +1,6 @@
-// Nombre d'arguments (en registres) des fonctions de panique de la bibliothèque standard de Rust.
-// Elles ne reviennent jamais : sans cela le décompilateur perd souvent leurs derniers arguments,
-// dont la position fichier:ligne:colonne.
+// Number of arguments (in registers) of the panic functions of the Rust standard library.
+// They never return: without this the decompiler often loses their last arguments,
+// including the file:line:column location.
 const P: [RegExp, number][] = [
   [/^core::panicking::panic_fmt\b/, 2], [/^core::panicking::panic_nounwind_fmt/, 3], [/^core::panicking::panic_bounds_check/, 3], [/^core::panicking::panic_misaligned_pointer_dereference/, 3],
   [/^core::panicking::panic_null_pointer_dereference/, 1], [/^core::panicking::panic_(?:str_2015|explicit|display|str)\b/, 3], [/^core::panicking::panic_nounwind(?:_nobacktrace)?$/, 2], [/^core::panicking::panic_cannot_unwind|^core::panicking::panic_in_cleanup/, 0],
@@ -11,7 +11,7 @@ const P: [RegExp, number][] = [
   [/^core::slice::sort::shared::smallsort::panic_on_ord_violation/, 0], [/^alloc::alloc::handle_alloc_error/, 2], [/^alloc::raw_vec::capacity_overflow/, 1], [/^alloc::raw_vec::handle_error/, 3], [/^alloc::vec::Vec<.*>::(?:swap_remove|insert|remove|split_off)::assert_failed/, 3],
   [/^std::process::abort/, 0], [/^std::rt::begin_panic\b/, 3], [/^std::panicking::begin_panic\b/, 3], [/^core::char::convert::from_u32_unchecked/, 1], [/^core::num::flt2dec::/, -1], [/^core::unicode::/, -1],
 ];
-/** Nombre d'arguments connu d'une fonction sans retour, d'après son nom lisible. */
+/** Known number of arguments of a non-returning function, from its readable name. */
 export function panicArity(name: string): number | undefined {
   const n = name.replace(/::h[0-9a-f]{16}$/, '').replace(/^<(.*)>$/, '$1');
   for (const [re, k] of P) if (re.test(n)) return k >= 0 ? k : undefined;

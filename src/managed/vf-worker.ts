@@ -1,4 +1,4 @@
-// Fil d'exécution du décompilateur Java Vineflower (WebAssembly, ou JavaScript à défaut).
+// Worker thread of the Vineflower Java decompiler (WebAssembly, or JavaScript otherwise).
 import { parentPort } from 'node:worker_threads';
 
 const port = parentPort!;

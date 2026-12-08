@@ -1,4 +1,4 @@
-// Coloration légère, ligne par ligne, sans dépendance.
+// Lightweight highlighting, line by line, without dependencies.
 const W = (s) => new Set(s.split(' '));
 const KW = {
   c: W('if else while for do switch case default break continue return goto sizeof struct union enum typedef static extern const volatile unsigned signed void char short int long float double bool true false NULL auto register inline'),
@@ -21,7 +21,7 @@ const RE = {
 };
 const EXT = { c: 'c', h: 'c', cpp: 'c', rs: 'rust', java: 'java', kt: 'java', cs: 'cs', js: 'js', mjs: 'js', ts: 'js', json: 'js', py: 'py', lua: 'lua', xml: 'xml', html: 'xml', plist: 'xml', svg: 'xml', smali: 'c', go: 'c', sh: 'py', yml: 'py', yaml: 'py', toml: 'py', ini: 'py' };
 export const langOf = (p = '') => EXT[String(p).split('.').pop()?.toLowerCase()] ?? '';
-/** Lignes qui commencent à l'intérieur d'un commentaire sur plusieurs lignes. */
+/** Lines that start inside a multi-line comment. */
 function commentState(lines) {
   const inC = new Uint8Array(lines.length);
   let on = 0;
@@ -43,7 +43,7 @@ function commentState(lines) {
   }
   return inC;
 }
-/** Renvoie une fonction (indice, ligne) → [[texte, classe]]. */
+/** Returns a function (index, line) → [[text, class]]. */
 export function tokens(lang, lines) {
   if (!lang) return (_i, s) => [[s, '']];
   const fam = { rust: 'c', java: 'c', cs: 'c', js: 'c', py: 'py', xml: 'xml', lua: 'lua', erl: 'erl', vb: 'c' }[lang] ?? 'c', re = RE[fam], kw = KW[lang] ?? KW.c;

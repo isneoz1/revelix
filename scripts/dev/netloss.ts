@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 const { DotNet } = await import(new URL('../../src/managed/dotnet.ts', import.meta.url).href);
-// Tout ce que l'IL appelle, écrit ou cite doit se retrouver dans le C#
+// Everything the IL calls, writes or cites must be found in the C#
 for (const f of process.argv.slice(3)) {
   const n = new DotNet(readFileSync(f)); let m = 0, miss = 0, items = 0; const ex: string[] = [];
   for (const t of n.types) for (const q of t.methods) {
@@ -15,7 +15,7 @@ for (const f of process.argv.slice(3)) {
       if (!k || seen.has(k)) continue; seen.add(k); items++;
       if (!c.includes(k)) lost.push(`${i.op} ${k}`);
     }
-    if (lost.length) { miss++; if (ex.length < Number(process.argv[2])) ex.push(`${t.full}.${q.name} : ${lost.slice(0, 4).join(' ; ')}`); }
+    if (lost.length) { miss++; if (ex.length < Number(process.argv[2])) ex.push(`${t.full}.${q.name}: ${lost.slice(0, 4).join('; ')}`); }
   }
-  console.log(f.split(/[\\/]/).pop(), { methodes: m, elements: items, methodes_avec_perte: miss }); console.log(ex.join('\n').slice(0, 2500));
+  console.log(f.split(/[\\/]/).pop(), { methods: m, elements: items, lossy_methods: miss }); console.log(ex.join('\n').slice(0, 2500));
 }

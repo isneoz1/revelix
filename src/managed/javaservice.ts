@@ -1,19 +1,20 @@
-// Décompilation Java fiable : Vineflower, variantes de conversion, puis décompilateur de secours méthode par méthode.
+// Reliable Java decompilation: Vineflower, conversion variants, then the fallback decompiler method by method.
 import { JavaClass, type JMember } from './javaclass.ts';
 import { decompileJava } from './vineflower.ts';
 import { fallbackMethod, shortSig } from './javafallback.ts';
+import { cutText } from '../util/cut.ts';
 
 export interface JavaProvider {
-  /** Octets d'une classe (nom interne) ; `variant` propose une autre conversion de certaines méthodes. */
+  /** Bytes of a class (internal name); `variant` offers another conversion of some methods. */
   bytes(name: string, variant?: Map<string, number>): Uint8Array | null;
-  /** Classes internes d'une classe. */
+  /** Inner classes of a class. */
   inners(name: string): string[];
   variants: number;
 }
 export interface JavaResult { name: string; code: string; failed: { method: string; how: string }[]; messages: string[]; ms: number }
 const BAD = /\$VF: Couldn't be decompiled/;
 
-/** Repère les méthodes refusées par Vineflower dans son texte. */
+/** Spots the methods refused by Vineflower in its text. */
 function failures(code: string): { start: number; end: number; header: string; name: string; params: number; types: string[]; bytecodes: number; indent: string }[] {
   const lines = code.split('\n'), out: ReturnType<typeof failures> = [];
   for (let i = 0; i < lines.length; i++) {
@@ -42,15 +43,15 @@ export async function decompileClass(name: string, p: JavaProvider, o: JavaOpts 
   if (!o.alone) for (let i = 0; i < list.length && list.length < 400; i++) for (const k of p.inners(list[i])) if (!list.includes(k)) list.push(k);
   const parsed = new Map<string, JavaClass>();
   const cls = (n: string) => { let c = parsed.get(n); if (!c) { const b = p.bytes(n); if (!b) return undefined; c = new JavaClass(b); parsed.set(n, c); } return c; };
-  if (!cls(name)) throw new Error(`Classe introuvable : ${name}`);
+  if (!cls(name)) throw new Error(`Class not found: ${name}`);
   let res: { code: Record<string, string>; messages: string[] };
-  try { res = await decompileJava(list, (n) => p.bytes(n), o); } catch (e: any) { if (o.signal?.aborted) throw e; return { name, code: wholeFallback(cls(name)!, list.map((n) => cls(n)).filter((c): c is JavaClass => !!c), e.message), failed: [{ method: '(classe)', how: `Vineflower : ${e.message} ; décompilateur de secours` }], messages: [e.message], ms: performance.now() - t0 }; }
+  try { res = await decompileJava(list, (n) => p.bytes(n), o); } catch (e: any) { if (o.signal?.aborted) throw e; return { name, code: wholeFallback(cls(name)!, list.map((n) => cls(n)).filter((c): c is JavaClass => !!c), e.message), failed: [{ method: '(class)', how: `Vineflower: ${e.message}; fallback decompiler` }], messages: [e.message], ms: performance.now() - t0 }; }
   let code = res.code[name] ?? Object.values(res.code)[0] ?? '';
   const failed: { method: string; how: string }[] = [];
-  if (!code.trim()) { failed.push({ method: '(classe)', how: 'décompilateur de secours' }); return { name, code: wholeFallback(cls(name)!, list.map((n) => cls(n)).filter((c): c is JavaClass => !!c), res.messages[0] ?? 'résultat vide'), failed, messages: res.messages, ms: performance.now() - t0 }; }
-  // Classe entière refusée : chaque classe séparément, puis le décompilateur de secours.
+  if (!code.trim()) { failed.push({ method: '(class)', how: 'fallback decompiler' }); return { name, code: wholeFallback(cls(name)!, list.map((n) => cls(n)).filter((c): c is JavaClass => !!c), res.messages[0] ?? 'empty result'), failed, messages: res.messages, ms: performance.now() - t0 }; }
+  // Whole class refused: each class separately, then the fallback decompiler.
   if (/^\/\/ \$VF: Couldn't be decompiled/m.test(code)) {
-    if (o.alone || list.length === 1) return { name, code: wholeFallback(cls(name)!, [cls(name)!], 'erreur interne'), failed: [{ method: `(classe ${name})`, how: 'décompilateur de secours' }], messages: res.messages, ms: performance.now() - t0 };
+    if (o.alone || list.length === 1) return { name, code: wholeFallback(cls(name)!, [cls(name)!], 'internal error'), failed: [{ method: `(class ${name})`, how: 'fallback decompiler' }], messages: res.messages, ms: performance.now() - t0 };
     const parts: string[] = [], bads: { method: string; how: string }[] = [];
     for (const n of list) { const r = await decompileClass(n, p, { ...o, alone: true }); parts.push(parts.length ? r.code.replace(/^package [^;]+;\s*/, '').replace(/^import [^;]+;\s*/gm, '') : r.code); bads.push(...r.failed); }
     return { name, code: parts.join('\n\n'), failed: bads, messages: res.messages, ms: performance.now() - t0 };
@@ -62,7 +63,7 @@ export async function decompileClass(name: string, p: JavaProvider, o: JavaOpts 
     return cand[0] ?? null;
   };
   let bad = failures(code);
-  // Autres variantes de conversion (DEX seulement)
+  // Other conversion variants (DEX only)
   for (let v = 1; v < p.variants && bad.length; v++) {
     const choose = new Map<string, number>();
     for (const f of bad) { const l = locate(f); if (l) choose.set(`${l.c.name}.${l.m.name}${l.m.desc}`, v); }
@@ -74,40 +75,40 @@ export async function decompileClass(name: string, p: JavaProvider, o: JavaOpts 
       const r2 = await decompileJava(list, (n) => p.bytes(n, prev), o);
       const c2 = r2.code[name] ?? '';
       const b2 = c2 ? failures(c2) : bad;
-      if (c2 && b2.length < bad.length) { for (const f of bad) if (!b2.some((g) => g.header === f.header)) failed.push({ method: f.header.replace(/\s*\{$/, ''), how: `converti par la variante ${v}` }); code = c2; bad = b2; }
+      if (c2 && b2.length < bad.length) { for (const f of bad) if (!b2.some((g) => g.header === f.header)) failed.push({ method: f.header.replace(/\s*\{$/, ''), how: `converted by variant ${v}` }); code = c2; bad = b2; }
     } catch (e: any) { if (o.signal?.aborted) throw e; }
   }
   if (bad.length) {
     const lines = code.split('\n');
     for (const f of bad.reverse()) {
       const l = locate(f);
-      let body: string, how = 'décompilateur de secours';
-      try { if (!l) throw new Error('méthode non retrouvée'); body = fallbackMethod(l.c, l.m, f.indent); body = body.replace(/\{/, '{ // reconstruit par le décompilateur de secours de Revelix'); } catch (e: any) { how = `bytecode seul (${e.message})`; if (!l) continue; body = `${f.indent}${f.header}\n${l.c.asm(l.m).split('\n').map((x) => `${f.indent}    // ${x}`).join('\n')}\n${f.indent}}`; }
+      let body: string, how = 'fallback decompiler';
+      try { if (!l) throw new Error('method not found'); body = fallbackMethod(l.c, l.m, f.indent); body = body.replace(/\{/, '{ // rebuilt by the Revelix fallback decompiler'); } catch (e: any) { how = `bytecode only (${e.message})`; if (!l) continue; body = `${f.indent}${f.header}\n${l.c.asm(l.m).split('\n').map((x) => `${f.indent}    // ${x}`).join('\n')}\n${f.indent}}`; }
       lines.splice(f.start, f.end - f.start + 1, ...body.split('\n'));
       failed.push({ method: f.header.replace(/\s*\{$/, ''), how });
     }
     code = lines.join('\n');
   }
-  // Dernier filet : aucune méthode ne doit rester sans traduction
+  // Last safety net: no method must remain untranslated
   if (BAD.test(code)) {
     if (!o.alone && list.length > 1) {
       const parts: string[] = [];
       for (const n of list) { const r = await decompileClass(n, p, { ...o, alone: true }); parts.push(parts.length ? r.code.replace(/^package [^;]+;\s*/, '').replace(/^import [^;]+;\s*/gm, '') : r.code); failed.push(...r.failed); }
       code = parts.join('\n\n');
-    } else { code = wholeFallback(cls(name)!, [cls(name)!], 'méthode non isolable'); failed.push({ method: `(classe ${name})`, how: 'décompilateur de secours' }); }
+    } else { code = wholeFallback(cls(name)!, [cls(name)!], 'method cannot be isolated'); failed.push({ method: `(class ${name})`, how: 'fallback decompiler' }); }
   }
   return { name, code, failed, messages: res.messages, ms: performance.now() - t0 };
 }
 const variantMemo = new WeakMap<JavaProvider, Map<string, number>>();
 
-/** Classe entière par le décompilateur de secours. */
+/** Whole class through the fallback decompiler. */
 export function wholeFallback(c: JavaClass, all: JavaClass[], why: string): string {
   const one = (k: JavaClass, ind: string): string => {
     const body: string[] = [];
     for (const f of k.fields) body.push(`${ind}    ${k.decl(f).replace(/\b[\w.]+\.(\w+)/g, '$1')};`);
-    for (const m of k.methods) { try { body.push('', fallbackMethod(k, m, ind + '    ')); } catch (e: any) { body.push('', `${ind}    // ${k.decl(m)} : ${e.message}`, ...k.asm(m).split('\n').map((l) => `${ind}    // ${l}`)); } }
+    for (const m of k.methods) { try { body.push('', fallbackMethod(k, m, ind + '    ')); } catch (e: any) { body.push('', `${ind}    // ${k.decl(m)}: ${e.message}`, ...k.asm(m).split('\n').map((l) => `${ind}    // ${l}`)); } }
     return `${ind}${k.summary()} {\n${body.join('\n')}\n${ind}}`;
   };
   const pkg = c.name.includes('/') ? `package ${c.name.slice(0, c.name.lastIndexOf('/')).replace(/\//g, '.')};\n\n` : '';
-  return `${pkg}// Vineflower n'a pas traité cette classe (${why.slice(0, 120)}) : décompilateur de secours.\n${all.map((k) => one(k, '')).join('\n\n')}`;
+  return `${pkg}// Vineflower did not process this class (${cutText(why, 120)}): fallback decompiler.\n${all.map((k) => one(k, '')).join('\n\n')}`;
 }

@@ -1,4 +1,4 @@
-// Base de prototypes et de types : Win32/NT (générée), libc/POSIX, JNI, chargée à la demande.
+// Prototype and type database: Win32/NT (generated), libc/POSIX, JNI, loaded on demand.
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { join } from 'node:path';
@@ -10,7 +10,7 @@ interface Win32Db { f: Record<string, string>; t: Record<string, string>; dll: R
 let win: Win32Db | undefined;
 export function win32(): Win32Db { return (win ??= JSON.parse(gunzipSync(readFileSync(join(enginesDir(), 'types', 'win32.json.gz'))).toString('utf8')) as Win32Db); }
 
-/** Nom symbolique d'un code (WM_*, ERROR_*, STATUS_*, IOCTL…). */
+/** Symbolic name of a code (WM_*, ERROR_*, STATUS_*, IOCTL…). */
 let rev: Map<string, Map<number, string>> | undefined;
 export function constantName(group: 'WM' | 'ERROR' | 'STATUS' | 'IOCTL' | 'FSCTL' | 'HRESULT', value: number): string | undefined {
   rev ??= new Map();
@@ -20,9 +20,9 @@ export function constantName(group: 'WM' | 'ERROR' | 'STATUS' | 'IOCTL' | 'FSCTL
 }
 
 const JNI = 'reserved0 reserved1 reserved2 reserved3 GetVersion DefineClass FindClass FromReflectedMethod FromReflectedField ToReflectedMethod GetSuperclass IsAssignableFrom ToReflectedField Throw ThrowNew ExceptionOccurred ExceptionDescribe ExceptionClear FatalError PushLocalFrame PopLocalFrame NewGlobalRef DeleteGlobalRef DeleteLocalRef IsSameObject NewLocalRef EnsureLocalCapacity AllocObject NewObject NewObjectV NewObjectA GetObjectClass IsInstanceOf GetMethodID CallObjectMethod CallObjectMethodV CallObjectMethodA CallBooleanMethod CallBooleanMethodV CallBooleanMethodA CallByteMethod CallByteMethodV CallByteMethodA CallCharMethod CallCharMethodV CallCharMethodA CallShortMethod CallShortMethodV CallShortMethodA CallIntMethod CallIntMethodV CallIntMethodA CallLongMethod CallLongMethodV CallLongMethodA CallFloatMethod CallFloatMethodV CallFloatMethodA CallDoubleMethod CallDoubleMethodV CallDoubleMethodA CallVoidMethod CallVoidMethodV CallVoidMethodA CallNonvirtualObjectMethod CallNonvirtualObjectMethodV CallNonvirtualObjectMethodA CallNonvirtualBooleanMethod CallNonvirtualBooleanMethodV CallNonvirtualBooleanMethodA CallNonvirtualByteMethod CallNonvirtualByteMethodV CallNonvirtualByteMethodA CallNonvirtualCharMethod CallNonvirtualCharMethodV CallNonvirtualCharMethodA CallNonvirtualShortMethod CallNonvirtualShortMethodV CallNonvirtualShortMethodA CallNonvirtualIntMethod CallNonvirtualIntMethodV CallNonvirtualIntMethodA CallNonvirtualLongMethod CallNonvirtualLongMethodV CallNonvirtualLongMethodA CallNonvirtualFloatMethod CallNonvirtualFloatMethodV CallNonvirtualFloatMethodA CallNonvirtualDoubleMethod CallNonvirtualDoubleMethodV CallNonvirtualDoubleMethodA CallNonvirtualVoidMethod CallNonvirtualVoidMethodV CallNonvirtualVoidMethodA GetFieldID GetObjectField GetBooleanField GetByteField GetCharField GetShortField GetIntField GetLongField GetFloatField GetDoubleField SetObjectField SetBooleanField SetByteField SetCharField SetShortField SetIntField SetLongField SetFloatField SetDoubleField GetStaticMethodID CallStaticObjectMethod CallStaticObjectMethodV CallStaticObjectMethodA CallStaticBooleanMethod CallStaticBooleanMethodV CallStaticBooleanMethodA CallStaticByteMethod CallStaticByteMethodV CallStaticByteMethodA CallStaticCharMethod CallStaticCharMethodV CallStaticCharMethodA CallStaticShortMethod CallStaticShortMethodV CallStaticShortMethodA CallStaticIntMethod CallStaticIntMethodV CallStaticIntMethodA CallStaticLongMethod CallStaticLongMethodV CallStaticLongMethodA CallStaticFloatMethod CallStaticFloatMethodV CallStaticFloatMethodA CallStaticDoubleMethod CallStaticDoubleMethodV CallStaticDoubleMethodA CallStaticVoidMethod CallStaticVoidMethodV CallStaticVoidMethodA GetStaticFieldID GetStaticObjectField GetStaticBooleanField GetStaticByteField GetStaticCharField GetStaticShortField GetStaticIntField GetStaticLongField GetStaticFloatField GetStaticDoubleField SetStaticObjectField SetStaticBooleanField SetStaticByteField SetStaticCharField SetStaticShortField SetStaticIntField SetStaticLongField SetStaticFloatField SetStaticDoubleField NewString GetStringLength GetStringChars ReleaseStringChars NewStringUTF GetStringUTFLength GetStringUTFChars ReleaseStringUTFChars GetArrayLength NewObjectArray GetObjectArrayElement SetObjectArrayElement NewBooleanArray NewByteArray NewCharArray NewShortArray NewIntArray NewLongArray NewFloatArray NewDoubleArray GetBooleanArrayElements GetByteArrayElements GetCharArrayElements GetShortArrayElements GetIntArrayElements GetLongArrayElements GetFloatArrayElements GetDoubleArrayElements ReleaseBooleanArrayElements ReleaseByteArrayElements ReleaseCharArrayElements ReleaseShortArrayElements ReleaseIntArrayElements ReleaseLongArrayElements ReleaseFloatArrayElements ReleaseDoubleArrayElements GetBooleanArrayRegion GetByteArrayRegion GetCharArrayRegion GetShortArrayRegion GetIntArrayRegion GetLongArrayRegion GetFloatArrayRegion GetDoubleArrayRegion SetBooleanArrayRegion SetByteArrayRegion SetCharArrayRegion SetShortArrayRegion SetIntArrayRegion SetLongArrayRegion SetFloatArrayRegion SetDoubleArrayRegion RegisterNatives UnregisterNatives MonitorEnter MonitorExit GetJavaVM GetStringRegion GetStringUTFRegion GetPrimitiveArrayCritical ReleasePrimitiveArrayCritical GetStringCritical ReleaseStringCritical NewWeakGlobalRef DeleteWeakGlobalRef ExceptionCheck NewDirectByteBuffer GetDirectBufferAddress GetDirectBufferCapacity GetObjectRefType'.split(' ');
-/** Types Java des fonctions JNI typées (Call<T>Method, Get<T>Field…). */
+/** Java types of the typed JNI functions (Call<T>Method, Get<T>Field…). */
 const JT: Record<string, string> = { Object: 'jobject', Void: 'void', Boolean: 'jboolean', Byte: 'jbyte', Char: 'jchar', Short: 'jshort', Int: 'jint', Long: 'jlong', Float: 'jfloat', Double: 'jdouble' };
-/** Prototypes de la table JNINativeInterface (jni.h, JNI 1.6) hors familles régulières. */
+/** Prototypes of the JNINativeInterface table (jni.h, JNI 1.6) outside the regular families. */
 const JNI_FIXED: Record<string, string> = {
   GetVersion: 'jint (JNIEnv *env)', DefineClass: 'jclass (JNIEnv *env, const char *name, jobject loader, const jbyte *buf, jsize len)', FindClass: 'jclass (JNIEnv *env, const char *name)',
   FromReflectedMethod: 'jmethodID (JNIEnv *env, jobject method)', FromReflectedField: 'jfieldID (JNIEnv *env, jobject field)', ToReflectedMethod: 'jobject (JNIEnv *env, jclass cls, jmethodID methodID, jboolean isStatic)',
@@ -46,7 +46,7 @@ const JNI_FIXED: Record<string, string> = {
   DeleteWeakGlobalRef: 'void (JNIEnv *env, jweak obj)', ExceptionCheck: 'jboolean (JNIEnv *env)', NewDirectByteBuffer: 'jobject (JNIEnv *env, void *address, jlong capacity)', GetDirectBufferAddress: 'void *(JNIEnv *env, jobject buf)',
   GetDirectBufferCapacity: 'jlong (JNIEnv *env, jobject buf)', GetObjectRefType: 'jint (JNIEnv *env, jobject obj)',
 };
-/** Prototype d'une entrée de la table JNI, sous forme de champ « type (*nom)(paramètres); ». */
+/** Prototype of a JNI table entry, as a field “type (*name)(parameters);”. */
 function jniField(n: string): string {
   const fp = (proto: string) => { const k = proto.indexOf('('); return `${proto.slice(0, k).trim()} (*${n})${proto.slice(k)};`; };
   if (JNI_FIXED[n]) return fp(JNI_FIXED[n]);
@@ -72,7 +72,7 @@ const JNI_TYPES = 'typedef void *jobject; typedef void *jclass; typedef void *js
 export const JNI_HEADER = `${JNI_TYPES} struct JNIEnv_; typedef struct JNIEnv_ JNIEnv; struct JavaVM_; typedef struct JavaVM_ JavaVM; struct JNINativeInterface { ${JNI.map(jniField).join(' ')} }; struct JNIEnv_ { struct JNINativeInterface *functions; }; struct JNIInvokeInterface { void *r0; void *r1; void *r2; jint (*DestroyJavaVM)(JavaVM *vm); jint (*AttachCurrentThread)(JavaVM *vm, JNIEnv **p_env, void *thr_args); jint (*DetachCurrentThread)(JavaVM *vm); jint (*GetEnv)(JavaVM *vm, void **env, jint version); jint (*AttachCurrentThreadAsDaemon)(JavaVM *vm, JNIEnv **p_env, void *thr_args); }; struct JavaVM_ { struct JNIInvokeInterface *functions; };`;
 
 let libc: string | undefined;
-/** Découpe un en-tête en déclarations indexées par nom, analysées seulement à la demande. */
+/** Splits a header into declarations indexed by name, parsed only on demand. */
 function indexDecls(src: string): { pre: string[]; f: Map<string, string> } {
   const pre: string[] = [], f = new Map<string, string>();
   const text = src.replace(/\/\*[\s\S]*?\*\//g, ' ');
@@ -90,7 +90,7 @@ function indexDecls(src: string): { pre: string[]; f: Map<string, string> } {
 }
 let libcIdx: ReturnType<typeof indexDecls> | undefined;
 
-/** Branche les bases sur le système de types d'un programme. */
+/** Plugs the databases into a program's type system. */
 export function attachApis(p: Program) {
   const db = p.types;
   libc ??= readFileSync(join(enginesDir(), 'types', 'libc.h'), 'utf8');
@@ -98,9 +98,9 @@ export function attachApis(p: Program) {
   const bits = p.arch.bits === 64 ? '@64' : '@32';
   const busy = new Set<string>();
   let preLoaded = false;
-  // bionic : d_ino et d_off ont 64 bits, même en 32 bits (d_name à 0x13)
+  // bionic: d_ino and d_off are 64-bit, even on 32-bit (d_name at 0x13)
   const bionic = (d: string) => (p.os === 'android' ? d.replace('struct dirent { ulong d_ino; long d_off;', 'struct dirent { ulonglong d_ino; longlong d_off;') : d);
-  const loadPre = () => { if (preLoaded) return; preLoaded = true; for (const d of libcIdx!.pre) { try { db.parse(bionic(d)); } catch { /* déclaration ignorée */ } } };
+  const loadPre = () => { if (preLoaded) return; preLoaded = true; for (const d of libcIdx!.pre) { try { db.parse(bionic(d)); } catch { /* declaration ignored */ } } };
   if (p.os !== 'windows' && p.os !== 'efi') loadPre();
   db.lazy = (kind, name) => {
     const key = kind + name;
@@ -127,10 +127,10 @@ export function attachApis(p: Program) {
         if (e.name.startsWith('Java_')) db.parse(`void *${e.name}(JNIEnv *env, jobject thiz, void *a3, void *a4);`);
         else if (e.name === 'JNI_OnLoad') db.parse('jint JNI_OnLoad(JavaVM *vm, void *reserved);');
       }
-    } catch { /* facultatif */ }
+    } catch { /* optional */ }
   }
 }
-/** DLL d'origine habituelle d'une API. */
+/** Usual source DLL of an API. */
 export const apiDll = (name: string) => win32().dll[name];
 export const apiDecl = (name: string): string | undefined => win32().f[name] ?? (libcIdx ??= indexDecls(readFileSync(join(enginesDir(), 'types', 'libc.h'), 'utf8'))).f.get(name);
 export const typeDecl = (name: string): string | undefined => win32().t[name] ?? win32().t[name + '@64'];

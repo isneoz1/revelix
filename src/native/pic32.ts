@@ -1,34 +1,34 @@
-// x86 32 bits indépendant de la position (ELF i386 -fPIC, Mach-O i386, code chargé n'importe où).
-// L'adresse courante est lue par « call suivant ; pop reg » ou par un get_pc_thunk (« mov reg, [esp] ; ret »),
-// puis ajustée (add reg, imm) jusqu'à la base GOT. Ces valeurs sont suivies sur le graphe de la fonction
-// (flot de données : une valeur n'est retenue à l'entrée d'un bloc que si tous les chemins l'apportent),
-// et chaque accès [reg + déplacement] devient une référence vers l'adresse calculée.
+// Position-independent 32-bit x86 (ELF i386 -fPIC, Mach-O i386, code loaded anywhere).
+// The current address is read by “call next; pop reg” or by a get_pc_thunk (“mov reg, [esp]; ret”),
+// then adjusted (add reg, imm) up to the GOT base. These values are tracked over the graph of the function
+// (data flow: a value is kept at the entry of a block only if all paths bring it),
+// and each [reg + displacement] access becomes a reference to the computed address.
 import { decodeX86, newInsn, FLOW, type X86Insn } from './x86.ts';
 
-/** Genres de référence produits (mêmes valeurs que XK dans analyze.ts). */
+/** Reference kinds produced (same values as XK in analyze.ts). */
 export const PIC_READ = 4, PIC_WRITE = 5, PIC_ADDR = 6;
-export interface PicRef { at: number; to: number; kind: number; /** Appel ou saut indirect à travers l'emplacement lu. */ via?: 'call' | 'jump'; len: number }
+export interface PicRef { at: number; to: number; kind: number; /** Indirect call or jump through the slot read. */ via?: 'call' | 'jump'; len: number }
 export interface PicEnv {
   seg(a: number): { start: number; data: Uint8Array } | null | undefined;
-  /** Registre posé par un appel à `t` (get_pc_thunk), sinon -1. */
+  /** Register set by a call to `t` (get_pc_thunk), otherwise -1. */
   thunk(t: number): number;
 }
 interface Blk { start: number; end: number; succ: number[] }
 
 const EAX = 1, ECX = 2, EDX = 4, EBX = 8, ESI = 0x40, EDI = 0x80, ALL = 0xff;
-/** Opérations sur octets : les registres 4 à 7 y désignent ah, ch, dh, bh. */
+/** Byte operations: registers 4 to 7 designate ah, ch, dh, bh there. */
 const BYTE0 = new Uint8Array(256);
 for (const c of [0x00, 0x02, 0x08, 0x0a, 0x10, 0x12, 0x18, 0x1a, 0x20, 0x22, 0x28, 0x2a, 0x30, 0x32, 0x38, 0x3a, 0x80, 0x82, 0x84, 0x86, 0x88, 0x8a, 0xc0, 0xc6, 0xd0, 0xd2, 0xf6, 0xfe]) BYTE0[c] = 1;
 const i32 = (d: Uint8Array, q: number) => d[q] | (d[q + 1] << 8) | (d[q + 2] << 16) | (d[q + 3] << 24);
 
-/** Champs ModRM/SIB d'une instruction déjà décodée (adressage 32 bits seulement). */
+/** ModRM/SIB fields of an already decoded instruction (32-bit addressing only). */
 interface Ops { reg: number; mod: number; rm: number; base: number; index: number; disp: number; rep: boolean; p66: boolean }
 function operands(d: Uint8Array, o: number, i: X86Insn, r: Ops): boolean {
   let q = o;
   r.rep = false; r.p66 = false; r.mod = 3; r.reg = r.rm = r.base = r.index = -1; r.disp = 0;
   for (;;) {
     const c = d[q];
-    if (c === 0x67) return false; // adressage 16 bits : non suivi
+    if (c === 0x67) return false; // 16-bit addressing: not tracked
     if (c === 0x66) r.p66 = true; else if (c === 0xf2 || c === 0xf3) r.rep = true; else if (!(c === 0xf0 || c === 0x2e || c === 0x36 || c === 0x3e || c === 0x26 || c === 0x64 || c === 0x65)) break;
     q++;
   }
@@ -50,7 +50,7 @@ function operands(d: Uint8Array, o: number, i: X86Insn, r: Ops): boolean {
   return true;
 }
 
-/** Registres généraux (bit 0 = eax … bit 7 = edi) que l'instruction peut modifier ; prudent en cas de doute. */
+/** General registers (bit 0 = eax … bit 7 = edi) that the instruction can modify; cautious when in doubt. */
 function clobbers(i: X86Insn, r: Ops): number {
   const c = i.op, m3 = r.mod === 3 && r.rm >= 0;
   if (i.map === 0) {
@@ -119,26 +119,26 @@ function clobbers(i: X86Insn, r: Ops): number {
   }
   if (i.map === 2) return c >= 0xf0 ? (r.reg < 0 ? 0 : 1 << r.reg) | (m3 ? 1 << r.rm : 0) : 0;
   if (i.map === 3) return c >= 0x14 && c <= 0x17 ? (m3 ? 1 << r.rm : 0) : c === 0x61 || c === 0x63 ? ECX : c === 0xf0 ? ALL : 0;
-  if (i.map >= 16) return ALL; // XOP (TBM écrit des registres généraux)
-  // VEX / EVEX : seules quelques instructions écrivent un registre général
+  if (i.map >= 16) return ALL; // XOP (TBM writes general registers)
+  // VEX / EVEX: only a few instructions write a general register
   const m = (i.map - 4) & 3;
   if (m === 1) return c === 0x50 || c === 0x2c || c === 0x2d || c === 0x7e || c === 0xc5 || c === 0xd7 || c === 0x93 || c === 0x78 || c === 0x79 ? ALL : 0;
   if (m === 2) return c >= 0xf0 ? ALL : 0;
   return (c >= 0x14 && c <= 0x17) || c === 0x61 || c === 0x63 || c === 0xf0 ? ALL : 0;
 }
 
-/** État : 8 registres puis la valeur au sommet de la pile (adresse de retour d'un « call suivant »). */
+/** State: 8 registers then the value at the top of the stack (return address of a “call next”). */
 const N = 9, TOS = 8;
 const meet = (a: Float64Array, b: Float64Array): boolean => { let ch = false; for (let k = 0; k < N; k++) if (!Number.isNaN(a[k]) && a[k] !== b[k]) { a[k] = NaN; ch = true; } return ch; };
 
 /**
- * Références [reg + déplacement] d'une fonction x86 32 bits dont un registre reçoit une adresse connue.
- * `init` : valeurs à l'entrée (ebx = GOT dans une entrée PLT), sinon tout est inconnu.
+ * References [reg + displacement] of a 32-bit x86 function where a register receives a known address.
+ * `init`: values at entry (ebx = GOT in a PLT entry), otherwise everything is unknown.
  */
 export function pic32(env: PicEnv, blocks: Blk[], entry: number, init?: Float64Array): PicRef[] {
   const insn = newInsn(), ops: Ops = { reg: -1, mod: 3, rm: -1, base: -1, index: -1, disp: 0, rep: false, p66: false };
   let cs: { start: number; data: Uint8Array } | null | undefined = null;
-  /** Effet d'une instruction sur l'état ; renvoie sa longueur (0 si illisible). */
+  /** Effect of an instruction on the state; returns its length (0 if unreadable). */
   const run = (a: number, V: Float64Array, out?: PicRef[]): number => {
     if (!cs || a < cs.start || a >= cs.start + cs.data.length) { cs = env.seg(a); if (!cs) return 0; }
     const o = a - cs.start, d = cs.data;
@@ -146,7 +146,7 @@ export function pic32(env: PicEnv, blocks: Blk[], entry: number, init?: Float64A
     const i = insn, len = i.len, next = (a + len) >>> 0, tos = V[TOS];
     V[TOS] = NaN;
     if (!operands(d, o, i, ops)) { if (i.flow === FLOW.CALL || i.flow === FLOW.CALLI) { V[0] = V[1] = V[2] = NaN; } else for (let k = 0; k < 8; k++) V[k] = NaN; return len; }
-    // Référence mémoire par registre de base connu
+    // Memory reference through a known base register
     if (out && ops.mod !== 3 && ops.base >= 0 && ops.base !== 4 && !Number.isNaN(V[ops.base])) {
       const to = (V[ops.base] + ops.disp) >>> 0;
       const via = i.flow === FLOW.CALLI ? 'call' : i.flow === FLOW.JMPI ? 'jump' : undefined;
@@ -154,7 +154,7 @@ export function pic32(env: PicEnv, blocks: Blk[], entry: number, init?: Float64A
     }
     if (i.flow === FLOW.CALL) {
       const t = (a + i.target) >>> 0;
-      if (t === next) { V[TOS] = next; return len; } // call suivant : l'adresse de retour reste sur la pile
+      if (t === next) { V[TOS] = next; return len; } // call next: the return address stays on the stack
       const r = env.thunk(t);
       if (r >= 0 && r !== 4) { V[r] = next; return len; }
       V[0] = V[1] = V[2] = NaN;
@@ -164,10 +164,10 @@ export function pic32(env: PicEnv, blocks: Blk[], entry: number, init?: Float64A
     if (i.flow !== FLOW.SEQ && i.flow !== FLOW.COND && i.flow !== FLOW.INT) return len;
     const c = i.op, map = i.map, m3 = ops.mod === 3;
     if (map === 0) {
-      // pop reg / mov reg, [esp] juste après un « call suivant »
+      // pop reg / mov reg, [esp] right after a “call next”
       if (c >= 0x58 && c <= 0x5f) { V[c & 7] = c === 0x5c ? NaN : tos; return len; }
       if (c === 0x8b && !ops.p66 && !m3 && ops.base === 4 && ops.index < 0 && ops.disp === 0 && !Number.isNaN(tos)) { V[ops.reg] = tos; V[TOS] = tos; return len; }
-      // add/sub [esp], imm : ajustement de l'adresse de retour
+      // add/sub [esp], imm: adjustment of the return address
       if ((c === 0x81 || c === 0x83) && !m3 && ops.base === 4 && ops.index < 0 && ops.disp === 0 && !Number.isNaN(tos) && (ops.reg === 0 || ops.reg === 5)) {
         const imm = c === 0x83 ? (d[o + len - 1] << 24) >> 24 : i.imm;
         V[TOS] = (tos + (ops.reg === 0 ? imm : -imm)) >>> 0;
@@ -180,9 +180,9 @@ export function pic32(env: PicEnv, blocks: Blk[], entry: number, init?: Float64A
         return len;
       }
       if ((c === 0x05 || c === 0x2d) && !ops.p66) { const v = V[0]; V[0] = Number.isNaN(v) ? NaN : (v + (c === 0x05 ? i.imm : -i.imm)) >>> 0; return len; }
-      // lea reg, [base + déplacement]
+      // lea reg, [base + displacement]
       if (c === 0x8d && !ops.p66) { const b = ops.base; V[ops.reg] = b >= 0 && b !== 4 && ops.index < 0 && !Number.isNaN(V[b]) ? (V[b] + ops.disp) >>> 0 : NaN; return len; }
-      // copies entre registres
+      // copies between registers
       if ((c === 0x89 || c === 0x8b) && m3 && !ops.p66) { if (c === 0x89) V[ops.rm] = V[ops.reg]; else V[ops.reg] = V[ops.rm]; return len; }
       if (c === 0x87 && m3 && !ops.p66) { const x = V[ops.reg]; V[ops.reg] = V[ops.rm]; V[ops.rm] = x; return len; }
       if (c >= 0x91 && c <= 0x97 && !ops.p66) { const x = V[0]; V[0] = V[c & 7]; V[c & 7] = x; return len; }
@@ -191,8 +191,8 @@ export function pic32(env: PicEnv, blocks: Blk[], entry: number, init?: Float64A
     if (w) for (let k = 0; k < 8; k++) if (w & (1 << k)) V[k] = NaN;
     return len;
   };
-  // Ordre postfixe inverse depuis l'entrée : sans boucle, un seul passage suffit ; avec boucles, on recommence
-  // jusqu'à ce que les états d'entrée ne bougent plus (une valeur ne peut que passer de connue à inconnue).
+  // Reverse postorder from the entry: without loops, a single pass is enough; with loops, it is repeated
+  // until the entry states no longer change (a value can only go from known to unknown).
   const n = blocks.length, idx = new Map<number, number>();
   blocks.forEach((b, k) => idx.set(b.start, k));
   const e0 = idx.get(entry);
@@ -230,11 +230,11 @@ export function pic32(env: PicEnv, blocks: Blk[], entry: number, init?: Float64A
     }
     if (!back || (round > 0 && !changed)) return refs;
   }
-  // Pas de point fixe : les états seraient trop optimistes, rien n'est retenu
+  // No fixed point: the states would be too optimistic, nothing is kept
   return [];
 }
 
-/** get_pc_thunk : « mov reg, [esp] ; ret » ; renvoie le registre posé, ou -1. */
+/** get_pc_thunk: “mov reg, [esp]; ret”; returns the register set, or -1. */
 export function pcThunkReg(d: Uint8Array | null | undefined): number {
   if (!d || d.length < 4) return -1;
   if (d[0] === 0x8b && (d[1] & 0xc7) === 0x04 && d[2] === 0x24 && d[3] === 0xc3) return (d[1] >> 3) & 7;

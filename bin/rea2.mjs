@@ -1,3 +1,3 @@
 #!/usr/bin/env node
-// Ancien nom de la commande (rea2) : conservé pour les configurations existantes, renvoie à revelix.
+// Old name of the command (rea2): kept for existing configurations, forwards to revelix.
 await import('./revelix.mjs');

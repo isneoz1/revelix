@@ -1,4 +1,4 @@
-// SPIR-V → source lisible proche de GLSL : déclarations d'interface, fonctions, boucles et conditions restituées.
+// SPIR-V → readable GLSL-like source: interface declarations, functions, loops and conditions restored.
 import { Bin } from '../util/bin.ts';
 
 interface Ins { op: number; a: number[]; res: number; ty: number; arg: number[]; str?: string }
@@ -11,7 +11,7 @@ const DIM = ['1D', '2D', '3D', 'Cube', '2DRect', 'Buffer', 'SubpassInput'];
 const MODES: Record<number, string> = { 1: 'invocations', 2: 'equal_spacing', 3: 'fractional_even_spacing', 4: 'fractional_odd_spacing', 5: 'cw', 6: 'ccw', 7: 'origin_upper_left', 8: 'origin_lower_left', 9: 'early_fragment_tests', 10: 'point_mode', 12: 'depth_any', 17: 'local_size', 19: 'points', 20: 'lines', 21: 'lines_adjacency', 22: 'triangles', 23: 'triangles_adjacency', 24: 'quads', 25: 'isolines', 26: 'max_vertices', 27: 'points', 28: 'line_strip', 29: 'triangle_strip', 5269: 'lines', 5270: 'max_primitives', 5298: 'triangles' };
 const ATOM: Record<number, string> = { 229: 'Exchange', 230: 'CompSwap', 234: 'Add', 235: 'Add', 236: 'Min', 237: 'Min', 238: 'Max', 239: 'Max', 240: 'And', 241: 'Or', 242: 'Xor' };
 
-export function spirvSource(d: Uint8Array, opts: { entry?: string } = {}): string { try { return source(d, opts); } catch (e: any) { if (e instanceof TypeError || e instanceof RangeError) throw new Error('SPIR-V incohérent ou tronqué'); throw e; } }
+export function spirvSource(d: Uint8Array, opts: { entry?: string } = {}): string { try { return source(d, opts); } catch (e: any) { if (e instanceof TypeError || e instanceof RangeError) throw new Error('inconsistent or truncated SPIR-V'); throw e; } }
 function source(d: Uint8Array, opts: { entry?: string }): string {
   const b = new Bin(d, d[0] === 3), end = d.length >> 2, W = (i: number) => b.u32(i * 4);
   const names = new Map<number, string>(), memb = new Map<string, string>(), types = new Map<number, Ins>(), consts = new Map<number, Ins>(), deco = new Map<number, Map<number, number[]>>(), mdeco = new Map<string, Map<number, number[]>>(), glob: Ins[] = [], entries: { id: number; name: string; model: number; iface: number[] }[] = [], modes = new Map<number, number[][]>(), ext = new Map<number, string>(), fns: Fn[] = [], resTy = new Map<number, number>(), spec = new Set<number>(), caps = new Set<number>();
@@ -85,13 +85,13 @@ function source(d: Uint8Array, opts: { entry?: string }): string {
       case 43: case 50: { const dv = new DataView(new ArrayBuffer(8)); dv.setUint32(0, c.arg[0], true); if (c.arg[1] !== undefined) dv.setUint32(4, c.arg[1], true); if (t?.op === 22) { if (t.arg[0] === 64) return fnum(dv.getFloat64(0, true)) + 'lf'; if (t.arg[0] === 16) { const h = c.arg[0] & 0xffff, e = (h >> 10) & 31, m = h & 1023; return fnum((h & 0x8000 ? -1 : 1) * (e ? 2 ** (e - 15) * (1 + m / 1024) : 2 ** -14 * (m / 1024))); } return fnum(dv.getFloat32(0, true)); } if (t?.op === 21) { if (t.arg[0] === 64) return t.arg[1] ? `${dv.getBigInt64(0, true)}l` : `${dv.getBigUint64(0, true)}ul`; return t.arg[1] ? String(c.arg[0] | 0) : `${c.arg[0]}u`; } return String(c.arg[0]); }
       case 44: case 51: { const l = c.arg.map((x) => constE(x, dep + 1)), same = l.length > 1 && l.every((x) => x === l[0]) && t?.op === 23; return `${tn(c.ty)}${t?.op === 28 ? '' : ''}(${same ? l[0] : l.join(', ')})`; }
       case 46: return t?.op === 20 ? 'false' : t?.op === 22 ? '0.0' : t?.op === 21 ? (t.arg[1] ? '0' : '0u') : t?.op === 23 ? `${tn(c.ty)}(0)` : `${tn(c.ty)}(0)`;
-      case 1: return `${tn(c.ty)}(0) /* indéfini */`;
+      case 1: return `${tn(c.ty)}(0) /* undefined */`;
       case 52: return `spec(${c.arg.slice(1).map((x) => constE(x, dep + 1)).join(', ')})`;
       default: return ident(id);
     }
   };
   const out: string[] = [], line = (n: number, s: string) => out.push('    '.repeat(n) + s);
-  // ---------- Déclarations ----------
+  // ---------- Declarations ----------
   const ent = entries.find((x) => !opts.entry || x.name === opts.entry) ?? entries[0];
   for (const q of modes.get(ent?.id ?? 0) ?? []) { const k = MODES[q[0]]; if (q[0] === 17) line(0, `layout(local_size_x = ${q[1]}, local_size_y = ${q[2]}, local_size_z = ${q[3]}) in;`); else if (k) line(0, `layout(${k}${q.length > 1 ? ` = ${q.slice(1).join(', ')}` : ''}) ${/^(points|line_strip|triangle_strip|max_vertices|max_primitives)$/.test(k) && q[0] > 25 ? 'out' : q[0] >= 5270 ? 'out' : 'in'};`); }
   if (out.length) out.push('');
@@ -115,12 +115,12 @@ function source(d: Uint8Array, opts: { entry?: string }): string {
     const lay = q.length ? `layout(${q.join(', ')}) ` : '', mod = `${dm.has(14) ? 'flat ' : ''}${dm.has(13) ? 'noperspective ' : ''}${dm.has(16) ? 'centroid ' : ''}${dm.has(15) ? 'patch ' : ''}${dm.has(24) && (sc === 12 || im) ? 'readonly ' : ''}${dm.has(25) && (sc === 12 || im) ? 'writeonly ' : ''}`;
     const SC: Record<number, string> = { 0: 'uniform', 1: 'in', 2: deco.get(base)?.has(3) ? 'buffer' : 'uniform', 3: 'out', 4: 'shared', 9: 'uniform', 12: 'buffer', 5328: 'callableDataEXT', 5329: 'callableDataInEXT', 5338: 'rayPayloadEXT', 5339: 'hitAttributeEXT', 5342: 'rayPayloadInEXT', 5343: 'shaderRecordEXT buffer', 5402: 'taskPayloadSharedEXT' };
     const kw = SC[sc] ?? '', init = g.arg[1] ? ` = ${constE(g.arg[1])}` : '';
-    if (isBlock && st) { const nm = names.get(g.res) ? ident(g.res) : ''; if (!nm) flat.add(g.res); line(0, `${lay}${mod}${kw} ${ident(base, 'bloc_')} {`); st.arg.forEach((m, i) => { const o = mdeco.get(`${base}.${i}`), ro = o?.has(24) ? 'readonly ' : ''; line(1, `${ro}${declT(m, mname(base, i))};`); }); line(0, `}${nm ? ' ' + nm + dims : ''};`); }
+    if (isBlock && st) { const nm = names.get(g.res) ? ident(g.res) : ''; if (!nm) flat.add(g.res); line(0, `${lay}${mod}${kw} ${ident(base, 'block_')} {`); st.arg.forEach((m, i) => { const o = mdeco.get(`${base}.${i}`), ro = o?.has(24) ? 'readonly ' : ''; line(1, `${ro}${declT(m, mname(base, i))};`); }); line(0, `}${nm ? ' ' + nm + dims : ''};`); }
     else line(0, `${lay}${mod}${kw ? kw + ' ' : ''}${tn(base)} ${ident(g.res)}${dims}${init};`);
   }
   out.push('');
-  // ---------- Fonctions ----------
-  const entryName = (f: Fn): string => (entries.some((x) => x.id === f.id) ? (entries.length === 1 ? 'main' : entries.find((x) => x.id === f.id)!.name) : ident(f.id, 'fonction_'));
+  // ---------- Functions ----------
+  const entryName = (f: Fn): string => (entries.some((x) => x.id === f.id) ? (entries.length === 1 ? 'main' : entries.find((x) => x.id === f.id)!.name) : ident(f.id, 'function_'));
   for (const f of fns) f.name = entryName(f);
   const order = [...fns].sort((x, y) => Number(entries.some((e) => e.id === x.id)) - Number(entries.some((e) => e.id === y.id)));
   for (const f of order) {
@@ -210,11 +210,11 @@ function source(d: Uint8Array, opts: { entry?: string }): string {
     // ---------- Structure ----------
     const phiOf = new Map<number, Ins[]>(), hoisted = new Set<number>();
     for (const k of f.blocks.values()) { phiOf.set(k.id, k.phis); for (const p of k.phis) { const n = ident(p.res); decl.push(`${declT(p.ty, n)};`); E.set(p.res, { e: n, p: P.atom, mem: false }); hoisted.add(p.res); } }
-    const phi = (from: number, to: number) => { const l = (phiOf.get(to) ?? []).map((p) => { for (let i = 0; i + 1 < p.arg.length; i += 2) if (p.arg[i + 1] === from) return { n: ident(p.res), v: p.arg[i] }; return null; }).filter((x): x is { n: string; v: number } => !!x && ex(x.v).e !== x.n); const ns = new Set(l.map((x) => x.n)); if (l.length > 1 && l.some((x) => [...ns].some((n) => n !== x.n && new RegExp(`\\b${n}\\b`).test(ex(x.v).e)))) { const tmp = l.map((x, i) => { const t = `${x.n}_suite`; st(`${declT((phiOf.get(to)!).find((p) => ident(p.res) === x.n)!.ty, t)} = ${ex(x.v).e};`); void i; return t; }); l.forEach((x, i) => st(`${x.n} = ${tmp[i]};`)); } else for (const x of l) st(`${x.n} = ${ex(x.v).e};`); };
+    const phi = (from: number, to: number) => { const l = (phiOf.get(to) ?? []).map((p) => { for (let i = 0; i + 1 < p.arg.length; i += 2) if (p.arg[i + 1] === from) return { n: ident(p.res), v: p.arg[i] }; return null; }).filter((x): x is { n: string; v: number } => !!x && ex(x.v).e !== x.n); const ns = new Set(l.map((x) => x.n)); if (l.length > 1 && l.some((x) => [...ns].some((n) => n !== x.n && new RegExp(`\\b${n}\\b`).test(ex(x.v).e)))) { const tmp = l.map((x, i) => { const t = `${x.n}_next`; st(`${declT((phiOf.get(to)!).find((p) => ident(p.res) === x.n)!.ty, t)} = ${ex(x.v).e};`); void i; return t; }); l.forEach((x, i) => st(`${x.n} = ${tmp[i]};`)); } else for (const x of l) st(`${x.n} = ${ex(x.v).e};`); };
     interface Loop { head: number; m: number; c: number }
     const done = new Set<number>();
     let guard = 0;
-    const jump = (from: number, to: number, stop: number, loop: Loop | null, sw: number): boolean => { // rend vrai si un saut a été écrit
+    const jump = (from: number, to: number, stop: number, loop: Loop | null, sw: number): boolean => { // returns true if a jump was written
       phi(from, to);
       if (to === stop) return true;
       if (loop && to === loop.m) { st('break;'); return true; }
@@ -223,7 +223,7 @@ function source(d: Uint8Array, opts: { entry?: string }): string {
       if (sw && to === sw) { st('break;'); return true; }
       return false;
     };
-    /** Bloc de poursuite d'une boucle, recopié avant « continue ». */
+    /** Continue block of a loop, copied before “continue”. */
     const emitInline = (k: Blk, loop: Loop) => { if (guard++ > 4000) return; for (const q of k.ins) emitIns(q); if (k.term?.op === 249) phi(k.id, k.term.arg[0]); void loop; };
     const seq = (id: number, stop: number, loop: Loop | null, sw: number): void => {
       let cur = id;
@@ -231,8 +231,8 @@ function source(d: Uint8Array, opts: { entry?: string }): string {
         if (cur === stop || guard++ > 20000) return;
         const k = f.blocks.get(cur);
         if (!k) return;
-        if (done.has(cur)) { st(`// suite : bloc ${cur} déjà écrit`); return; }
-        if (k.merge?.loop && !(loop && loop.head === cur)) { // boucle
+        if (done.has(cur)) { st(`// continued: block ${cur} already written`); return; }
+        if (k.merge?.loop && !(loop && loop.head === cur)) { // loop
           const L: Loop = { head: cur, m: k.merge.m, c: k.merge.c }, n0 = out.length;
           flush(false);
           st('for (;;) {'); depth++;

@@ -1,7 +1,7 @@
 {
   "name": "revelix",
-  "version": "2.5.0",
-  "description": "Revelix — plateforme de rétro-ingénierie universelle : serveur MCP pour IA, ligne de commande et interface web. Décompilateur Ghidra embarqué (180 processeurs), décompilateur Rust, .NET, Java/Android, Python, WebAssembly, micrologiciels et des centaines de formats, sans Java ni Python.",
+  "version": "3.0.0",
+  "description": "Revelix — the open reverse-engineering platform for humans and AI agents: MCP server, command line and web UI. Embedded Ghidra decompiler (180 processors), Rust decompiler, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware, Sigma hunting and 300+ file formats — no Java, no Python.",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -18,7 +18,17 @@
     "sleigh",
     "rust",
     "android",
-    "firmware"
+    "firmware",
+    "binary-analysis",
+    "malware-analysis",
+    "model-context-protocol",
+    "ai-agents",
+    "yara",
+    "sigma",
+    "sbom",
+    "webassembly",
+    "dotnet",
+    "security"
   ],
   "bin": {
     "revelix": "bin/revelix.mjs",

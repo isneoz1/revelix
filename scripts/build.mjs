@@ -1,4 +1,4 @@
-// Construit dist/ : paquet JavaScript autonome (aucune compilation à l'exécution) + interface web.
+// Builds dist/: self-contained JavaScript package (no compilation at run time) + web interface.
 import { build } from 'esbuild';
 import { cpSync, existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -27,7 +27,7 @@ const r = await build({
 });
 cpSync(join(root, 'src', 'ui', 'web'), join(dist, 'web'), { recursive: true });
 
-/** Empreinte des sources : le lanceur n'utilise dist/ que s'il correspond aux sources présentes. */
+/** Fingerprint of the sources: the launcher only uses dist/ if it matches the sources present. */
 let n = 0, newest = 0;
 const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p); else { n++; newest = Math.max(newest, Math.floor(statSync(p).mtimeMs)); } } };
 walk(join(root, 'src'));
@@ -36,5 +36,5 @@ writeFileSync(join(dist, 'build.json'), JSON.stringify({ version: pkg.version, f
 writeFileSync(join(dist, 'package.json'), '{"type":"module"}\n');
 
 const out = Object.entries(r.metafile.outputs), total = out.reduce((a, [, o]) => a + o.bytes, 0);
-for (const f of ['main.js', 'worker-ghidra.js', 'worker-java.js', 'web/index.html']) if (!existsSync(join(dist, f))) throw new Error(`construction incomplète : ${f} manque`);
-console.log(`dist/ : ${out.length} fichiers JavaScript, ${(total / 1024).toFixed(0)} Kio ; interface web copiée.`);
+for (const f of ['main.js', 'worker-ghidra.js', 'worker-java.js', 'web/index.html']) if (!existsSync(join(dist, f))) throw new Error(`incomplete build: ${f} missing`);
+console.log(`dist/: ${out.length} JavaScript files, ${(total / 1024).toFixed(0)} KiB; web interface copied.`);

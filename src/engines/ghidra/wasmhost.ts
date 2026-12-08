@@ -1,12 +1,12 @@
-// Hôte minimal et cloisonné pour le décompilateur Ghidra compilé en WebAssembly.
-// Le module n'a accès qu'à un système de fichiers virtuel en lecture seule, à une
-// entrée standard synchrone et à une sortie capturée : ni disque, ni réseau, ni processus.
+// Minimal, sandboxed host for the Ghidra decompiler compiled to WebAssembly.
+// The module only has access to a read-only virtual file system, to a
+// synchronous standard input and to a captured output: no disk, no network, no process.
 import { invokeBridge, type Invoke } from './invoke.ts';
 
 export interface VFile { size: number; read(off: number, len: number): Uint8Array }
 export interface HostOptions {
   files: Map<string, VFile | Uint8Array>;
-  /** Appelé quand la console attend une commande. `null` = fin de flux. */
+  /** Called when the console waits for a command. `null` = end of the streams. */
   stdin: () => string | null;
   stdout: (text: string) => void;
   stderr?: (text: string) => void;
@@ -43,7 +43,7 @@ export class GhidraHost {
 
   #refresh() { this.#u8 = new Uint8Array(this.#mem.buffer); this.#dv = new DataView(this.#mem.buffer); }
 
-  /** Lance la console (`main`). Bloque jusqu'à la fin du flux d'entrée. */
+  /** Starts the console (`main`). Blocks until the end of the input stream. */
   run(args: string[]): number {
     const enc = new TextEncoder();
     const all = ['rea', ...args];
@@ -124,7 +124,7 @@ export class GhidraHost {
       __cxa_uncaught_exceptions: () => uncaught,
       llvm_eh_typeid_for: (t: number) => t,
       exit(code: number) { throw new ExitSignal(code); },
-      _abort_js() { throw new Error('Le décompilateur a interrompu son exécution (abort)'); },
+      _abort_js() { throw new Error('The decompiler aborted its execution (abort)'); },
       _tzset_js(tz: number, dl: number) { chk(); self.#dv.setInt32(tz, 0, true); self.#dv.setInt32(dl, 0, true); },
       emscripten_resize_heap(req: number) {
         req >>>= 0;
@@ -258,7 +258,7 @@ export class GhidraHost {
       }
       if (imp.module === 'env' && imp.name.startsWith('__cxa_find_matching_catch_')) env[imp.name] = (...a: number[]) => find(a);
       const bag = imp.module === 'env' ? env : wasi;
-      if (!bag[imp.name]) bag[imp.name] = () => { throw new Error(`Import WASM non fourni : ${imp.module}.${imp.name}`); };
+      if (!bag[imp.name]) bag[imp.name] = () => { throw new Error(`WASM import not provided: ${imp.module}.${imp.name}`); };
     }
     return { env, wasi_snapshot_preview1: wasi };
   }

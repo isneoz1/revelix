@@ -1,5 +1,5 @@
-// Service de décompilation : assemble le contexte d'une fonction, interroge le moteur Ghidra
-// embarqué et met le résultat en forme (noms, chaînes, adresses par ligne).
+// Decompilation service: assembles the context of a function, queries the embedded Ghidra
+// engine and formats the result (names, strings, addresses per line).
 import { GhidraEngine, type ExecOptions } from '../engines/ghidra/engine.ts';
 import { buildState, fnAlias, type StateFn, type StateData } from '../engines/ghidra/state.ts';
 import { language, riscvCsr } from '../engines/sleigh/languages.ts';
@@ -11,22 +11,23 @@ import { demangle } from './demangle.ts';
 import { panicArity } from '../rust/protos.ts';
 import type { CType, FuncType } from './ctypes.ts';
 import { escapeRegExp } from '../util/bin.ts';
+import { cutText, plural } from '../util/cut.ts';
 
 export interface DecLine { text: string; addr?: number }
 export interface Decompiled {
   addr: number; name: string; signature: string; c: string; lines: DecLine[]; callees: { addr: number; name: string }[]; strings: { addr: number; text: string }[];
   locals: { name: string; type: string }[]; params: { name: string; type: string }[]; returnType: string; warnings: string[]; ms: number; pcode?: string;
-  /** Débuts des blocs que le moteur a écartés (conditions toujours fausses depuis cette entrée). */
+  /** Starts of the blocks the engine discarded (conditions always false from this entry). */
   unreachable: number[];
-  /** Fonctions citées dans le pseudo-code. */
+  /** Functions cited in the pseudo-code. */
   refs: Set<number>;
 }
-/** Annotations de l'utilisateur appliquées à la décompilation. */
+/** User annotations applied to the decompilation. */
 export interface FuncNotes { proto?: string; vars?: { name: string; newName?: string; type?: string }[]; comments?: { addr: number; text: string }[]; noreturn?: boolean; forceGoto?: { from: number; to: number }[]; indirect?: { call: number; target: number }[] }
 export interface NoteSource { func(a: number): FuncNotes | undefined; dataType(a: number): { name?: string; type?: string } | undefined }
 
-/** Nom court (sans paramètres ni type de retour) d'un nom démanglé. */
-/** Code fictif d'un symbole externe, par processeur : appel de l'adresse + 8, puis retour. */
+/** Short name (without parameters or return type) of a demangled name. */
+/** Dummy code of an external symbol, per processor: call to the address + 8, then return. */
 const EXT_CODE: Record<string, number[]> = { x86: [0xe8, 3, 0, 0, 0, 0xc3], AARCH64: [2, 0, 0, 0x94, 0xc0, 3, 0x5f, 0xd6], ARM: [0, 0, 0, 0xeb, 0x1e, 0xff, 0x2f, 0xe1], RISCV: [0xef, 0, 0x80, 0, 0x67, 0x80, 0, 0], Loongarch: [0, 8, 0, 0x54, 0x20, 0, 0, 0x4c] };
 const NONWORD = /[^A-Za-z0-9_]/g;
 export function shortName(n: string): string {
@@ -38,7 +39,7 @@ export function shortName(n: string): string {
     if (c === '<') { if (/operator<?$/.test(d.slice(0, i))) continue; depth++; } else if (c === '>') { if (d[i - 1] === '-' || /operator>?$/.test(d.slice(0, i))) continue; depth = Math.max(0, depth - 1); } else if (c === '(' && depth === 0) { if (d.startsWith('(anonymous namespace)', i)) { i += 20; continue; } if (/operator$/.test(d.slice(0, i))) { i++; continue; } cut = i; break; }
   }
   let s = d.slice(0, cut).trim();
-  // Retire type de retour et qualificateurs devant le nom
+  // Removes the return type and qualifiers before the name
   depth = 0;
   for (let i = s.length - 1; i >= 0; i--) {
     const c = s[i];
@@ -52,7 +53,7 @@ export class Decompiler {
   readonly an: Analysis;
   readonly engine: GhidraEngine;
   notes?: NoteSource;
-  /** Symboles de données particuliers (positions Rust, formats…). */
+  /** Special data symbols (Rust locations, formats…). */
   extra?: (a: number, kind: number) => { name: string; type: CType } | undefined;
   #cache = new Map<string, Decompiled>();
   #ext = new Map<number, number>();
@@ -66,7 +67,7 @@ export class Decompiler {
     this.notes = notes;
     const p = this.prog;
     this.#lang = language(p.arch.lang);
-    // Image relogée : les pointeurs corrigés par le chargeur doivent être visibles du décompilateur.
+    // Relocated image: the pointers fixed up by the loader must be visible to the decompiler.
     const byStart = [...p.ptrs.entries()];
     const segs = p.segs.map((s) => ({ s, data: s.data as Uint8Array, copied: false }));
     const find = (a: number) => segs.find((x) => a >= x.s.start && a < x.s.end);
@@ -81,7 +82,7 @@ export class Decompiler {
       const v = p.va(t), dv = new DataView(g.data.buffer, g.data.byteOffset, g.data.length);
       if (n === 8) dv.setBigUint64(o, v, p.arch.le); else if (n === 4) dv.setUint32(o, Number(v & 0xffffffffn), p.arch.le); else dv.setUint16(o, Number(v & 0xffffn), p.arch.le);
     }
-    // Rechargement du pointeur de table (TOC, gp) après un appel : sa valeur ne change pas dans le module
+    // Reload of the table pointer (TOC, gp) after a call: its value does not change within the module
     const reload = p.arch.lang.startsWith('PowerPC') && p.arch.bits === 64 ? (w: number) => w === 0xe8410018 || w === 0xe8410028 : p.arch.lang.startsWith('MIPS') && an.tracked({ addr: 0 } as Func).some((x) => x.name === 'gp') ? (w: number) => w >>> 16 === 0x8fbc || w >>> 16 === 0xdfbc : null;
     if (reload) for (const g of segs) {
       if (!g.s.x) continue;
@@ -98,7 +99,7 @@ export class Decompiler {
     this.engine = new GhidraEngine(p.arch.lang, p.arch.compiler, { segments: segs.map((x) => ({ off: Number(p.va(x.s.start)) * ws, data: share(x.data), len: x.data.length })).concat(this.#bss()), size: Number(p.va(p.imageEnd)) * ws + 0x1000 });
     this.#ro = p.segs.filter((s) => !s.w && s.name !== 'HEADER').map((s) => ({ start: p.va(s.start), end: p.va(s.end) }));
     for (const s of p.segs) if (s.w && /relro|^\.got$|\.got\.plt|__DATA_CONST|__got|__auth_got|\.data\.rel\.ro|\.idata/.test(s.name)) this.#ro.push({ start: p.va(s.start), end: p.va(s.end) });
-    // Emplacements remplis au chargement (imports, relocations symboliques, gardes) : jamais des constantes.
+    // Slots filled at load time (imports, symbolic relocations, guards): never constants.
     const live = new Set<number>(p.importAt.keys());
     for (const r of p.elf?.relocs ?? []) if (!p.ptrs.has(r.off)) live.add(r.off);
     for (let i = 0; i < an.xrefs.n; i++) if (an.xrefs.kind[i] === XK.WRITE) { const a = an.xrefs.to[i], s = p.seg(a); if (s && !s.x) live.add(a); }
@@ -117,9 +118,9 @@ export class Decompiler {
   #wordSize() { return 1; }
   #bss() { return [] as { off: number; data: Uint8Array; len: number }[]; }
 
-  /** Prototypes déduits du corps des fonctions sans retour : leurs derniers arguments échappent sinon au moteur. */
+  /** Prototypes inferred from the body of non-returning functions: otherwise their last arguments escape the engine. */
   #learned = new Map<number, FuncType | null>();
-  /** File unique : l'apprentissage est séquentiel, les appelées d'abord (aucune attente croisée possible). */
+  /** Single queue: learning is sequential, callees first (no cross-waiting possible). */
   #learnTail: Promise<void> = Promise.resolve();
   async #learn(f: Func, opts: ExecOptions) {
     const p = this.prog, an = this.an;
@@ -143,7 +144,7 @@ export class Decompiler {
   async #learnOne(a: number, opts: ExecOptions) {
     const p = this.prog;
     let known = !!this.notes?.func(a)?.proto;
-    try { known ||= !!p.protoAt?.(a); } catch { /* type illisible */ }
+    try { known ||= !!p.protoAt?.(a); } catch { /* unreadable type */ }
     if (known || this.#protoFor(p.symsAt.get(a)?.name ?? this.an.funcs.get(a)!.name)) { this.#learned.set(a, null); return; }
     try {
       const r = await this.decompile(a, { signal: opts.signal, timeoutMs: 6000, noLearn: true }), u = p.types.base.get(p.psize === 8 ? 'undefined8' : 'undefined4')!;
@@ -151,14 +152,14 @@ export class Decompiler {
     } catch (e: any) { if (opts.signal?.aborted) throw e; this.#learned.set(a, null); }
   }
   #aliases = new Map<string, number>();
-  /** Emplacement d'import désigné par un alias (noms qui ne sont pas des identifiants C). */
+  /** Import slot designated by an alias (names that are not C identifiers). */
   aliasSlot(n: string): number | undefined { return this.#aliases.get(n); }
   slotAlias(slot: number): string { return `I${this.prog.va(slot).toString(16)}`; }
   #extAddr(slot: number): number { let a = this.#ext.get(slot); if (a === undefined) { a = this.#extBase + this.#ext.size * 16; this.#ext.set(slot, a); } return a; }
   #arity = new Map<string, FuncType | null>();
   #protoFor(name: string): FuncType | undefined {
     const t = this.prog.types;
-    // Fonctions de panique de Rust : nombre d'arguments connu
+    // Rust panic functions: known number of arguments
     if (/^_?_(ZN|R)/.test(name) && this.prog.arch.bits >= 32 && this.prog.arch.cpu !== 'x86') {
       let k = this.#arity.get(name);
       if (k === undefined) { const n = panicArity(shortName(name)), u = t.base.get(this.prog.psize === 8 ? 'undefined8' : 'undefined4')!; k = n === undefined ? null : { k: 'func', ret: { k: 'void' }, params: Array.from({ length: n }, (_, i) => ({ name: `a${i + 1}`, type: u })), variadic: false }; this.#arity.set(name, k); }
@@ -168,7 +169,7 @@ export class Decompiler {
     return t.func(clean) ?? t.func(clean.replace(/^_+/, '')) ?? (/^__\w+_chk$/.test(clean) ? undefined : t.func(clean.replace(/^__isoc\d+_/, '').replace(/^__GI_/, '')));
   }
 
-  /** Construit l'état du décompilateur pour une fonction. */
+  /** Builds the decompiler state for a function. */
   buildFor(f: Func, extra?: FuncNotes, rawNames = false, tables: Set<number> = new Set()) {
     const p = this.prog, an = this.an;
     const funcs = new Map<number, StateFn>(), data = new Map<number, StateData>(), externals = new Map<number, { slot: bigint; target: bigint; name: string }>();
@@ -179,11 +180,11 @@ export class Decompiler {
       const g = an.funcs.get(a), sym = p.symsAt.get(a), raw = g?.name ?? sym?.name ?? `sub_${p.va(a).toString(16)}`;
       const n = this.notes?.func(a);
       let proto: FuncType | undefined;
-      if (n?.proto) { try { proto = p.types.parseProto(n.proto).type; } catch { /* prototype utilisateur invalide */ } }
-      if (!proto) { try { proto = p.protoAt?.(a); } catch { /* type illisible */ } }
+      if (n?.proto) { try { proto = p.types.parseProto(n.proto).type; } catch { /* invalid user prototype */ } }
+      if (!proto) { try { proto = p.protoAt?.(a); } catch { /* unreadable type */ } }
       proto ??= this.#protoFor(raw) ?? (a === f.addr ? undefined : this.#learned.get(a) ?? undefined);
       funcs.set(a, { addr: p.va(a), name: rawNames ? fnAlias(p.va(a)) : shortName(raw), proto, noreturn: n?.noreturn ?? an.noreturn(a) });
-      // Symbole externe : son code fictif appelle « adresse + 8 », qui porte le même nom
+      // External symbol: its dummy code calls “address + 8”, which has the same name
       if (p.seg(a)?.name === '.extern') funcs.set(a + 8, { ...funcs.get(a)!, addr: p.va(a + 8), nocode: true });
     };
     const addImport = (slot: number) => {
@@ -191,7 +192,7 @@ export class Decompiler {
       const m = p.importAt.get(slot);
       if (!m) return;
       const t = this.#extAddr(slot), shown = shortName(m.name);
-      // Nom qui n'est pas un identifiant (Rust, C++) : remplacé par un alias que la traduction Rust sait relire
+      // Name that is not an identifier (Rust, C++): replaced by an alias that the Rust translation can read back
       const plain = /^[A-Za-z_]\w*$/.test(shown), nm = rawNames && !plain ? `I${p.va(slot).toString(16)}` : shown;
       if (nm !== shown) this.#aliases.set(nm, slot);
       externals.set(slot, { slot: p.va(slot), target: p.va(t), name: plain ? m.name : nm });
@@ -199,12 +200,12 @@ export class Decompiler {
     };
     addFn(f.addr);
     const self = funcs.get(f.addr)!;
-    // L'attribut « sans retour » ne sert qu'aux appelants ; sur la fonction elle-même, il dérègle la mise en page du moteur.
+    // The “no return” attribute only serves callers; on the function itself, it disturbs the layout of the engine.
     const never = !!self.noreturn;
     self.noreturn = false;
-    if (notes?.proto) { try { self.proto = p.types.parseProto(notes.proto).type; } catch { /* ignoré */ } } else if (!p.symsAt.get(f.addr) || !self.proto) self.proto = undefined;
+    if (notes?.proto) { try { self.proto = p.types.parseProto(notes.proto).type; } catch { /* ignored */ } } else if (!p.symsAt.get(f.addr) || !self.proto) self.proto = undefined;
     for (const c of f.calls) if (p.importAt.has(c.target)) addImport(c.target); else if (p.isExec(c.target)) addFn(c.target);
-    // Fonctions atteintes par saut : leurs appels doivent aussi être connus du moteur.
+    // Functions reached by a jump: their calls must also be known to the engine.
     const reach = new Set<number>([f.addr]), todo = [...f.tail], far: number[] = [];
     for (let n = 0; todo.length && n < 60; n++) { const t = todo.pop()!; if (reach.has(t)) continue; reach.add(t); const g = an.funcs.get(t); if (!g) continue; addFn(t); for (const c of g.calls) if (p.importAt.has(c.target)) addImport(c.target); else if (p.isExec(c.target) && funcs.size < 4000) addFn(c.target); todo.push(...g.tail); far.push(...g.itails); for (const c of g.calls) if ((c.tail && c.target !== f.addr && an.funcs.has(c.target)) || (g.thunk !== undefined && c.next === undefined)) far.push(c.site); }
     for (const t of f.tail) addFn(t);
@@ -216,11 +217,11 @@ export class Decompiler {
       const ex = this.extra?.(x.to, x.kind);
       if (ex) { data.set(x.to, { addr: p.va(x.to), name: ex.name, type: ex.type }); continue; }
       const d = this.notes?.dataType(x.to);
-      if (d?.type) { try { data.set(x.to, { addr: p.va(x.to), name: plainName(d.name ?? `g_${p.va(x.to).toString(16)}`), type: p.types.parseType(d.type) }); continue; } catch { /* type inconnu */ } }
+      if (d?.type) { try { data.set(x.to, { addr: p.va(x.to), name: plainName(d.name ?? `g_${p.va(x.to).toString(16)}`), type: p.types.parseType(d.type) }); continue; } catch { /* unknown type */ } }
       const cf = p.cfstr.get(x.to);
       if (cf !== undefined) { strings.push({ addr: x.to, text: cf }); data.set(x.to, { addr: p.va(x.to), name: `@${JSON.stringify(cf.length > 120 ? cf.slice(0, 117) + '…' : cf)}`, type: { k: 'array', of: p.types.base.get('undefined')!, n: p.psize * 4 } }); continue; }
       const dt = p.dataType.get(x.to);
-      if (dt) { try { const ty = dt(); if (ty && p.types.size(ty) > 0) { data.set(x.to, { addr: p.va(x.to), name: plainName(d?.name ?? shortName(p.symsAt.get(x.to)?.name ?? `g_${p.va(x.to).toString(16)}`)), type: ty }); continue; } } catch { /* type illisible */ } }
+      if (dt) { try { const ty = dt(); if (ty && p.types.size(ty) > 0) { data.set(x.to, { addr: p.va(x.to), name: plainName(d?.name ?? shortName(p.symsAt.get(x.to)?.name ?? `g_${p.va(x.to).toString(16)}`)), type: ty }); continue; } } catch { /* unreadable type */ } }
       if (p.importAt.has(x.to)) { addImport(x.to); continue; }
       const sg = p.seg(x.to);
       if (an.funcs.has(x.to) || sg?.name === '.extern') { addFn(x.to); continue; }
@@ -233,7 +234,7 @@ export class Decompiler {
         data.set(x.to, { addr: p.va(x.to), name: strName(st.text), type: { k: 'array', of: el, n: w32 ? st.bytes / 4 : w16 ? st.bytes / 2 : st.bytes }, readonly: !sg.w });
         continue;
       }
-      // Pointeur global vers une chaîne
+      // Global pointer to a string
       const tgt = p.ptrs.get(x.to);
       if (tgt !== undefined && x.kind !== XK.ADDR) { const ps = stringAt(p, tgt, 3); if (ps) { strings.push({ addr: tgt, text: ps.text }); data.set(x.to, { addr: p.va(x.to), name: plainName(p.displayName(x.to) ?? `p_${strName(ps.text)}`), type: { k: 'ptr', to: ps.enc === 'utf32le' ? p.types.base.get(p.types.abi.wchar === 4 ? 'wchar_t' : 'char32_t')! : ps.enc === 'utf16le' ? p.types.base.get(p.types.abi.wchar === 2 ? 'wchar_t' : 'char16_t')! : p.types.base.get('char')! } }); continue; } }
       const sym = p.symsAt.get(x.to);
@@ -256,21 +257,21 @@ export class Decompiler {
     });
     return { ...st, strings, notes, funcs, never };
   }
-  /** Registres dont l'ABI fixe la valeur à l'entrée ; les valeurs imposées par le processeur sont répétées. */
+  /** Registers whose value the ABI sets at entry; the values imposed by the processor are repeated. */
   #tracked(f: Func) {
     const p = this.prog, l = this.an.tracked(f);
     if (!l.length) return undefined;
     const base = this.an.sleigh?.tracked ?? [];
     return [{ addr: p.va(f.addr), regs: [...base.filter((b) => !l.some((x) => x.name === b.reg)).map((b) => ({ name: b.reg, val: b.val })), ...l.map((x) => ({ name: x.name, val: p.va(x.val) }))] }];
   }
-  /** ARM : « ldr pc, [sp], #4 » est un retour, que le moteur prendrait pour un saut calculé. */
+  /** ARM: “ldr pc, [sp], #4” is a return, which the engine would take for a computed jump. */
   #armReturns(f: Func, reach: Set<number>): { fn: bigint; at: bigint; ret: boolean }[] {
     const p = this.prog, out: { fn: bigint; at: bigint; ret: boolean }[] = [];
     if (p.arch.cpu !== 'arm') return out;
     for (const a of reach) { const g = this.an.funcs.get(a); if (!g || this.an.isThumb(a)) continue; for (const b of g.blocks) if (b.end - b.start >= 4 && (p.num(b.end - 4, 4) & 0x0fffffff) === 0x049df004) out.push({ fn: p.va(f.addr), at: p.va(b.end - 4), ret: true }); }
     return out;
   }
-  /** ARM : un changement de mode se propage jusqu'au prochain point explicite ; chaque bloc décodé en porte donc un. */
+  /** ARM: a mode change propagates up to the next explicit point; so each decoded block carries one. */
   #armContext(f: Func, thumb: boolean, reach: Set<number>) {
     const p = this.prog, pts = new Map<number, number>([[p.imageStart, thumb ? 1 : 0]]);
     for (const a of reach) { const g = this.an.funcs.get(a); if (!g) continue; const m = this.an.isThumb(a) ? 1 : 0; for (const b of g.blocks) { pts.set(b.start, m); if (!pts.has(b.end)) pts.set(b.end, m); } if (pts.size > 20_000) break; }
@@ -280,7 +281,7 @@ export class Decompiler {
   #space?: string;
   #codeSpace(): string {
     if (this.#space) return this.#space;
-    // Le nom de l'espace de code varie selon les processeurs (ram, code, CODE, mem…).
+    // The name of the code space varies with the processor (ram, code, CODE, mem…).
     return (this.#space = this.an.sleigh?.codeSpace.name ?? 'ram');
   }
 
@@ -293,13 +294,13 @@ export class Decompiler {
     let first = new Set<number>(), got: { res: Decompiled; style: string[] };
     try { got = await this.#robust(f, opts, first, [], total); }
     catch (e: any) {
-      // Une table mal lue par le moteur peut faire échouer toute la fonction : on impose celles de l'analyse
+      // A table misread by the engine can make the whole function fail: the analysis's tables are imposed
       first = new Set(f.jumpTables.filter((j) => new Set(j.targets).size > 1).map((j) => j.at));
-      if (!first.size || opts.signal?.aborted || /Annulé|fermé/.test(e.message)) throw e;
+      if (!first.size || opts.signal?.aborted || /Cancelled|Decompiler closed/.test(e.message)) throw e;
       got = await this.#robust(f, opts, first, [], total);
     }
     let { res, style } = got;
-    // Aiguillages que le moteur n'a pas su résoudre (ou qu'il a mal bornés) mais que l'analyse connaît : on les impose.
+    // Switches that the engine could not resolve (or badly bounded) but that the analysis knows: they are imposed.
     const lost = (r: Decompiled): number[] => r.warnings.flatMap((w) => { const m = w.match(/(?:Could not recover jumptable|Could not emulate address calculation|destinations? removed) at 0x([0-9a-f]+)/); return m ? [this.prog.toOff(BigInt('0x' + m[1]))] : []; });
     const tableAt = (x: number) => f.jumpTables.some((j) => j.at === x) || this.an.containing(x)?.jumpTables.some((j) => j.at === x);
     const all = f.jumpTables.filter((j) => new Set(j.targets).size > 1).map((j) => j.at);
@@ -313,7 +314,7 @@ export class Decompiler {
         try {
           const r = await this.#robust(f, opts, q, style, total * (tries.length > 1 && q === tries[0] ? 0.25 : 0.6)), g2 = this.#missing(f, r.res), l2 = new Set(lost(r.res));
           if (g2 < gone || (g2 === gone && (add.length ? !add.some((x) => l2.has(x)) : true) && l2.size <= n0)) { res = r.res; style = r.style; force = q; better = true; break; }
-        } catch (e: any) { if (opts.signal?.aborted || /Annulé|fermé/.test(e.message)) throw e; }
+        } catch (e: any) { if (opts.signal?.aborted || /Cancelled|Decompiler closed/.test(e.message)) throw e; }
       }
       if (!better) break;
     }
@@ -321,7 +322,7 @@ export class Decompiler {
     if (!opts.notes) { if (this.#cache.size > 5000) this.#cache.clear(); this.#cache.set(key, res); }
     return res;
   }
-  /** Fonctions pathologiques : on réessaie avec une simplification réduite plutôt que de ne rien rendre. */
+  /** Pathological functions: retry with reduced simplification rather than returning nothing. */
   async #robust(f: Func, opts: ExecOptions & { notes?: FuncNotes; pcode?: boolean; rawNames?: boolean }, force: Set<number>, style: string[], total: number): Promise<{ res: Decompiled; style: string[] }> {
     const OFF = (g: string) => `option currentaction decompile ${g} off`;
     const plans: [string[], number, string][] = [[style, 0.5, '']];
@@ -330,15 +331,15 @@ export class Decompiler {
       const [pre, share, note] = plans[i];
       try {
         const res = await this.#once(f, { ...opts, timeoutMs: Math.max(4000, total * share) }, force, pre);
-        if (note) res.warnings.push(`résultat réduit (${note}) : ${String(err.message).replace(/\s+/g, ' ').slice(0, 120)}`);
+        if (note) res.warnings.push(`reduced result (${note}): ${cutText(String(err.message).replace(/\s+/g, ' '), 160)}`);
         return { res, style: pre };
       } catch (e: any) {
         err ??= e;
         last = e.message;
-        if (opts.signal?.aborted || /Annulé|fermé/.test(last) || /No function selected|Unable to load|préparer l'état/.test(last)) break;
+        if (opts.signal?.aborted || /Cancelled|Decompiler closed/.test(last) || /No function selected|Unable to load|prepare the state/.test(last)) break;
         if (i === 0) {
-          if (/input varnodes/.test(last)) plans.push([[...style, OFF('fixateproto')], 0.4, 'paramètres non normalisés']);
-          plans.push([[...style, OFF('stackvars')], 0.3, 'variables de pile non reconstruites'], [[OFF('stackvars'), OFF('fixateproto')], 0.3, 'variables de pile et paramètres bruts'], [[OFF('analysis')], 0.2, 'simplification minimale'], [[OFF('analysis'), OFF('fixateproto')], 0.2, 'simplification minimale']);
+          if (/input varnodes/.test(last)) plans.push([[...style, OFF('fixateproto')], 0.4, 'parameters not normalized']);
+          plans.push([[...style, OFF('stackvars')], 0.3, 'stack variables not rebuilt'], [[OFF('stackvars'), OFF('fixateproto')], 0.3, 'raw stack variables and parameters'], [[OFF('analysis')], 0.2, 'minimal simplification'], [[OFF('analysis'), OFF('fixateproto')], 0.2, 'minimal simplification']);
         }
       }
     }
@@ -362,20 +363,20 @@ export class Decompiler {
     const r = await this.engine.exec(cmds, st.xml, opts);
     const o = r.outs;
     const boot = o[0];
-    if (!/successfully loaded/.test(boot)) throw new Error(`Le décompilateur n'a pas pu préparer l'état : ${boot.slice(0, 300)}`);
+    if (!/successfully loaded/.test(boot)) throw new Error(`The decompiler could not prepare the state: ${cutText(boot, 600)}`);
     const warnings: string[] = [];
-    o.slice(base, base + st.cmds.length).forEach((x) => { if (/error|ERROR|Bad|Unknown/i.test(x)) warnings.push(`prototype ignoré : ${x.trim().split('\n')[0].slice(0, 160)}`); });
+    o.slice(base, base + st.cmds.length).forEach((x) => { if (/error|ERROR|Bad|Unknown/i.test(x)) warnings.push(`prototype ignored: ${cutText(x.trim().split('\n')[0], 160)}`); });
     const loadOut = o[base + st.cmds.length], decOut = o[first - 1];
-    if (/ERROR|Unable to proceed/i.test(loadOut + decOut)) throw new Error(`Décompilation impossible : ${(loadOut + decOut).trim().slice(0, 300)}`);
-    edit.forEach((c, i) => { const x = o[first + i]; if (/rror|No symbol|More than one/i.test(x)) warnings.push(`« ${c} » : ${x.trim().split('\n')[0]}`); });
+    if (/ERROR|Unable to proceed/i.test(loadOut + decOut)) throw new Error(`Decompilation failed: ${(loadOut + decOut).trim().slice(0, 300)}`);
+    edit.forEach((c, i) => { const x = o[first + i]; if (/rror|No symbol|More than one/i.test(x)) warnings.push(`“${c}”: ${x.trim().split('\n')[0]}`); });
     const text = o[o.length - 2];
-    if (/Low-level ERROR|Cannot flush pretty printer/.test(text.slice(0, 4000)) || !/<\/function>/.test(text)) throw new Error(`Affichage interrompu par le moteur : ${text.match(/(?:Low-level )?ERROR[^\n<]*/)?.[0] ?? 'sortie incomplète'}`);
+    if (/Low-level ERROR|Cannot flush pretty printer/.test(text.slice(0, 4000)) || !/<\/function>/.test(text)) throw new Error(`Output interrupted by the engine: ${text.match(/(?:Low-level )?ERROR[^\n<]*/)?.[0] ?? 'incomplete output'}`);
     const res = this.#format(f, text, o[o.length - 1], st.strings, opts.rawNames, st.never);
     res.warnings.push(...warnings);
     if (opts.pcode) res.pcode = o[o.length - 1];
     return res;
   }
-  /** Nombre d'appels directs du code machine absents du pseudo-code (hors blocs inatteignables). */
+  /** Number of direct machine-code calls missing from the pseudo-code (excluding unreachable blocks). */
   #missing(f: Func, r: Decompiled): number {
     const an = this.an, p = this.prog, gone = new Set<number>(), seen = new Set<number>();
     for (const a of r.unreachable) { const b = f.blocks.find((x) => a >= x.start && a < x.end); if (b) gone.add(b.start); }
@@ -398,7 +399,7 @@ export class Decompiler {
 
   #format(f: Func, xml: string, raw: string, strings: { addr: number; text: string }[], rawNames = false, never = false): Decompiled {
     const p = this.prog;
-    // Temps d'opération → adresse
+    // Operation time → address
     const time = new Map<number, number>();
     for (const m of raw.matchAll(/^(?:0x|r0x)([0-9a-f]+):([0-9a-f]+):/gm)) time.set(parseInt(m[2], 16), p.toOff(BigInt('0x' + m[1])));
     const lines: DecLine[] = [{ text: '' }], refs = new Set<number>();
@@ -445,11 +446,11 @@ export class Decompiler {
     if (p.macho && !rawNames) objcSyntax(lines);
     if (!rawNames) this.#lowLiterals(f, lines, strings);
     this.#header(lines, never);
-    // Avertissements du décompilateur regroupés
+    // Decompiler warnings grouped
     const unreachable = lines.flatMap((l) => { const m = l.text.match(/WARNING: Removing unreachable block \(\w+,0x([0-9a-f]+)\)/); return m ? [p.toOff(BigInt('0x' + m[1]))] : []; });
     const dead = unreachable.length;
     for (let i = lines.length - 1; i >= 0; i--) if (/^\s*\/\* WARNING: Switch is manually overridden \*\/\s*$/.test(lines[i].text)) lines.splice(i, 1);
-    if (dead) { const keep = lines.filter((l) => !/^\s*\/\* WARNING: Removing unreachable block/.test(l.text)); lines.length = 0; lines.push(...keep); warnings.push(`${dead} bloc(s) inatteignable(s) retiré(s)`); }
+    if (dead) { const keep = lines.filter((l) => !/^\s*\/\* WARNING: Removing unreachable block/.test(l.text)); lines.length = 0; lines.push(...keep); warnings.push(`${plural(dead, 'unreachable block')} removed`); }
     while (lines.length && !lines[0].text.trim()) lines.shift();
     const c = lines.map((l) => l.text).join('\n');
     for (const w of c.matchAll(/\/\* (WARNING:[\s\S]*?)\*\//g)) warnings.push(w[1].replace(/\s+/g, ' ').trim());
@@ -459,9 +460,9 @@ export class Decompiler {
     return { addr: f.addr, name: this.an.display(f), signature: sig, c, lines, callees, strings, locals, params, returnType: retTokens.join('').trim(), warnings: [...new Set(warnings)], ms: 0, unreachable, refs };
   }
   /**
-   * Image chargée à 0 (bibliothèque, PIE, code i386 indépendant de la position) : le moteur laisse en nombre une adresse
-   * inférieure à 0x10000. Une telle constante devient la chaîne ou le nom seulement si la fonction référence réellement
-   * cette adresse (début de chaîne ou de fonction) et si elle sert d'argument ou de valeur affectée.
+   * Image loaded at 0 (library, PIE, position-independent i386 code): the engine leaves an address
+   * below 0x10000 as a number. Such a constant becomes the string or the name only if the function really references
+   * this address (start of a string or function) and if it is used as an argument or an assigned value.
    */
   #lowLiterals(f: Func, lines: DecLine[], strings: { addr: number; text: string }[]) {
     const p = this.prog, lit = new Map<number, string>();
@@ -482,7 +483,7 @@ export class Decompiler {
       l.text = l.text.replace(RE, (m0, pre: string, _cast: string | undefined, h: string) => { const r = lit.get(p.toOff(BigInt('0x' + h))); return r === undefined ? m0 : pre + r; });
     }
   }
-  /** En-tête de fonction sur une ligne (ou coupé aux paramètres), de façon reproductible. */
+  /** Function header on one line (or cut at the parameters), reproducibly. */
   #header(lines: DecLine[], never: boolean) {
     const b = lines.findIndex((l) => l.text === '{');
     if (b < 1) return;
@@ -498,7 +499,7 @@ export class Decompiler {
     else { const pad = ' '.repeat(Math.min(24, at + 1)); let cur = ''; for (const p of t.split(/(?<=,) /)) { if (cur && cur.length + p.length > 108) { out.push({ text: cur, addr }); cur = pad + p; } else cur = cur ? `${cur} ${p}` : p; } out.push({ text: cur, addr }); }
     lines.splice(a, b - a, ...out, { text: '' });
   }
-  /** Symbole externe cité par son adresse : il devient une fonction importée de l'analyse. */
+  /** External symbol cited by its address: it becomes an imported function of the analysis. */
   #externName(a: number): string { const base = a - ((a - this.prog.seg(a)!.start) % 16); if (!this.an.funcs.has(base)) this.an.define(base); return fnAlias(this.prog.va(base)); }
   #fixVar(t: string, color?: string, raw = false): string {
     const p = this.prog;
@@ -526,7 +527,7 @@ export class Decompiler {
   }
   close() { this.engine.close(); }
 }
-/** Réécrit les envois de messages Objective-C : objc_msgSend$a:b:(o, s, x, y) → [o a:x b:y]. */
+/** Rewrites Objective-C message sends: objc_msgSend$a:b:(o, s, x, y) → [o a:x b:y]. */
 function objcSyntax(lines: DecLine[]) {
   const RE = /objc_msgSend(?:\$([\w:$]+))?\(/g;
   const depth = (t: string) => { let d = 0, q = ''; for (let i = 0; i < t.length; i++) { const c = t[i]; if (q) { if (c === '\\') i++; else if (c === q) q = ''; } else if (c === '"' || c === "'") q = c; else if (c === '(') d++; else if (c === ')') d--; } return d; };
@@ -535,7 +536,7 @@ function objcSyntax(lines: DecLine[]) {
     while (i + 1 < lines.length && depth(lines[i].text) > 0 && lines[i].text.length < 4000) { lines[i].text = `${lines[i].text.trimEnd()} ${lines[i + 1].text.trim()}`; lines.splice(i + 1, 1); }
     let t = lines[i].text;
     for (let guard = 0, from = t.length; guard < 60; guard++) {
-      // Le plus à droite d'abord : les appels imbriqués sont réécrits de l'intérieur
+      // Rightmost first: nested calls are rewritten from the inside
       let at = -1, sel = '', open = 0;
       RE.lastIndex = 0;
       for (let m; (m = RE.exec(t)) && m.index < from;) { at = m.index; sel = m[1] ?? ''; open = m.index + m[0].length; }
@@ -554,7 +555,7 @@ function objcSyntax(lines: DecLine[]) {
     lines[i].text = t;
   }
 }
-const strName = (t: string) => 's_' + (t.replace(/[^\w]+/g, '_').slice(0, 24) || 'chaine');
+const strName = (t: string) => 's_' + (t.replace(/[^\w]+/g, '_').slice(0, 24) || 'string');
 function share(d: Uint8Array): Uint8Array {
   if (d.buffer instanceof SharedArrayBuffer) return d;
   const s = new Uint8Array(new SharedArrayBuffer(d.length));

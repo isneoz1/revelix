@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Revelix — reverse engineer anything, natively, with AI</title>
-<meta name="description" content="Open reverse-engineering platform for humans and AI agents: 135-tool MCP server, command line and web UI. Ghidra decompiler built in (180 CPUs), Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware and 300+ formats. No Java, no Python.">
+<meta name="description" content="Open reverse-engineering platform for humans and AI agents: 136-tool MCP server, command line and web UI. Ghidra decompiler built in (180 CPUs), Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware and 300+ formats. No Java, no Python.">
 <meta property="og:title" content="Revelix — reverse engineer anything, natively, with AI">
-<meta property="og:description" content="135 tools · MCP server · CLI · Web UI · Ghidra decompiler built in · Rust decompiler · 300+ formats · MIT">
+<meta property="og:description" content="136 tools · MCP server · CLI · Web UI · Ghidra decompiler built in · Rust decompiler · Sigma hunting · 300+ formats · MIT">
 <meta property="og:image" content="https://isneoz1.github.io/revelix/media/social-preview.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0b1020">
@@ -61,7 +61,7 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;color:var(--mut);fon
     <a href="https://github.com/isneoz1/revelix">GitHub</a>
   </nav>
   <header>
-    <div class="chips"><span class="chip">Open source · MIT</span><span class="chip">135 tools</span><span class="chip">MCP · CLI · Web</span><span class="chip">No Java · No Python</span></div>
+    <div class="chips"><span class="chip">Open source · MIT</span><span class="chip">136 tools</span><span class="chip">MCP · CLI · Web</span><span class="chip">No Java · No Python</span></div>
     <h1><span>Reverse engineer anything.</span><br>Natively. With AI.</h1>
     <p class="lead">Revelix decompiles, explores and explains any binary — native code on 180 processors, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware and 300+ file formats — from one engine, served as an MCP server for your AI, a command line and a web interface.</p>
     <div class="cta"><a class="btn main" href="#start">Get started →</a><a class="btn" href="https://github.com/isneoz1/revelix">★ Star on GitHub</a><a class="btn" href="#video">▶ Watch the demo</a></div>
@@ -74,8 +74,8 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;color:var(--mut);fon
     <p class="sub">Every capability is one tool definition, served identically to your AI, your terminal and your browser.</p>
     <div class="grid faces">
       <div class="card"><span class="ic">🤖</span><h3>MCP server for AI agents</h3><p>Claude Code, Cursor, VS Code, Windsurf, Gemini CLI, Codex… A compact profile, evidence ids the model can re-read, untrusted content flagged, progress and cancellation.</p></div>
-      <div class="card"><span class="ic">⌨️</span><h3>Command line</h3><p><code>revelix app.exe</code> summarises any file and suggests the next step. Every tool, every parameter, <code>--json</code> for scripts.</p></div>
-      <div class="card"><span class="ic">🖥️</span><h3>Local web interface</h3><p>Function tree, pseudo-C, Rust, assembly, graphs, cross-references, strings, hex, annotations — and all 135 tools as forms.</p></div>
+      <div class="card"><span class="ic">⌨️</span><h3>Command line</h3><p><code>revelix app.exe</code> summarizes any file and suggests the next step. Every tool, every parameter, <code>--json</code> for scripts.</p></div>
+      <div class="card"><span class="ic">🖥️</span><h3>Local web interface</h3><p>Function tree, pseudo-C, Rust, assembly, graphs, cross-references, strings, hex, annotations — and all 136 tools as forms.</p></div>
     </div>
   </section>
 
@@ -91,8 +91,8 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;color:var(--mut);fon
       <div class="card"><span class="ic">🎮</span><h3>Games &amp; consoles</h3><p>Mega Drive (SMD dumps), Nintendo 64 (CIC, CRC recomputed), DS, Switch, 3DS; Unity, Unreal, Godot; DDS, KTX2, glTF/GLB, Bink, XMA2, Opus — regions extractable.</p></div>
       <div class="card"><span class="ic">📦</span><h3>Installers &amp; packages</h3><p>macOS .pkg (install scripts, payload, signature verified), .deb, .vsix, OCI and docker images, Inno Setup 5–7 (metadata, compiled <code>[Code]</code> script), WiX Burn (every payload under its real name), LabVIEW programs, <code>deno compile</code> executables.</p></div>
       <div class="card"><span class="ic">🧳</span><h3>Packed applications</h3><p>What one executable carries, unpacked: Bun <code>--compile</code> (1.0 → 1.4), pkg, nexe, Node.js SEA, .NET single-file, AutoIt scripts decompiled to source, AutoHotkey, PS2EXE, Delphi forms — every size checked.</p></div>
-      <div class="card"><span class="ic">🔎</span><h3>Hunting &amp; triage</h3><p>YARA-X, crypto constants, secrets, stack strings, XOR-hidden text, CPU guessing, call arguments, MITRE ATT&amp;CK techniques, APIs resolved by hash — and <code>explain</code>, in plain words for anyone.</p></div>
-      <div class="card"><span class="ic">✅</span><h3>Trust &amp; supply chain</h3><p>Authenticode, Windows catalogues, Apple code signing, kernel modules, APK v1–v3.1 and JAR signatures verified offline — modified after signing? SBOM of files, container images and whole systems in CycloneDX 1.5 or SPDX 2.3; known vulnerabilities from OSV.dev, exploited ones first (CISA KEV, FIRST EPSS).</p></div>
+      <div class="card"><span class="ic">🔎</span><h3>Hunting &amp; triage</h3><p>YARA-X, offline Sigma hunting through Windows, Linux, cloud and web logs, crypto constants, secrets, stack strings, XOR-hidden text, CPU guessing, call arguments, MITRE ATT&amp;CK techniques, APIs resolved by hash — and <code>explain</code>, in plain words for anyone.</p></div>
+      <div class="card"><span class="ic">✅</span><h3>Trust &amp; supply chain</h3><p>Authenticode, Windows catalogs, Apple code signing, kernel modules, APK v1–v3.1 and JAR signatures verified offline — modified after signing? SBOM of files, container images and whole systems in CycloneDX 1.5 or SPDX 2.3; known vulnerabilities from OSV.dev, exploited ones first (CISA KEV, FIRST EPSS).</p></div>
       <div class="card"><span class="ic">🛡️</span><h3>Detection engineering</h3><p>YARA rules generated and checked by YARA-X, unique byte signatures, IOCs exported to STIX 2.1, MISP and Suricata, ssdeep &amp; TLSH similarity, TLS fingerprints (JA4, JA3, JA3S, QUIC included).</p></div>
       <div class="card"><span class="ic">🔓</span><h3>Decode &amp; recover</h3><p>CyberChef-style chains (AES, ChaCha20, RC4, XOR, 20 decompressors), PowerShell/VBA/batch deobfuscation, keys in memory dumps, struct recovery.</p></div>
       <div class="card"><span class="ic">🗂️</span><h3>Data &amp; forensics</h3><p>Parquet, Avro, HDF5, SQLite, ESE, EVTX, registry, Prefetch, LNK, pcap, HAR, qlog — structured views. auditd and Kubernetes audit logs; two folders compared file by file.</p></div>
@@ -116,7 +116,7 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;color:var(--mut);fon
       <figure><img loading="lazy" src="media/14-iocs.png" alt="iocs"><figcaption><b>iocs.</b> Indicators, even hidden ones → STIX 2.1, MISP, Suricata.</figcaption></figure>
       <figure><img loading="lazy" src="media/15-cli-transform.png" alt="transform"><figcaption><b>transform.</b> CyberChef-style decoding chains.</figcaption></figure>
       <figure><img loading="lazy" src="media/16-cli-signature.png" alt="signature"><figcaption><b>signature.</b> Unique byte patterns for IDA, x64dbg, C, YARA.</figcaption></figure>
-      <figure><img loading="lazy" src="media/17-cli-verify-signature.png" alt="verify_signature"><figcaption><b>verify_signature.</b> Signed and still intact? APK, Authenticode, Windows catalogues, Apple, JAR.</figcaption></figure>
+      <figure><img loading="lazy" src="media/17-cli-verify-signature.png" alt="verify_signature"><figcaption><b>verify_signature.</b> Signed and still intact? APK, Authenticode, Windows catalogs, Apple, JAR.</figcaption></figure>
       <figure><img loading="lazy" src="media/18-cli-sbom.png" alt="sbom"><figcaption><b>sbom.</b> CycloneDX, SPDX and known vulnerabilities from OSV.dev.</figcaption></figure>
       <figure><img loading="lazy" src="media/22-cli-sbom-system.png" alt="sbom of a container image"><figcaption><b>sbom, whole systems.</b> A Debian image: exploited flaws first (CISA KEV, FIRST EPSS).</figcaption></figure>
       <figure><img loading="lazy" src="media/23-cli-pcap-tls.png" alt="TLS fingerprints"><figcaption><b>pcap view=tls.</b> JA4, JA3, JA3S — QUIC decrypted. Edge, curl, Node.js recorded locally.</figcaption></figure>
@@ -125,6 +125,10 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;color:var(--mut);fon
       <figure><img loading="lazy" src="media/21-cli-hooks.png" alt="hooks"><figcaption><b>hooks.</b> Frida, GDB and LLDB observation scripts.</figcaption></figure>
       <figure><img loading="lazy" src="media/24-cli-uefi-secure-boot.png" alt="uefi Secure Boot"><figcaption><b>uefi.</b> Secure Boot keys (PK, KEK, db, dbx) read from Debian&#8217;s OVMF.</figcaption></figure>
       <figure><img loading="lazy" src="media/25-cli-macos-pkg.png" alt="macOS package"><figcaption><b>package.</b> A macOS installer: scripts, payload, signature verified.</figcaption></figure>
+      <figure><img loading="lazy" src="media/26-cli-autoit.png" alt="AutoIt script decompiled"><figcaption><b>decode.</b> A compiled AutoIt script turned back into readable source.</figcaption></figure>
+      <figure><img loading="lazy" src="media/27-cli-bun.png" alt="Bun executable unpacked"><figcaption><b>unpack.</b> What a Bun, pkg, nexe or .NET single-file executable carries.</figcaption></figure>
+      <figure><img loading="lazy" src="media/28-cli-sigma.png" alt="Sigma rules over a Sysmon log"><figcaption><b>sigma.</b> SigmaHQ rules and pySigma pipelines over a log, offline.</figcaption></figure>
+      <figure><img loading="lazy" src="media/29-cli-sigma-alert.png" alt="Sigma alert with its event"><figcaption><b>sigma.</b> Every alert with the event behind it.</figcaption></figure>
     </div>
   </section>
 
@@ -135,7 +139,7 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;color:var(--mut);fon
         <p class="sub">Node.js 22.18+ on Windows, Linux or macOS. Nothing else.</p>
         <pre><button class="copy">Copy</button><span class="p">$</span> npm install -g github:isneoz1/revelix
 <span class="p">$</span> revelix doctor            <span class="c"># checks every engine</span>
-<span class="p">$</span> revelix app.exe           <span class="c"># open & summarise any file</span>
+<span class="p">$</span> revelix app.exe           <span class="c"># open & summarize any file</span>
 <span class="p">$</span> revelix ui                <span class="c"># web interface</span></pre>
       </div>
       <div id="ai">
@@ -151,8 +155,9 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;color:var(--mut);fon
   <section>
     <h2>Measured, not promised</h2>
     <table>
-      <tr><td>Automated tests on Linux, macOS and Windows (none skipped)</td><td>161 tests</td></tr>
-      <tr><td>End-to-end tool calls on real files, without a failure</td><td>384</td></tr>
+      <tr><td>Automated tests on Linux, macOS and Windows (none skipped)</td><td>222 tests</td></tr>
+      <tr><td>End-to-end tool calls on real files, without a failure</td><td>451</td></tr>
+      <tr><td>SigmaHQ regression checks without a deviation (3,724 rules loaded)</td><td>341 / 341</td></tr>
       <tr><td>JA4 / JA3 specification examples and RFC 9001 QUIC vectors reproduced</td><td>all</td></tr>
       <tr><td>C# decompiler: lost calls, fields or strings on 41,653 methods</td><td>0</td></tr>
       <tr><td>Hermes / BEAM / WebAssembly losses on 72,116 / 13,983 / 2,432 functions</td><td>0</td></tr>
@@ -165,7 +170,7 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;color:var(--mut);fon
     </table>
   </section>
 </div>
-<footer><div class="wrap"><span>Revelix · created by <a href="https://github.com/isneoz1">isneoz1</a> · MIT licence · Use it only on software you are allowed to analyse.</span><span><a href="https://github.com/isneoz1/revelix">GitHub</a> · <a href="https://github.com/isneoz1/revelix/blob/main/docs/REFERENCE.md">Reference</a> · <a href="https://github.com/isneoz1/revelix/blob/main/docs/MCP.md">MCP guide</a> · <a href="https://github.com/isneoz1/revelix/blob/main/SECURITY.md">Security</a> · <a href="https://github.com/isneoz1/revelix/blob/main/README.fr.md">Français</a></span></div></footer>
-<script>for (const b of document.querySelectorAll('.copy')) b.onclick = async () => { const t = b.parentElement.innerText.replace(/^Copy\n?/, '').split('\n').map((l) => l.replace(/^\$\s*/, '').replace(/\s+#.*$/, '')).filter(Boolean).join('\n'); try { await navigator.clipboard.writeText(t); b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1500); } catch { /* presse-papiers indisponible */ } };</script>
+<footer><div class="wrap"><span>Revelix · created by <a href="https://github.com/isneoz1">isneoz1</a> · MIT license · Use it only on software you are allowed to analyze.</span><span><a href="https://github.com/isneoz1/revelix">GitHub</a> · <a href="https://github.com/isneoz1/revelix/blob/main/docs/REFERENCE.md">Reference</a> · <a href="https://github.com/isneoz1/revelix/blob/main/docs/MCP.md">MCP guide</a> · <a href="https://github.com/isneoz1/revelix/blob/main/SECURITY.md">Security</a> · <a href="https://github.com/isneoz1/revelix/blob/main/README.fr.md">Français</a></span></div></footer>
+<script>for (const b of document.querySelectorAll('.copy')) b.onclick = async () => { const t = b.parentElement.innerText.replace(/^Copy\n?/, '').split('\n').map((l) => l.replace(/^\$\s*/, '').replace(/\s+#.*$/, '')).filter(Boolean).join('\n'); try { await navigator.clipboard.writeText(t); b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1500); } catch { /* clipboard unavailable */ } };</script>
 </body>
 </html>

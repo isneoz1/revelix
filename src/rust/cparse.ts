@@ -1,4 +1,4 @@
-// Analyseur du pseudo-C produit par le décompilateur : jetons → arbre syntaxique.
+// Parser of the pseudo-C produced by the decompiler: tokens → syntax tree.
 
 export type Expr =
   | { k: 'id'; n: string } | { k: 'num'; v: string } | { k: 'str'; v: string } | { k: 'chr'; v: string }
@@ -17,7 +17,7 @@ const TOK = /\/\*[\s\S]*?\*\/|L?"(?:\\.|[^"\\])*"|L?'(?:\\.|[^'\\])*'|0[xX][0-9a
 
 export class CParser {
   t: string[]; p = 0; notes: string[] = [];
-  /** Nombre d'appels rencontrés : chaque appel porte un numéro, suivi jusqu'à l'émission. */
+  /** Number of calls met: each call carries a number, tracked until emission. */
   calls = 0;
   types: Set<string>;
   constructor(src: string, extraTypes: Iterable<string> = []) {
@@ -28,15 +28,15 @@ export class CParser {
   private peek(o = 0) { return this.t[this.p + o]; }
   private next() { return this.t[this.p++]; }
   private eat(s: string) { if (this.t[this.p] === s) { this.p++; return true; } return false; }
-  private need(s: string) { if (!this.eat(s)) throw new Error(`pseudo-C : « ${s} » attendu, « ${this.peek() ?? 'fin'} » trouvé (${this.t.slice(Math.max(0, this.p - 5), this.p + 3).join(' ')})`); }
+  private need(s: string) { if (!this.eat(s)) throw new Error(`pseudo-C: “${s}” expected, “${this.peek() ?? 'end'}” found (${this.t.slice(Math.max(0, this.p - 5), this.p + 3).join(' ')})`); }
   private skipNotes(): Stmt[] { const out: Stmt[] = []; while (this.peek()?.startsWith('/*')) out.push({ k: 'note', t: this.next().slice(2) }); return out; }
 
   parse(): CFunc {
     const pre = this.skipNotes();
-    // En-tête : tout jusqu'à la parenthèse ouvrante des paramètres
+    // Header: everything up to the opening parenthesis of the parameters
     let i = this.p, depth = 0;
     const brace = this.t.indexOf('{', i);
-    if (brace < 0) throw new Error('corps absent');
+    if (brace < 0) throw new Error('missing body');
     let close = brace - 1;
     while (close > i && (this.t[close] !== ')')) close--;
     let open = close;
@@ -81,7 +81,7 @@ export class CParser {
     while (this.t[i] === '*') i++;
     let ok = false;
     if (/^[A-Za-z_$]/.test(this.t[i] ?? '')) { let j = i + 1; while (this.t[j] === '[') { while (this.t[j] !== ']' && j < this.t.length) j++; j++; } ok = this.t[j] === ';'; if (ok) { const d = this.declOf(this.t.slice(this.p, j)); this.p = j + 1; return [d]; } }
-    // tableau avant le nom : « undefined auVar1 [16] » déjà géré ; « undefined (*pauVar1) [16] »
+    // array before the name: “undefined auVar1 [16]” already handled; “undefined (*pauVar1) [16]”
     if (this.t[i] === '(' && this.t[i + 1] === '*') { let j = i; while (this.t[j] !== ';' && j < this.t.length) j++; const nm = this.t.slice(i, j).find((x) => /^[A-Za-z_$]/.test(x)) ?? ''; this.p = j + 1; return [{ type: a + ' *', name: nm, dims: [] }]; }
     return null;
   }
@@ -101,7 +101,7 @@ export class CParser {
         this.p++; this.need('('); const e = this.expr(); this.need(')'); this.need('{');
         const cases: { labels: (Expr | null)[]; b: Stmt[] }[] = [];
         while (!this.eat('}')) {
-          if (this.p >= this.t.length) throw new Error('switch non fermé');
+          if (this.p >= this.t.length) throw new Error('unclosed switch');
           this.skipNotes();
           const labels: (Expr | null)[] = [];
           while (this.peek() === 'case' || this.peek() === 'default') { if (this.next() === 'case') { labels.push(this.tern()); } else labels.push(null); this.need(':'); this.skipNotes(); }
@@ -133,7 +133,7 @@ export class CParser {
     for (;;) { this.skipNotes(); const o = this.peek(), p = CParser.PREC[o ?? '']; if (!p || p <= min) return l; this.p++; this.skipNotes(); l = { k: 'bin', op: o === '^^' ? '^' : o!, l, r: this.bin(p) }; }
   }
   private castAt(): string | null {
-    // « ( type ) » : type de base ou identifiant suivi d'étoiles
+    // “( type )”: base type or identifier followed by stars
     let i = this.p + 1;
     const a = this.t[i];
     if (!a || !/^[A-Za-z_]/.test(a)) return null;
@@ -146,16 +146,16 @@ export class CParser {
     if (this.t[i] === '(' && this.t[i + 1] === '*' ) { let d = 0; do { if (this.t[i] === '(') d++; else if (this.t[i] === ')') d--; i++; } while (d && i < this.t.length); while (this.t[i] === '[') { while (this.t[i] !== ']') i++; i++; } stars = 1; }
     if (this.t[i] !== ')') return null;
     const known = this.types.has(a) || stars > 0 || /^(unk(u?int|byte|float)|undefined|u?int|float)\d+$/.test(a);
-    // « (nom) nom » ou « (nom) 12 » : jamais une expression, donc une conversion ; « (pid_t)(…) » aussi
+    // “(name) name” or “(name) 12”: never an expression, so a cast; “(pid_t)(…)” too
     if (!known) { const n = this.t[i + 1] ?? ''; if (!(/^[A-Za-z_0-9("']/.test(n) && (n !== '(' || /^[A-Z][A-Z0-9_]+$|_t$/.test(a)))) return null; }
-    // « (ident *) » n'est jamais une expression complète : c'est toujours une conversion.
+    // “(ident *)” is never a complete expression: it is always a cast.
     this.p = i + 1;
     return words + (stars ? ' ' + '*'.repeat(stars) : '');
   }
   private unary(): Expr {
     this.skipNotes();
     const a = this.peek();
-    if (a === undefined) throw new Error('expression incomplète');
+    if (a === undefined) throw new Error('incomplete expression');
     if (a === '(') { const c = this.castAt(); if (c) return { k: 'cast', t: c, e: this.unary() }; }
     if (a === '!' || a === '~' || a === '-' || a === '+' || a === '*' || a === '&' || a === '++' || a === '--') { this.p++; return { k: 'un', op: a, e: this.unary() }; }
     if (a === 'sizeof') { this.p++; this.need('('); let s = ''; while (this.peek() !== ')') s += this.next() + ' '; this.p++; return { k: 'id', n: `sizeof(${s.trim()})` }; }
@@ -168,12 +168,12 @@ export class CParser {
     if (/^L?'/.test(a)) return { k: 'chr', v: a };
     if (/^\d/.test(a)) return { k: 'num', v: a.replace(/[uUlL]+$/, '') };
     if (/^[A-Za-z_$~]/.test(a)) return { k: 'id', n: a };
-    throw new Error(`jeton inattendu « ${a} » (${this.t.slice(Math.max(0, this.p - 6), this.p + 3).join(' ')})`);
+    throw new Error(`unexpected token “${a}” (${this.t.slice(Math.max(0, this.p - 6), this.p + 3).join(' ')})`);
   }
   private postfix(e: Expr): Expr {
     for (;;) {
       const a = this.peek();
-      if (a === '(') { this.p++; const l: Expr[] = []; while (!this.eat(')')) { this.skipNotes(); l.push(this.assign()); this.skipNotes(); if (!this.eat(',') && this.peek() !== ')') throw new Error(`appel mal formé près de « ${this.t.slice(this.p - 4, this.p + 3).join(' ')} »`); } e = { k: 'call', f: e, a: l, id: ++this.calls }; }
+      if (a === '(') { this.p++; const l: Expr[] = []; while (!this.eat(')')) { this.skipNotes(); l.push(this.assign()); this.skipNotes(); if (!this.eat(',') && this.peek() !== ')') throw new Error(`malformed call near “${this.t.slice(this.p - 4, this.p + 3).join(' ')}”`); } e = { k: 'call', f: e, a: l, id: ++this.calls }; }
       else if (a === '[') { this.p++; const i = this.expr(); this.need(']'); e = { k: 'idx', e, i }; }
       else if (a === '.' || a === '->') { this.p++; e = { k: 'mem', e, n: this.next(), arrow: a === '->' }; }
       else if (a === '++' || a === '--') { this.p++; e = { k: 'post', op: a, e }; }
@@ -183,7 +183,7 @@ export class CParser {
 }
 export const parseC = (src: string, types?: Iterable<string>) => new CParser(src, types).parse();
 
-/** Parcours en profondeur. */
+/** Depth-first traversal. */
 export function walkExpr(e: Expr | null, f: (e: Expr) => void): void {
   if (!e) return;
   f(e);

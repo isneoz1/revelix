@@ -1,4 +1,4 @@
-// Analyseur XML minimal et tolérant (sans entités externes ni DTD : pas de XXE possible).
+// Minimal and lenient XML parser (no external entities or DTD: no XXE possible).
 
 export interface XNode {
   name: string;
@@ -37,7 +37,7 @@ export function parseXml(src: string, maxNodes = 2_000_000): XNode {
     if (src.startsWith('<![CDATA[', lt)) { const e = src.indexOf(']]>', lt + 9); top.text += src.slice(lt + 9, e < 0 ? n : e); i = e < 0 ? n : e + 3; continue; }
     if (src[lt + 1] === '?') { const e = src.indexOf('?>', lt + 2); i = e < 0 ? n : e + 2; continue; }
     if (src[lt + 1] === '!') {
-      // DOCTYPE : ignoré, sous-ensemble interne compris
+      // DOCTYPE: skipped, internal subset included
       let d = 0, j = lt + 2;
       for (; j < n; j++) { const c = src[j]; if (c === '[') d++; else if (c === ']') d--; else if (c === '>' && d <= 0) break; }
       i = j + 1; continue;
@@ -52,7 +52,7 @@ export function parseXml(src: string, maxNodes = 2_000_000): XNode {
     let j = lt + 1;
     while (j < n && !/[\s/>]/.test(src[j])) j++;
     const node: XNode = { name: src.slice(lt + 1, j), attrs: {}, children: [], text: '' };
-    if (++count > maxNodes) throw new Error('XML : trop de nœuds');
+    if (++count > maxNodes) throw new Error('XML: too many nodes');
     let selfClose = false;
     for (;;) {
       while (j < n && /\s/.test(src[j])) j++;

@@ -9,4 +9,4 @@
 - [ ] Tested on real files (say which):
 - [ ] `npm run docs` if a tool or parameter changed
 
-<!-- Never include private keys, credentials or personal data from analysed files. -->
+<!-- Never include private keys, credentials or personal data from analyzed files. -->

@@ -1,4 +1,4 @@
-// Interface en ligne de commande : chaque outil du registre est une commande.
+// Command-line interface: every tool of the registry is a command.
 import '../util/env.ts';
 import { createRegistry, createSession } from '../app.ts';
 import { McpServer, VERSION } from '../mcp/server.ts';
@@ -24,21 +24,21 @@ function parseArgs(tool: Tool, argv: string[]): { args: any; json: boolean; toke
       if (k === 'max_tokens') { tokens = Number(m[3] ?? argv[++i]); continue; }
       const f = tool.input[k];
       const push = (v: any) => { if (f?.type === 'array' && args[k] !== undefined) args[k] = [...[args[k]].flat(), v]; else args[k] = f?.type === 'array' && typeof v === 'string' && !v.startsWith('[') ? [v] : v; };
-      // Booléen : « --x », « --no-x », « --x=false », et aussi « --x true » / « --x non » (valeur explicite à la suite)
-      const yn = (s: string | undefined) => (s === undefined ? undefined : /^(true|yes|oui|1|on)$/i.test(s) ? true : /^(false|no|non|0|off)$/i.test(s) ? false : undefined);
+      // Boolean: “--x”, “--no-x”, “--x=false”, and also “--x true” / “--x no” (explicit value next)
+      const yn = (s: string | undefined) => (s === undefined ? undefined : /^(true|yes|1|on)$/i.test(s) ? true : /^(false|no|0|off)$/i.test(s) ? false : undefined);
       if (m[1]) args[k] = false; else if (m[3] !== undefined) push(f?.type === 'boolean' ? yn(m[3]) ?? m[3] : m[3]); else if (f?.type === 'boolean') { const v = yn(argv[i + 1]); if (v !== undefined) i++; args[k] = v ?? true; }
-      else { if (i + 1 >= argv.length) throw new InputError(`« --${m[2]} » attend une valeur.`); push(argv[++i]); }
+      else { if (i + 1 >= argv.length) throw new InputError(`“--${m[2]}” expects a value.`); push(argv[++i]); }
     } else pos.push(a);
   }
-  // Données fournies directement (--data) : pas de cible, le premier argument va au premier paramètre obligatoire.
+  // Data given directly (--data): no target, the first argument goes to the first required parameter.
   const order = [...(tool.input.path && !tool.input.path.opt ? ['path'] : tool.input.target && !(tool.input.data && args.data !== undefined) ? ['target'] : []), ...Object.entries(tool.input).filter(([k, f]) => !f.opt && k !== 'path').map(([k]) => k)];
   const rest = Object.keys(tool.input).filter((k) => !order.includes(k));
   for (const k of [...order, ...rest]) { if (!pos.length) break; if (args[k] !== undefined) continue; const f = tool.input[k]; if (f.type === 'array') { args[k] = pos.splice(0); } else if (f.type === 'boolean') continue; else args[k] = pos.shift(); }
-  if (pos.length) throw new InputError(`Argument en trop : ${pos.join(' ')}`);
+  if (pos.length) throw new InputError(`Extra argument: ${pos.join(' ')}`);
   return { args, json, tokens };
 }
 function toolHelp(t: Tool): string {
-  return `${bold('revelix ' + t.name)} — ${t.title}\n${t.desc}\n\n${Object.entries(t.input).map(([k, f]) => `  --${k.padEnd(16)} ${f.desc}${f.enum ? ` {${f.enum.join(' | ')}}` : ''}${f.def !== undefined ? dim(` (défaut : ${JSON.stringify(f.def)})`) : f.opt ? '' : cyan(' (obligatoire)')}`).join('\n')}\n\n  --json  sortie JSON    --full  sans limite de longueur`;
+  return `${bold('revelix ' + t.name)} — ${t.title}\n${t.desc}\n\n${Object.entries(t.input).map(([k, f]) => `  --${k.padEnd(16)} ${f.desc}${f.enum ? ` {${f.enum.join(' | ')}}` : ''}${f.def !== undefined ? dim(` (default: ${JSON.stringify(f.def)})`) : f.opt ? '' : cyan(' (required)')}`).join('\n')}\n\n  --json  JSON output    --full  no length limit`;
 }
 
 export async function main(argv: string[]): Promise<number> {
@@ -47,7 +47,7 @@ export async function main(argv: string[]): Promise<number> {
   const reg = createRegistry();
   if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
     if (rest[0]) { console.log(toolHelp(reg.get(rest[0]))); return 0; }
-    console.log(`${bold('Revelix')} — rétro-ingénierie universelle\n\n${bold('Utilisation')}\n  revelix <fichier>                          ouvre et résume le fichier, avec la suite conseillée\n  revelix <outil> <fichier> [arguments]      ex. revelix decompile app.exe main\n  revelix help <outil>                       aide d’un outil\n  revelix mcp [--http] [--profile full]      serveur MCP pour une IA\n  revelix ui                                 interface web locale\n  revelix setup [client] [--write]           configure Claude Code, Cursor, VS Code…\n  revelix policy [allow|deny] <droit>        exec, network, device, write\n  revelix doctor                             vérifie l’installation\n`);
+    console.log(`${bold('Revelix')} — universal reverse engineering\n\n${bold('Usage')}\n  revelix <file>                             opens and summarizes the file, with suggested next steps\n  revelix <tool> <file> [arguments]          e.g. revelix decompile app.exe main\n  revelix help <tool>                        help for a tool\n  revelix mcp [--http] [--profile full]      MCP server for an AI\n  revelix ui                                 local web interface\n  revelix setup [client] [--write]           configures Claude Code, Cursor, VS Code…\n  revelix policy [allow|deny] <permission>   exec, network, device, write\n  revelix doctor                             checks the installation\n`);
     for (const [g, n] of Object.entries(GROUPS)) { const l = reg.list((t) => t.group === g); if (l.length) console.log(`${bold(n)}\n${l.map((t) => `  ${cyan(t.name.padEnd(20))} ${t.desc.length > 100 ? t.desc.slice(0, 97) + '…' : t.desc}`).join('\n')}\n`); }
     return 0;
   }
@@ -62,15 +62,15 @@ export async function main(argv: string[]): Promise<number> {
   if (cmd === 'ui') { const session = createSession(); const { serveHttp } = await import('../ui/http.ts'); await serveHttp(new McpServer(reg, session, 'full'), reg, session, { port: Number(process.env.REVELIX_PORT) || 7332, open: !rest.includes('--no-open') }); return -1; }
   if (cmd === 'policy') {
     const p = readPolicy();
-    if (rest[0] === 'allow' || rest[0] === 'deny') { const k = rest[1] as Permission; if (!['exec', 'network', 'device', 'write'].includes(k)) throw new InputError('Droit attendu : exec, network, device ou write.'); p[k] = rest[0] === 'allow'; writePolicy(p); }
-    console.log(Object.entries(p).map(([k, v]) => `  ${k.padEnd(10)} ${Array.isArray(v) ? v.join(', ') || '(tous les dossiers)' : v ? green('autorisé') : red('interdit')}`).join('\n'));
+    if (rest[0] === 'allow' || rest[0] === 'deny') { const k = rest[1] as Permission; if (!['exec', 'network', 'device', 'write'].includes(k)) throw new InputError('Expected permission: exec, network, device or write.'); p[k] = rest[0] === 'allow'; writePolicy(p); }
+    console.log(Object.entries(p).map(([k, v]) => `  ${k.padEnd(10)} ${Array.isArray(v) ? v.join(', ') || '(all folders)' : v ? green('allowed') : red('denied')}`).join('\n'));
     return 0;
   }
   if (cmd === 'setup') { const { setup } = await import('./setup.ts'); return setup(rest); }
   if (cmd === 'doctor') { const { doctor } = await import('./doctor.ts'); return doctor(); }
-  // Le plus simple : « revelix fichier » ouvre et résume le fichier (un dossier : identification de tout son contenu)
+  // Simplest: “revelix file” opens and summarizes the file (a folder: identification of all its content)
   if (!reg.tools.has(cmd) && existsSync(cmd)) return main([statSync(cmd).isDirectory() ? 'identify' : 'open', cmd, ...rest]);
-  if (!reg.tools.has(cmd)) { const c = closest(cmd, [...reg.tools.keys(), 'mcp', 'ui', 'policy', 'setup', 'doctor', 'help'], 4); console.error(red(`Commande inconnue : ${cmd}`) + (c ? ` — vouliez-vous dire « ${c} » ?` : '') + '\nVoir : revelix help'); return 2; }
+  if (!reg.tools.has(cmd)) { const c = closest(cmd, [...reg.tools.keys(), 'mcp', 'ui', 'policy', 'setup', 'doctor', 'help'], 4); console.error(red(`Unknown command: ${cmd}`) + (c ? ` — did you mean “${c}”?` : '') + '\nSee: revelix help'); return 2; }
   const tool = reg.get(cmd);
   if (rest.includes('--help') || rest.includes('-h')) { console.log(toolHelp(tool)); return 0; }
   const { args, json, tokens } = parseArgs(tool, rest);
@@ -93,7 +93,7 @@ export async function run(argv: string[]) {
   } catch (e: any) {
     const soft = e instanceof InputError || e instanceof PolicyError;
     if (argv.includes('--json')) console.log(JSON.stringify({ ok: false, error: e.message }));
-    else console.error(red('Erreur : ') + e.message + (!process.env.REVELIX_DEBUG || (soft && !e.cause) ? '' : `\n${(e.cause ?? e).stack}`));
+    else console.error(red('Error: ') + e.message + (!process.env.REVELIX_DEBUG || (soft && !e.cause) ? '' : `\n${(e.cause ?? e).stack}`));
     process.exit(soft ? 2 : 1);
   }
 }

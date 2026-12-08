@@ -1,5 +1,5 @@
-// Construit l'« état » XML injecté dans le décompilateur : symboles, prototypes, types,
-// données typées, références externes, zones en lecture seule, commentaires, contexte.
+// Builds the XML “state” injected into the decompiler: symbols, prototypes, types,
+// typed data, external references, read-only areas, comments, context.
 import { escapeXml as X } from '../../util/xml.ts';
 import { strip, type CType, type FuncType, type TypeDb } from '../../native/ctypes.ts';
 import { engineArchId, type Language } from '../../engines/sleigh/languages.ts';
@@ -16,15 +16,15 @@ export interface StateInput {
   readonly: { start: bigint; end: bigint }[];
   volatile?: { start: bigint; end: bigint }[];
   context?: { addr: bigint; vars: Record<string, number> }[];
-  /** Registres de valeur connue à l'entrée d'une fonction (TOC, gp, t9…). */
+  /** Registers of known value at the entry of a function (TOC, gp, t9…). */
   tracked?: { addr: bigint; regs: { name: string; val: bigint }[] }[];
   comments?: { fn: bigint; addr: bigint; text: string }[];
   forceGoto?: { fn: bigint; from: bigint; to: bigint }[];
   indirect?: { fn: bigint; call: bigint; target: bigint }[];
-  /** Aiguillages imposés. */
+  /** Forced switch tables. */
   tables?: { fn: bigint; at: bigint; targets: bigint[] }[];
-  /** Sauts terminaux à traiter comme appel puis retour. */
-  tails?: { fn: bigint; at: bigint; /** Retour déguisé. */ ret?: boolean }[];
+  /** Tail jumps to treat as a call followed by a return. */
+  tails?: { fn: bigint; at: bigint; /** Disguised return. */ ret?: boolean }[];
 }
 
 const h = (v: bigint | number) => '0x' + v.toString(16);
@@ -58,14 +58,14 @@ export class TypeWriter {
       case 'typedef': {
         const key = 'T' + t.name;
         const inner = strip(t);
-        // Les alias de types de base gardent leur nom ; le reste est résolu directement.
+        // Aliases of base types keep their name; the rest is resolved directly.
         if (inner.k === 'void' || inner.k === 'func' || inner.k === 'struct') return this.ref(inner);
         if (!this.#done.has(key)) { this.#done.add(key); const r = this.ref(t.to); this.#defs.push(`<def name="${X(t.name)}">${r}</def>`); }
         return `<typeref name="${X(t.name)}"/>`;
       }
     }
   }
-  /** Nom C compris par l'analyseur de la console. */
+  /** C name understood by the console parser. */
   cname(t: CType): string {
     switch (t.k) {
       case 'void': return 'void';
@@ -79,19 +79,19 @@ export class TypeWriter {
     }
   }
   #codeDepth = 0;
-  /** Type « code » avec son prototype : un appel par ce pointeur (table JNI, vtable) reçoit des paramètres typés. */
+  /** “code” type with its prototype: a call through this pointer (JNI table, vtable) receives typed parameters. */
   #code(f: FuncType): string {
     if (this.#codeDepth > 1) return '<typeref name="code"/>';
     this.#codeDepth++;
     try {
       const ps = f.params.map((p) => `<param${p.name ? ` name="${X(p.name)}"` : ''} typelock="true" namelock="${p.name ? 'true' : 'false'}"><addr/>${this.ref(p.type)}</param>`).join('');
       const body = `<prototype model="default"${f.variadic ? ' dotdotdot="true"' : ''}${!f.params.length && !f.variadic ? ' voidlock="true"' : ''}><returnsym typelock="true"><addr/>${this.ref(f.ret)}</returnsym><internallist>${ps}</internallist></prototype>`;
-      // Le moteur n'accepte qu'une définition par type « code » : un nom par prototype distinct
+      // The engine accepts only one definition per “code” type: one name per distinct prototype
       let hsh = 0x811c9dc5;
       for (let k = 0; k < body.length; k++) hsh = Math.imul(hsh ^ body.charCodeAt(k), 0x01000193) >>> 0;
       const name = `fn_${hsh.toString(16).padStart(8, '0')}`;
       if (!this.#done.has('C' + name)) { this.#done.add('C' + name); this.#defs.push(`<type name="${name}" size="1" metatype="code">${body}</type>`); }
-      // Un type « code » muni d'un prototype est de longueur variable pour le moteur : la référence précise la taille
+      // A “code” type with a prototype has a variable length for the engine: the reference specifies the size
       return `<typeref name="${name}" size="1"/>`;
     } finally { this.#codeDepth--; }
   }
@@ -104,7 +104,7 @@ export class TypeWriter {
       this.#stubs.push(`<type name="${X(t.name)}" size="0" metatype="${meta}"/>`);
       let fields = '', end = -1;
       for (const f of t.fields) {
-        if (!t.union && f.off < end) continue; // champs de bits superposés
+        if (!t.union && f.off < end) continue; // overlapping bit fields
         const sz = this.db.size(f.type);
         if (!sz || f.off + sz > t.size) continue;
         fields += `<field name="${X(f.name || `field_${f.off.toString(16)}`)}" offset="${f.off}">${this.ref(f.type)}</field>`;
@@ -130,7 +130,7 @@ export class TypeWriter {
   }
 }
 
-/** Nom interne unique (la console n'accepte que des identifiants simples) ; le vrai nom passe par « label ». */
+/** Unique internal name (the console only accepts simple identifiers); the real name goes through “label”. */
 export const fnAlias = (a: bigint) => 'F' + a.toString(16);
 export const dataAlias = (a: bigint) => 'D' + a.toString(16);
 const ident = (s: string, i: number) => { const n = s.replace(/\W/g, '_'); return /^[A-Za-z_]/.test(n) && !KEYWORDS.has(n) ? n : 'p_' + (n || i); };

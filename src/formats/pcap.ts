@@ -1,5 +1,6 @@
-// Captures réseau : pcap, pcapng ; dissection Ethernet/IP/TCP/UDP/DNS/TLS/HTTP, réassemblage des flux, empreintes TLS.
+// Network captures: pcap, pcapng; Ethernet/IP/TCP/UDP/DNS/TLS/HTTP dissection, stream reassembly, TLS fingerprints.
 import { createCipheriv, createDecipheriv, createHash, createHmac } from 'node:crypto';
+import { plural } from '../util/cut.ts';
 export interface Pkt { n: number; ts: number; len: number; data: Buffer; link: number; src?: string; dst?: string; proto?: string; sport?: number; dport?: number; payload?: Buffer; seq?: number; ack?: number; flags?: string; info?: string }
 export function readPcap(b: Buffer, max = 2_000_000): { packets: Pkt[]; link: number; format: string; notes: string[] } {
   const out: Pkt[] = [], notes: string[] = [];
@@ -10,22 +11,22 @@ export function readPcap(b: Buffer, max = 2_000_000): { packets: Pkt[]; link: nu
       const t = le ? b.readUInt32LE(p) : b.readUInt32BE(p);
       if (t === 0x0a0d0d0a) { le = b.readUInt32LE(p + 8) === 0x1a2b3c4d; links = []; }
       const u32 = (o: number) => (le ? b.readUInt32LE(o) : b.readUInt32BE(o)), u16 = (o: number) => (le ? b.readUInt16LE(o) : b.readUInt16BE(o)), len = u32(p + 4);
-      if (len < 12 || p + len > b.length) { notes.push('fichier tronqué'); break; }
+      if (len < 12 || p + len > b.length) { notes.push('truncated file'); break; }
       if (t === 1) { let res = 1e-6; for (let q = p + 16; q + 4 <= p + len - 4;) { const id = u16(q), l = u16(q + 2); if (id === 0) break; if (id === 9) { const r = b[q + 4]; res = r & 0x80 ? 2 ** -(r & 0x7f) : 10 ** -r; } q += 4 + Math.ceil(l / 4) * 4; } links.push({ link: u16(p + 8), res }); }
       else if (t === 6) { const i = links[u32(p + 8)] ?? { link: 1, res: 1e-6 }, ts = (u32(p + 12) * 4294967296 + u32(p + 16)) * i.res, cl = u32(p + 20); out.push({ n: out.length + 1, ts, len: u32(p + 24), data: b.subarray(p + 28, p + 28 + cl), link: i.link }); }
       else if (t === 3) out.push({ n: out.length + 1, ts: 0, len: u32(p + 8), data: b.subarray(p + 12, p + len - 4), link: links[0]?.link ?? 1 });
-      else if (t === 10) notes.push('secrets TLS inclus dans la capture (bloc DSB)');
+      else if (t === 10) notes.push('TLS secrets included in the capture (DSB block)');
       p += len;
     }
-    if (out.length >= max) notes.push(`${max} paquets lus au plus : la suite de la capture n’est pas lue`);
+    if (out.length >= max) notes.push(`at most ${plural(max, 'packet')} read: the rest of the capture is not read`);
     for (const p of out) dissect(p);
     return { packets: out, link: links[0]?.link ?? 1, format: 'pcapng', notes };
   }
   const le = m === 0xa1b2c3d4 || m === 0xa1b23c4d, ns = m === 0xa1b23c4d || m === 0x4d3cb2a1;
-  if (!le && m !== 0xd4c3b2a1 && m !== 0x4d3cb2a1) throw new Error('Capture pcap attendue');
+  if (!le && m !== 0xd4c3b2a1 && m !== 0x4d3cb2a1) throw new Error('pcap capture expected');
   const u32 = (o: number) => (le ? b.readUInt32LE(o) : b.readUInt32BE(o)), link = u32(20) & 0xfffffff;
-  for (let p = 24; p + 16 <= b.length && out.length < max;) { const cl = u32(p + 8); if (cl > 1 << 26 || p + 16 + cl > b.length) { notes.push('dernier paquet tronqué'); break; } out.push({ n: out.length + 1, ts: u32(p) + u32(p + 4) * (ns ? 1e-9 : 1e-6), len: u32(p + 12), data: b.subarray(p + 16, p + 16 + cl), link }); p += 16 + cl; }
-  if (out.length >= max) notes.push(`${max} paquets lus au plus : la suite de la capture n’est pas lue`);
+  for (let p = 24; p + 16 <= b.length && out.length < max;) { const cl = u32(p + 8); if (cl > 1 << 26 || p + 16 + cl > b.length) { notes.push('last packet truncated'); break; } out.push({ n: out.length + 1, ts: u32(p) + u32(p + 4) * (ns ? 1e-9 : 1e-6), len: u32(p + 12), data: b.subarray(p + 16, p + 16 + cl), link }); p += 16 + cl; }
+  if (out.length >= max) notes.push(`at most ${plural(max, 'packet')} read: the rest of the capture is not read`);
   for (const p of out) dissect(p);
   return { packets: out, link, format: 'pcap', notes };
 }
@@ -35,8 +36,8 @@ function dissect(p: Pkt) {
   const b = p.data;
   try {
     let o = 0, et = 0;
-    switch (p.link) { case 1: et = b.readUInt16BE(12); o = 14; while (et === 0x8100 || et === 0x88a8) { et = b.readUInt16BE(o + 2); o += 4; } break; case 0: case 108: et = [2].includes(b.readUInt32LE(0)) || b.readUInt32BE(0) === 2 ? 0x800 : 0x86dd; o = 4; break; case 101: case 12: case 14: case 228: case 229: et = b[0] >> 4 === 6 ? 0x86dd : 0x800; break; case 113: et = b.readUInt16BE(14); o = 16; break; case 276: et = b.readUInt16BE(0); o = 20; break; default: p.proto = `lien ${p.link}`; if (p.link === 189 || p.link === 220 || p.link === 249) p.proto = 'USB'; return; }
-    if (et === 0x806) { p.proto = 'ARP'; p.src = ip4(b, o + 14); p.dst = ip4(b, o + 24); p.info = b.readUInt16BE(o + 6) === 1 ? `qui a ${p.dst} ?` : `${p.src} est à ${b.toString('hex', o + 8, o + 14)}`; return; }
+    switch (p.link) { case 1: et = b.readUInt16BE(12); o = 14; while (et === 0x8100 || et === 0x88a8) { et = b.readUInt16BE(o + 2); o += 4; } break; case 0: case 108: et = [2].includes(b.readUInt32LE(0)) || b.readUInt32BE(0) === 2 ? 0x800 : 0x86dd; o = 4; break; case 101: case 12: case 14: case 228: case 229: et = b[0] >> 4 === 6 ? 0x86dd : 0x800; break; case 113: et = b.readUInt16BE(14); o = 16; break; case 276: et = b.readUInt16BE(0); o = 20; break; default: p.proto = `link ${p.link}`; if (p.link === 189 || p.link === 220 || p.link === 249) p.proto = 'USB'; return; }
+    if (et === 0x806) { p.proto = 'ARP'; p.src = ip4(b, o + 14); p.dst = ip4(b, o + 24); p.info = b.readUInt16BE(o + 6) === 1 ? `who has ${p.dst}?` : `${p.src} is at ${b.toString('hex', o + 8, o + 14)}`; return; }
     let pr: number, l4: number, end = b.length;
     if (et === 0x800) { const ihl = (b[o] & 15) * 4; p.src = ip4(b, o + 12); p.dst = ip4(b, o + 16); pr = b[o + 9]; end = Math.min(b.length, o + (b.readUInt16BE(o + 2) || b.length)); l4 = o + ihl; if (b.readUInt16BE(o + 6) & 0x1fff) { p.proto = 'IPv4 (fragment)'; return; } }
     else if (et === 0x86dd) { p.src = ip6(b, o + 8); p.dst = ip6(b, o + 24); pr = b[o + 6]; end = Math.min(b.length, o + 40 + b.readUInt16BE(o + 4)); l4 = o + 40; while ([0, 43, 60].includes(pr)) { const n = b[l4]; l4 += (b[l4 + 1] + 1) * 8; pr = n; } }
@@ -45,18 +46,18 @@ function dissect(p: Pkt) {
     else if (pr === 17) { p.proto = 'UDP'; p.sport = b.readUInt16BE(l4); p.dport = b.readUInt16BE(l4 + 2); p.payload = b.subarray(l4 + 8, Math.min(end, l4 + b.readUInt16BE(l4 + 4) || end)); app(p); }
     else if (pr === 1 || pr === 58) { p.proto = pr === 1 ? 'ICMP' : 'ICMPv6'; p.info = `type ${b[l4]} code ${b[l4 + 1]}`; }
     else p.proto = ({ 2: 'IGMP', 47: 'GRE', 50: 'ESP', 51: 'AH', 89: 'OSPF', 132: 'SCTP' } as any)[pr] ?? `IP ${pr}`;
-  } catch { p.proto ??= 'tronqué'; }
+  } catch { p.proto ??= 'truncated'; }
 }
 function app(p: Pkt) {
   const d = p.payload!, ports = [p.sport, p.dport];
   if (!d.length) return;
-  if (p.proto === 'UDP' && (ports.includes(53) || ports.includes(5353))) { try { const r = dns(d); p.proto = ports.includes(53) ? 'DNS' : 'mDNS'; p.info = r; } catch { /* pas du DNS */ } return; }
+  if (p.proto === 'UDP' && (ports.includes(53) || ports.includes(5353))) { try { const r = dns(d); p.proto = ports.includes(53) ? 'DNS' : 'mDNS'; p.info = r; } catch { /* not DNS */ } return; }
   if (p.proto === 'UDP' && (ports.includes(67) || ports.includes(68))) { p.proto = 'DHCP'; return; }
   if (p.proto === 'UDP' && ports.includes(123)) { p.proto = 'NTP'; return; }
   if (p.proto === 'UDP' && d.length > 20 && (d[0] & 0xc0) === 0xc0 && d.readUInt32BE(1) !== 0) { p.proto = 'QUIC'; p.info = `version 0x${d.readUInt32BE(1).toString(16)}`; return; }
   if (p.proto === 'TCP') {
     if (d[0] === 0x16 && d[1] === 3 && d.length > 5) { p.proto = 'TLS'; p.info = tlsHello(d); return; }
-    if ((d[0] === 0x17 || d[0] === 0x14 || d[0] === 0x15) && d[1] === 3) { p.proto = 'TLS'; p.info = { 0x17: 'données', 0x14: 'ChangeCipherSpec', 0x15: 'alerte' }[d[0] as 0x17]; return; }
+    if ((d[0] === 0x17 || d[0] === 0x14 || d[0] === 0x15) && d[1] === 3) { p.proto = 'TLS'; p.info = { 0x17: 'data', 0x14: 'ChangeCipherSpec', 0x15: 'alert' }[d[0] as 0x17]; return; }
     const s = d.toString('latin1', 0, Math.min(d.length, 300));
     const h = s.match(/^(GET|POST|PUT|DELETE|HEAD|OPTIONS|PATCH|CONNECT) (\S+) HTTP\/[\d.]+/) ?? s.match(/^HTTP\/[\d.]+ (\d+) ?([^\r\n]*)/);
     if (h) { p.proto = 'HTTP'; p.info = h[0]; return; }
@@ -73,7 +74,7 @@ export function dns(d: Buffer): string {
   const fl = d.readUInt16BE(2), qd = d.readUInt16BE(4), an = d.readUInt16BE(6), out: string[] = [];
   if (qd > 20 || an > 200) throw new Error('dns');
   let p = 12;
-  for (let i = 0; i < qd; i++) { const [n, q] = name(p); out.push(`${fl & 0x8000 ? 'réponse' : 'question'} ${n} ${T[d.readUInt16BE(q)] ?? d.readUInt16BE(q)}`); p = q + 4; }
+  for (let i = 0; i < qd; i++) { const [n, q] = name(p); out.push(`${fl & 0x8000 ? 'response' : 'query'} ${n} ${T[d.readUInt16BE(q)] ?? d.readUInt16BE(q)}`); p = q + 4; }
   if (fl & 15) out.push(['', 'FORMERR', 'SERVFAIL', 'NXDOMAIN', 'NOTIMP', 'REFUSED'][fl & 15] ?? `code ${fl & 15}`);
   for (let i = 0; i < an; i++) { const [, q] = name(p), t = d.readUInt16BE(q), l = d.readUInt16BE(q + 8), v = q + 10; out.push(t === 1 ? ip4(d, v) : t === 28 ? ip6(d, v) : t === 5 || t === 2 || t === 12 ? name(v)[0] : t === 16 ? JSON.stringify(d.toString('latin1', v + 1, v + l)) : T[t] ?? `type ${t}`); p = v + l; }
   return out.join(' → ');
@@ -82,7 +83,7 @@ export function tlsHello(d: Buffer): string {
   try {
     if (d[5] === 2) { const v = d.readUInt16BE(9), sl = d[43], cs = d.readUInt16BE(44 + sl); return `ServerHello version 0x${v.toString(16)} suite 0x${cs.toString(16).padStart(4, '0')}`; }
     if (d[5] === 11) return 'Certificate';
-    if (d[5] !== 1) return `poignée de main ${d[5]}`;
+    if (d[5] !== 1) return `handshake ${d[5]}`;
     let p = 43;
     p += 1 + d[p];
     const nc = d.readUInt16BE(p) / 2; p += 2;
@@ -93,13 +94,13 @@ export function tlsHello(d: Buffer): string {
     const exts: number[] = [];
     while (p + 4 <= end) { const t = d.readUInt16BE(p), l = d.readUInt16BE(p + 2), v = p + 4; exts.push(t); if (t === 0) sni = d.toString('latin1', v + 5, v + 5 + d.readUInt16BE(v + 3)); if (t === 16) { const a: string[] = []; for (let q = v + 2; q < v + l; q += 1 + d[q]) a.push(d.toString('latin1', q + 1, q + 1 + d[q])); alpn = a.join(','); } if (t === 43) for (let q = v + 1; q + 1 < v + l; q += 2) { const x = d.readUInt16BE(q); if ((x & 0x0f0f) !== 0x0a0a) vers.push(({ 0x304: '1.3', 0x303: '1.2', 0x302: '1.1', 0x301: '1.0' } as any)[x] ?? x.toString(16)); } p = v + l; }
     return `ClientHello${sni ? ` SNI=${sni}` : ''}${alpn ? ` ALPN=${alpn}` : ''}${vers.length ? ` TLS ${vers.join('/')}` : ''} ${nc} suites, ${exts.length} extensions`;
-  } catch { return 'poignée de main'; }
+  } catch { return 'handshake'; }
 }
-// ───── Empreintes TLS : JA3 et JA3S (Salesforce, licence BSD-3), JA4 (FoxIO, licence BSD-3) ─────
-/** Valeurs GREASE (RFC 8701 : 0x0a0a, 0x1a1a… 0xfafa), ignorées par toutes les empreintes. */
+// ───── TLS fingerprints: JA3 and JA3S (Salesforce, BSD-3 license), JA4 (FoxIO, BSD-3 license) ─────
+/** GREASE values (RFC 8701: 0x0a0a, 0x1a1a… 0xfafa), ignored by all fingerprints. */
 export const isGrease = (v: number) => (v & 0x0f0f) === 0x0a0a && v >> 8 === (v & 0xff);
 export interface Hello { client: boolean; legacy: number; versions: number[]; ciphers: number[]; exts: number[]; groups: number[]; formats: number[]; sigs: number[]; sni: string; alpn: Buffer[] }
-/** Message ClientHello (1) ou ServerHello (2) complet : type, longueur sur 3 octets, corps. */
+/** Complete ClientHello (1) or ServerHello (2) message: type, 3-byte length, body. */
 export function parseHello(m: Buffer): Hello | null {
   try {
     const t = m[0];
@@ -132,15 +133,17 @@ export function parseHello(m: Buffer): Hello | null {
 }
 const md5 = (s: string) => createHash('md5').update(s).digest('hex'), sha12 = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 12);
 const noGrease = (l: number[]) => l.filter((v) => !isGrease(v));
-/** JA3 (client : version, suites, extensions, groupes, formats de points) ou JA3S (serveur : version, suite, extensions). */
+/** JA3 (client: version, suites, extensions, groups, point formats) or JA3S (server: version, suite, extensions). */
 export function ja3(h: Hello): { text: string; hash: string } {
   const text = h.client ? [h.legacy, noGrease(h.ciphers).join('-'), noGrease(h.exts).join('-'), noGrease(h.groups).join('-'), h.formats.join('-')].join(',') : [h.legacy, h.ciphers[0] ?? '', noGrease(h.exts).join('-')].join(',');
   return { text, hash: md5(text) };
 }
 const TLSV: Record<number, string> = { 0x0304: '13', 0x0303: '12', 0x0302: '11', 0x0301: '10', 0x0300: 's3', 0x0002: 's2', 0xfeff: 'd1', 0xfefd: 'd2', 0xfefc: 'd3' };
-/** JA4 d'un ClientHello : protocole (t TCP, q QUIC, d DTLS), version la plus haute proposée, SNI présent (d) ou non (i),
- *  nombres de suites et d'extensions, premier et dernier caractères du premier ALPN ; puis empreinte des suites triées,
- *  et des extensions triées (sans SNI ni ALPN) suivies des algorithmes de signature dans leur ordre. raw : la forme lisible. */
+/**
+ * JA4 of a ClientHello: protocol (t TCP, q QUIC, d DTLS), highest offered version, SNI present (d) or not (i),
+ *  numbers of suites and extensions, first and last characters of the first ALPN; then hash of the sorted suites,
+ *  and of the sorted extensions (without SNI or ALPN) followed by the signature algorithms in their order. raw: the readable form.
+ */
 export function ja4(h: Hello, proto: 't' | 'q' | 'd' = 't'): { ja4: string; raw: string } {
   const x4 = (v: number) => v.toString(16).padStart(4, '0'), n2 = (n: number) => String(Math.min(n, 99)).padStart(2, '0');
   const vs = noGrease(h.versions), ver = TLSV[vs.length ? Math.max(...vs) : h.legacy] ?? '00', cs = noGrease(h.ciphers), es = noGrease(h.exts);
@@ -150,8 +153,10 @@ export function ja4(h: Hello, proto: 't' | 'q' | 'd' = 't'): { ja4: string; raw:
   const bl = cs.map(x4).sort().join(','), el = es.filter((e) => e !== 0 && e !== 0x10).map(x4).sort().join(','), sg = noGrease(h.sigs).map(x4).join(','), cl = sg ? `${el}_${sg}` : el;
   return { ja4: `${a}_${bl ? sha12(bl) : '000000000000'}_${el ? sha12(cl) : '000000000000'}`, raw: `${a}_${bl}_${cl}` };
 }
-/** Messages de poignée de main TLS au début d'un flux : enregistrements 0x16 réunis (un message peut en couvrir
- *  plusieurs), jusqu'au premier enregistrement chiffré. */
+/**
+ * TLS handshake messages at the start of a stream: 0x16 records joined (one message can span
+ *  several), up to the first encrypted record.
+ */
 export function handshakeMessages(s: Buffer, max = 8): Buffer[] {
   const hs: Buffer[] = [];
   for (let p = 0; p + 5 <= s.length;) {
@@ -165,8 +170,10 @@ export function handshakeMessages(s: Buffer, max = 8): Buffer[] {
   for (let q = 0; q + 4 <= all.length && out.length < max;) { const n = all.readUIntBE(q + 1, 3); if (q + 4 + n > all.length) break; out.push(all.subarray(q, q + 4 + n)); q += 4 + n; }
   return out;
 }
-/** Début de chaque sens de chaque connexion TCP (64 Kio au plus), réassemblé par numéro de séquence : une poignée de
- *  main découpée en plusieurs segments (ClientHello post-quantique de 1,8 Kio et plus) se lit entière. */
+/**
+ * Start of each direction of each TCP connection (64 KiB at most), reassembled by sequence number: a handshake
+ *  split into several segments (post-quantum ClientHello of 1.8 KiB and more) is read whole.
+ */
 function tcpHeads(ps: Pkt[], max = 65536): Map<string, Buffer> {
   const segs = new Map<string, { seq: number; d: Buffer }[]>(), size = new Map<string, number>();
   for (const p of ps) {
@@ -188,23 +195,27 @@ function tcpHeads(ps: Pkt[], max = 65536): Map<string, Buffer> {
   return out;
 }
 export interface TlsSession { client: string; server: string; hello?: Hello; serverHello?: Hello; quic?: string; incomplete?: boolean; starttls?: boolean }
-/** Début de la poignée de main TLS d'un flux : tout de suite, ou après un échange en clair qui la négocie (STARTTLS
- *  de SMTP, IMAP, POP3, FTP AUTH TLS, XMPP : texte ; SSLRequest de PostgreSQL : 8 octets). -1 sinon. */
+/**
+ * Start of the TLS handshake of a stream: right away, or after a cleartext exchange that negotiates it (STARTTLS
+ *  of SMTP, IMAP, POP3, FTP AUTH TLS, XMPP: text; PostgreSQL SSLRequest: 8 bytes). -1 otherwise.
+ */
 function tlsStart(s: Buffer, type: 1 | 2): number {
   if (s[0] === 0x16 && s[1] === 3) return s[5] === type ? 0 : -1;
   const pg = s.length > 8 && s.readUInt32BE(0) === 8 && s.readUInt32BE(4) === 80877103 ? 8 : -1;
   for (let i = s.indexOf(0x16); i >= 0 && i + 6 <= s.length && i < 16384; i = s.indexOf(0x16, i + 1)) {
     if (s[i + 1] !== 3 || s[i + 2] > 4 || s[i + 5] !== type) continue;
     if (i === pg) return i;
-    // Ce qui précède doit être un dialogue texte (lignes imprimables), comme dans les protocoles à STARTTLS
+    // What precedes must be a text dialogue (printable lines), as in STARTTLS protocols
     let text = true;
     for (let k = 0; k < i && text; k++) { const ch = s[k]; text = ch === 9 || ch === 10 || ch === 13 || (ch >= 0x20 && ch < 0x7f); }
-    if (text || (type === 2 && s[0] === 0x53 /* « S » : PostgreSQL accepte */ && i === 1)) return i;
+    if (text || (type === 2 && s[0] === 0x53 /* “S”: PostgreSQL accepts */ && i === 1)) return i;
   }
   return -1;
 }
-/** Connexions TLS d'une capture (sur tout port, STARTTLS compris) : ClientHello et ServerHello réassemblés. Une
- *  connexion dont le ClientHello n'est pas entier dans la capture (segments manquants) est rendue « incomplete ». */
+/**
+ * TLS connections of a capture (on any port, STARTTLS included): ClientHello and ServerHello reassembled. A
+ *  connection whose ClientHello is not whole in the capture (missing segments) is returned as “incomplete”.
+ */
 export function tlsSessions(ps: Pkt[]): TlsSession[] {
   const heads = tcpHeads(ps), out: TlsSession[] = [];
   for (const [k, s] of heads) {
@@ -218,15 +229,15 @@ export function tlsSessions(ps: Pkt[]): TlsSession[] {
   }
   return out;
 }
-// ───── QUIC : paquets Initial (RFC 9001 pour la version 1, RFC 9369 pour la version 2). Leur protection dérive de
-// l'identifiant de connexion choisi par le client, en clair : tout observateur peut la lever (c'est voulu par le
-// protocole). On y lit le ClientHello, pour son empreinte JA4 « q ».
+// ───── QUIC: Initial packets (RFC 9001 for version 1, RFC 9369 for version 2). Their protection derives from
+// the connection ID chosen by the client, in clear: any observer can remove it (this is intended by the
+// protocol). The ClientHello is read there, for its JA4 “q” fingerprint.
 const QUIC: Record<number, { salt: string; label: string; initial: number }> = {
   0x00000001: { salt: '38762cf7f55934b34d179ae6a4c80cadccbb7f0a', label: 'quic', initial: 0 },
   0x6b3343cf: { salt: '0dede3def700a6db819381be6e269dcbf9bd2ed9', label: 'quicv2', initial: 1 },
 };
 const hmac = (k: Buffer, d: Buffer) => createHmac('sha256', k).update(d).digest();
-/** HKDF-Expand-Label de TLS 1.3, pour une sortie de 32 octets au plus (un seul bloc HMAC). */
+/** TLS 1.3 HKDF-Expand-Label, for an output of 32 bytes at most (a single HMAC block). */
 const expandLabel = (secret: Buffer, label: string, len: number) => { const l = Buffer.from(`tls13 ${label}`); return hmac(secret, Buffer.concat([Buffer.from([len >> 8, len & 255, l.length]), l, Buffer.from([0, 1])])).subarray(0, len); };
 export interface QuicKeys { key: Buffer; iv: Buffer; hp: Buffer }
 export function quicInitialKeys(dcid: Buffer, version = 1, server = false): QuicKeys | null {
@@ -236,8 +247,10 @@ export function quicInitialKeys(dcid: Buffer, version = 1, server = false): Quic
   return { key: expandLabel(secret, `${v.label} key`, 16), iv: expandLabel(secret, `${v.label} iv`, 12), hp: expandLabel(secret, `${v.label} hp`, 16) };
 }
 const varint = (b: Buffer, p: number): [number, number] => { if (p >= b.length) throw new RangeError('varint'); const n = 1 << (b[p] >> 6); let v = b[p] & 0x3f; for (let i = 1; i < n; i++) v = v * 256 + b[p + i]; return [v, p + n]; };
-/** Paquet Initial en tête d'un datagramme : identifiant de destination, version, charge déchiffrée (ou null si
- *  l'authentification échoue) et taille du paquet (d'autres peuvent suivre dans le même datagramme). */
+/**
+ * Initial packet at the head of a datagram: destination ID, version, decrypted payload (or null if
+ *  authentication fails) and packet size (others may follow in the same datagram).
+ */
 export function quicInitial(d: Buffer, keysFor: (dcid: Buffer, version: number) => QuicKeys | null): { dcid: Buffer; version: number; payload: Buffer | null; size: number } | null {
   try {
     if (d.length < 7 || !(d[0] & 0x80)) return null;
@@ -268,7 +281,7 @@ export function quicInitial(d: Buffer, keysFor: (dcid: Buffer, version: number) 
     try { return { dcid, version, payload: Buffer.concat([dc.update(d.subarray(pnOff + pnl, end - 16)), dc.final()]), size: end }; } catch { return { dcid, version, payload: null, size: end }; }
   } catch { return null; }
 }
-/** Trames CRYPTO d'une charge Initial (PADDING, PING, ACK, CONNECTION_CLOSE sautés). */
+/** CRYPTO frames of an Initial payload (PADDING, PING, ACK, CONNECTION_CLOSE skipped). */
 export function cryptoFrames(b: Buffer): { off: number; data: Buffer }[] {
   const out: { off: number; data: Buffer }[] = [];
   try {
@@ -286,11 +299,13 @@ export function cryptoFrames(b: Buffer): { off: number; data: Buffer }[] {
       if (t === 0x1c) { let l: number; [x, p] = varint(b, p + 1); [x, p] = varint(b, p); [l, p] = varint(b, p); p += l; continue; }
       break;
     }
-  } catch { /* trame tronquée : ce qui précède suffit */ }
+  } catch { /* truncated frame: what precedes is enough */ }
   return out;
 }
-/** Connexions QUIC d'une capture : ClientHello reconstitué depuis les trames CRYPTO des paquets Initial du client
- *  (sur plusieurs paquets, dans le désordre, comme le fait Chrome), avec les clés dérivées du premier identifiant. */
+/**
+ * QUIC connections of a capture: ClientHello rebuilt from the CRYPTO frames of the client's Initial packets
+ *  (over several packets, out of order, as Chrome does), with the keys derived from the first ID.
+ */
 export function quicSessions(ps: Pkt[]): TlsSession[] {
   const by = new Map<string, { client: string; server: string; keys: QuicKeys | null; version: number; crypto: { off: number; data: Buffer }[]; bad: number }>();
   for (const p of ps) {
@@ -298,7 +313,7 @@ export function quicSessions(ps: Pkt[]): TlsSession[] {
     if (p.sport === undefined || p.seq !== undefined || !d || d.length < 7 || !(d[0] & 0x80)) continue;
     const A = `${p.src}:${p.sport}`, B = `${p.dst}:${p.dport}`;
     let s = by.get(`${A}|${B}`);
-    if (!s && by.has(`${B}|${A}`)) continue; // paquet du serveur
+    if (!s && by.has(`${B}|${A}`)) continue; // server packet
     for (let o = 0; o + 7 <= d.length;) {
       const part = d.subarray(o), q = quicInitial(part, (dcid, version) => { if (!s) by.set(`${A}|${B}`, (s = { client: A, server: B, keys: quicInitialKeys(dcid, version), version, crypto: [], bad: 0 })); return s.keys; });
       if (!q) break;
@@ -317,7 +332,7 @@ export function quicSessions(ps: Pkt[]): TlsSession[] {
   }
   return out;
 }
-/** Noms des suites TLS les plus courantes (IANA). */
+/** Names of the most common TLS suites (IANA). */
 export const SUITES: Record<number, string> = {
   0x1301: 'TLS_AES_128_GCM_SHA256', 0x1302: 'TLS_AES_256_GCM_SHA384', 0x1303: 'TLS_CHACHA20_POLY1305_SHA256', 0x1304: 'TLS_AES_128_CCM_SHA256',
   0xc02b: 'TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256', 0xc02c: 'TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384', 0xc02f: 'TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256', 0xc030: 'TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384',
@@ -345,7 +360,7 @@ export function flows(ps: Pkt[]): Flow[] {
   }
   return [...m.values()];
 }
-/** Réassemble un flux TCP (ou concatène un flux UDP) : deux sens. */
+/** Reassembles a TCP stream (or concatenates a UDP stream): both directions. */
 export function stream(ps: Pkt[], key: string): { a: Buffer; b: Buffer } {
   const [, A, B] = key.split(' ');
   const side = (from: string, to: string): Buffer => {
@@ -355,10 +370,10 @@ export function stream(ps: Pkt[], key: string): { a: Buffer; b: Buffer } {
     const base = l.reduce((m, p) => (((p.seq! - m) | 0) < 0 ? p.seq! : m), l[0].seq!), seg = l.map((p) => ({ o: (p.seq! - base) >>> 0, d: p.payload! })).sort((x, y) => x.o - y.o);
     const out: Buffer[] = [];
     let at = 0;
-    for (const s of seg) { if (s.o + s.d.length <= at) continue; if (s.o > at) { const gap = Math.min(s.o - at, 1 << 20); out.push(Buffer.from(`\n[${s.o - at} octets manquants]\n`)); void gap; at = s.o; } out.push(s.d.subarray(at - s.o)); at = s.o + s.d.length; if (at > 1 << 28) break; }
+    for (const s of seg) { if (s.o + s.d.length <= at) continue; if (s.o > at) { const gap = Math.min(s.o - at, 1 << 20); out.push(Buffer.from(`\n[${plural(s.o - at, 'byte')} missing]\n`)); void gap; at = s.o; } out.push(s.d.subarray(at - s.o)); at = s.o + s.d.length; if (at > 1 << 28) break; }
     return Buffer.concat(out);
   };
   return { a: side(A, B), b: side(B, A) };
 }
-/** Échanges HTTP/1 d'un flux. */
+/** HTTP/1 exchanges of a stream. */
 export function http(s: Buffer): { head: string; body: Buffer }[] { const out: { head: string; body: Buffer }[] = []; let p = 0; while (p < s.length && out.length < 1000) { const e = s.indexOf('\r\n\r\n', p, 'latin1'); if (e < 0) break; const head = s.toString('latin1', p, e); if (!/^(HTTP\/|[A-Z]+ \S+ HTTP\/)/.test(head)) break; let q = e + 4; const cl = Number(head.match(/^content-length:\s*(\d+)/im)?.[1] ?? NaN); let body: Buffer; if (/^transfer-encoding:.*chunked/im.test(head)) { const parts: Buffer[] = []; for (;;) { const nl = s.indexOf('\r\n', q, 'latin1'); if (nl < 0) { q = s.length; break; } const n = parseInt(s.toString('latin1', q, nl), 16); if (!n) { q = nl + 4; break; } parts.push(s.subarray(nl + 2, nl + 2 + n)); q = nl + 4 + n; } body = Buffer.concat(parts); } else if (Number.isFinite(cl)) { body = s.subarray(q, q + cl); q += cl; } else if (/^HTTP\//.test(head) && !/^HTTP\/[\d.]+ (1\d\d|204|304)/.test(head)) { body = s.subarray(q); q = s.length; } else body = Buffer.alloc(0); out.push({ head, body }); p = q; } return out; }

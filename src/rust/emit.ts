@@ -1,18 +1,19 @@
-// Traduction de l'arbre pseudo-C en Rust : types, structures déduites, idiomes (panique, bornes,
-// &str, formatage, atomiques, allocation), suppression des goto, match, boucles étiquetées.
+// Translation of the pseudo-C tree into Rust: types, inferred structures, idioms (panic, bounds,
+// &str, formatting, atomics, allocation), goto removal, match, labeled loops.
 import { mapExpr, walkExpr, walkStmts, subs, exprsOf, type CFunc, type Expr, type Stmt, type Decl } from './cparse.ts';
 import { resolve, untangle, mapSub, ends, isTrue, has } from './control.ts';
+import { plural } from '../util/cut.ts';
 
 export interface RustCtx {
-  /** Position de panique à une adresse. */
+  /** Panic location at an address. */
   loc(a: number): { file: string; line: number; col: number } | undefined;
-  /** Texte d'une tranche (pointeur, longueur). */
+  /** Text of a slice (pointer, length). */
   str(a: number, len: number): string | null;
-  /** Tableau de morceaux de format. */
+  /** Array of format pieces. */
   pieces(a: number): string[] | null;
   fnName(n: string): string;
   noreturn(n: string): boolean;
-  /** Signale le rôle probable d'une fonction interne (alloc, dealloc, memcpy…). */
+  /** Reports the probable role of an internal function (alloc, dealloc, memcpy…). */
   learn?(n: string, role: string): void;
   role?(n: string): string | undefined;
   name: string; module: string; doc: string[]; ptr: number;
@@ -20,7 +21,7 @@ export interface RustCtx {
 
 const TY: Record<string, string> = { void: '()', bool: 'bool', char: 'u8', schar: 'i8', uchar: 'u8', byte: 'u8', undefined: 'u8', undefined1: 'u8', short: 'i16', ushort: 'u16', undefined2: 'u16', int: 'i32', uint: 'u32', undefined4: 'u32', long: 'i64', ulong: 'u64', longlong: 'i64', ulonglong: 'u64', undefined8: 'u64', int128: 'i128', uint128: 'u128', float: 'f32', double: 'f64', float10: 'f80', wchar_t: 'u16', char16_t: 'u16', char32_t: 'u32', code: 'fn()', size_t: 'usize' };
 const SZ: Record<string, number> = { bool: 1, u8: 1, i8: 1, u16: 2, i16: 2, u32: 4, i32: 4, f32: 4, u64: 8, i64: 8, f64: 8, usize: 8, u128: 16, i128: 16 };
-/** Entiers de taille inhabituelle du décompilateur (unkuint7, int3, undefined6…) : l'entier Rust immédiatement supérieur. */
+/** Integers of unusual size from the decompiler (unkuint7, int3, undefined6…): the next larger Rust integer. */
 function oddInt(n: string): string | undefined {
   const k = n.match(/^(?:unk)?(u?)int(\d+)$|^undefined(\d+)$/);
   if (!k) return undefined;
@@ -38,7 +39,7 @@ function rty(t: string, dims: string[] = []): string {
   return r;
 }
 const num = (e: Expr): number | null => (e.k === 'num' ? Number(e.v) : e.k === 'cast' ? num(e.e) : e.k === 'un' && e.op === '-' ? (num(e.e) === null ? null : -num(e.e)!) : null);
-/** Adresse portée par une expression (symboles R_xxx, constantes). */
+/** Address carried by an expression (R_xxx symbols, constants). */
 export function addrOf(e: Expr): number | null {
   if (e.k === 'cast') return addrOf(e.e);
   if (e.k === 'un' && e.op === '&') return addrOf(e.e);
@@ -56,10 +57,10 @@ function neg(e: Expr): Expr {
   return { k: 'un', op: '!', e };
 }
 
-export interface Emitted { code: string; /** Numéros d'appels du pseudo-C absents du Rust produit. */ missing: number[]; gotos: number }
+export interface Emitted { code: string; /** Numbers of the pseudo-C calls missing from the produced Rust. */ missing: number[]; gotos: number }
 /**
- * Produit le Rust et vérifie que chaque appel du pseudo-C a bien été émis.
- * Si une réécriture d'idiome en perd un, on recommence sans idiomes.
+ * Produces the Rust and checks that each pseudo-C call was indeed emitted.
+ * If an idiom rewrite loses one, it starts again without idioms.
  */
 export function emitRust(fn: CFunc, c: RustCtx): Emitted {
   const go = (plain: boolean): Emitted => {
@@ -76,12 +77,12 @@ export function emitRust(fn: CFunc, c: RustCtx): Emitted {
 }
 
 class Emitter {
-  /** Numéros des appels réellement écrits. */
+  /** Numbers of the calls actually written. */
   seen = new Set<number>();
   plain: boolean;
   fn: CFunc; c: RustCtx; names = new Map<string, string>(); types = new Map<string, string>(); structs = new Map<string, Map<number, string>>(); sw = 0; header: string[] = []; unresolved = 0;
   constructor(fn: CFunc, c: RustCtx, plain = false) { this.fn = fn; this.c = c; this.plain = plain; }
-  /** Marque comme traités tous les appels contenus dans une expression absorbée par un idiome. */
+  /** Marks as processed all the calls contained in an expression absorbed by an idiom. */
   absorb(e: Expr) { walkExpr(e, (x) => { if (x.k === 'call' && x.id) this.seen.add(x.id); }); }
 
   run(): string {
@@ -105,7 +106,7 @@ class Emitter {
     for (const d of this.c.doc) out.push(`/// ${d}`);
     for (const [v, f] of this.structs) {
       if (f.size < 2) continue;
-      out.push(`/// Agencement déduit des accès à \`${v}\`.`, '#[repr(C)]', `struct ${cap(v)} {`);
+      out.push(`/// Layout inferred from the accesses to \`${v}\`.`, '#[repr(C)]', `struct ${cap(v)} {`);
       let at = 0;
       for (const [o, t] of [...f].sort((a, b) => a[0] - b[0])) { if (o > at) out.push(`    _pad_${at.toString(16)}: [u8; ${o - at}],`); out.push(`    f_${o.toString(16)}: ${t},`); at = o + (SZ[t] ?? (t.startsWith('*') || t === 'fn()' ? this.c.ptr : 8)); }
       out.push('}');
@@ -113,11 +114,11 @@ class Emitter {
     const never = body.length > 0 && !hasReturn(body) && this.c.noreturn(fn.name);
     for (const g of u.flags) decls.push(`    let mut ${g} = false;`);
     out.push(`unsafe fn ${this.c.name}(${params})${never ? ' -> !' : ret === '()' ? '' : ` -> ${ret}`} {`, ...decls, ...(decls.length ? [''] : []), ...lines);
-    // Retour final inutile
+    // Useless final return
     if (out[out.length - 1] === '    return;') out.pop();
     else { const m = out[out.length - 1]?.match(/^    return (.+);$/); if (m) out[out.length - 1] = `    ${m[1]}`; }
     out.push('}');
-    if (this.unresolved) out.unshift(`// ${this.unresolved} saut(s) non structurable(s) laissé(s) sous forme goto!(…) : ce code ne compile pas tel quel.`);
+    if (this.unresolved) out.unshift(`// ${plural(this.unresolved, 'unstructurable jump')} left as goto!(…): this code does not compile as is.`);
     return out.join('\n');
   }
 
@@ -142,11 +143,11 @@ class Emitter {
     for (const p of this.fn.params) this.types.set(p.name, rty(p.type, p.dims));
   }
 
-  // ---------- Idiomes ----------
+  // ---------- Idioms ----------
   panicOf(e: Expr): { text: string; loc: string } | null {
     if (this.plain || e.k !== 'call' || !e.a.length) return null;
     const r = this.panicText(e);
-    // Un argument non repris dans le message contient peut-être un appel : on refuse alors l'idiome.
+    // An argument not reused in the message may contain a call: the idiom is then refused.
     if (r) { let inner = false; for (const a of e.a) walkExpr(a, (x) => { if (x.k === 'call' || x.k === 'asg') inner = true; }); if (inner) return null; if (e.id) this.seen.add(e.id); }
     return r;
   }
@@ -163,19 +164,19 @@ class Emitter {
     if (/option::expect_failed$/.test(K)) return { text: `panic!(${JSON.stringify(lit(0) ?? '?')})`, loc: at };
     if (/result::unwrap_failed$/.test(K)) return { text: `panic!("{}: {:?}", ${JSON.stringify(lit(0) ?? '?')}, ${this.x(e.a[2] ?? e.a[0])})`, loc: at };
     if (/slice_(start|end)_index_len_fail|slice_index_order_fail|slice_(start|end)_index_overflow_fail/.test(K)) return { text: `panic!("range out of bounds", ${e.a.slice(0, 2).map((q) => this.x(q)).join(', ')})`, loc: at };
-    if (/panicking::panic_fmt$/.test(K)) return { text: `panic!(/* format : ${this.x(e.a[0])} */)`, loc: at };
+    if (/panicking::panic_fmt$/.test(K)) return { text: `panic!(/* format: ${this.x(e.a[0])} */)`, loc: at };
     if (/panicking::panic(_str|_nounwind)?$/.test(K)) return { text: `panic!(${JSON.stringify(lit(0) ?? '?')})`, loc: at };
     if (!l || !(e.f.k === 'id' && this.c.noreturn(e.f.n))) return null;
-    // Binaire sans symboles : on classe d'après les arguments
+    // Binary without symbols: classification according to the arguments
     const n = e.a.length, s = n >= 3 ? lit(0) : null;
     if (n === 1) return { text: 'panic!("called `Option::unwrap()` on a `None` value")', loc: at };
-    if (n === 2) return { text: `panic!(/* format : ${this.x(e.a[0])} */)`, loc: at };
+    if (n === 2) return { text: `panic!(/* format: ${this.x(e.a[0])} */)`, loc: at };
     if (n === 3 && s !== null) return { text: `panic!(${JSON.stringify(s)})`, loc: at };
     if (n === 3) return { text: `panic!("index out of bounds: the len is {} but the index is {}", ${this.x(e.a[1])}, ${this.x(e.a[0])})`, loc: at };
     if (n >= 5 && s !== null) return { text: `panic!("{}: {:?}", ${JSON.stringify(s)}, ${this.x(e.a[2])})`, loc: at };
     return { text: `panic!(${s !== null ? JSON.stringify(s) : `/* ${callee} */`})`, loc: at };
   }
-  /** Reconnaît les rôles des fonctions internes d'après leur usage. */
+  /** Recognizes the roles of internal functions from their use. */
   learn(l: Stmt[]) {
     const call = (s: Stmt | undefined): { f: string; a: Expr[]; l: Expr | null } | null => {
       if (!s || s.k !== 'expr') return null;
@@ -201,20 +202,20 @@ class Emitter {
       for (const b of subs(s)) this.learn(b);
     }
   }
-  /** Transformations sur les listes d'instructions. */
+  /** Transformations on instruction lists. */
   idioms(l: Stmt[]): Stmt[] {
     l = l.filter((s) => !(s.k === 'note' && /Subroutine does not return|^$/.test(s.t)));
     const out: Stmt[] = [];
     for (let i = 0; i < l.length; i++) {
       let s = l[i];
-      // Opérations atomiques : LOCK(); v = *p; *p = *p + n; UNLOCK();
+      // Atomic operations: LOCK(); v = *p; *p = *p + n; UNLOCK();
       if (isCall(s, 'LOCK') && !this.plain) {
         const end = l.findIndex((q, k) => k > i && isCall(q, 'UNLOCK'));
         if (end > 0 && end - i <= 6) { const a = this.atomic(l.slice(i + 1, end)); if (a) { this.absorb((s as any).e); this.absorb((l[end] as any).e); out.push(...a); i = end; continue; } }
       }
-      if (isCall(s, 'LOCK') || isCall(s, 'UNLOCK')) { this.absorb((s as any).e); out.push({ k: 'note', t: s.k === 'expr' && isCall(s, 'LOCK') ? 'début atomique' : 'fin atomique' }); continue; }
+      if (isCall(s, 'LOCK') || isCall(s, 'UNLOCK')) { this.absorb((s as any).e); out.push({ k: 'note', t: s.k === 'expr' && isCall(s, 'LOCK') ? 'atomic start' : 'atomic end' }); continue; }
       s = mapSub(s, (b) => this.idioms(b));
-      // if (cond) { panique } → assert!
+      // if (cond) { panic } → assert!
       if (s.k === 'if') {
         const only = (b: Stmt[]) => { const r = b.filter((q) => q.k !== 'note'); return r.length === 1 && r[0].k === 'expr' ? this.panicOf(r[0].e) : null; };
         const p = !s.e ? only(s.t) : null;
@@ -243,11 +244,11 @@ class Emitter {
     const e: Expr = { k: 'call', f: { k: 'id', n: `atomic_${call}` }, a: [ptr, arg] };
     return [{ k: 'expr', e: load ? { k: 'asg', op: '=', l: load.l, r: e } : e }];
   }
-  /** Réécritures d'expressions. */
+  /** Expression rewrites. */
   rewrite(e: Expr): Expr {
     return mapExpr(e, (x) => {
       if (x.k === 'call') {
-        // (pointeur, longueur) → littéral &str
+        // (pointer, length) → &str literal
         const a: Expr[] = [];
         for (let i = 0; i < x.a.length; i++) {
           const ad = addrOf(x.a[i]), n = x.a[i + 1] ? num(x.a[i + 1]) : null;
@@ -263,7 +264,7 @@ class Emitter {
     switch (s.k) { case 'expr': return { ...s, e: f(s.e) }; case 'if': case 'while': case 'do': return { ...s, c: f(s.c) }; case 'for': return { ...s, i: s.i && f(s.i), c: s.c && f(s.c), s: s.s && f(s.s) }; case 'switch': return { ...s, e: f(s.e) }; case 'return': return { ...s, e: s.e && f(s.e) }; default: return s; }
   }
 
-  // ---------- Structures déduites ----------
+  // ---------- Inferred structures ----------
   baseOff(e: Expr): { v: string; off: number } | null {
     const s = strip(e);
     if (s.k === 'id' && this.types.has(s.n)) return { v: s.n, off: 0 };
@@ -289,21 +290,21 @@ class Emitter {
     walkStmts(l, (s) => { for (const e of exprsOf(s)) walkExpr(e, (x) => {
       const a = this.access(x);
       if (a) { const n = this.names.get(a.v) ?? a.v; let m = this.structs.get(n); if (!m) this.structs.set(n, (m = new Map())); const old = m.get(a.off); if (!old || (SZ[a.t] ?? 8) > (SZ[old] ?? 8)) m.set(a.off, a.t); }
-      // indexation variable : ce n'est pas une structure
+      // variable indexing: this is not a structure
       if (x.k === 'idx' && num(x.i) === null && strip(x.e).k === 'id') bad.add(this.names.get((strip(x.e) as any).n) ?? '');
     }); });
     for (const b of bad) this.structs.delete(b);
     for (const [k, m] of this.structs) { const t = [...this.names].find(([, v]) => v === k); const d = t ? this.types.get(t[0]) : ''; if (m.size < 2 || !(d?.startsWith('*') || d === 'u64' || d === 'i64' || d === 'u32' || d === 'i32') || d?.startsWith('[')) { this.structs.delete(k); continue; } let at = 0; for (const [o, ty] of [...m].sort((a, b) => a[0] - b[0])) { if (o < at) { m.delete(o); continue; } at = o + (SZ[ty] ?? (ty.startsWith('*') || ty === 'fn()' ? this.c.ptr : 8)); } }
   }
 
-  // ---------- Écriture ----------
+  // ---------- Writing ----------
   block(l: Stmt[], d: number): string[] { return l.flatMap((s) => this.stmt(s, d)); }
-  /** Constructions englobantes, de la plus externe à la plus interne. */
+  /** Enclosing constructs, from the outermost to the innermost. */
   ctx: { id: number; kind: 'loop' | 'block' | 'switch' | 'cont'; name: string; used: boolean; tail?: boolean }[] = [];
   within<T>(c: { id: number; kind: 'loop' | 'block' | 'switch' | 'cont'; name: string }, f: () => T): { r: T; used: boolean } { const e = { ...c, used: false }; this.ctx.push(e); const r = f(); this.ctx.pop(); return { r, used: e.used }; }
   jump(s: { k: 'break' | 'continue'; to?: number }, I: string): string[] {
     if (s.to === undefined) return [`${I}${s.k};`];
-    // Le « continue » d'une boucle à pas (for, do) sort du bloc interne qui précède le pas.
+    // The “continue” of a stepped loop (for, do) leaves the inner block that precedes the step.
     if (s.k === 'continue') { const c = this.ctx.findLast((x) => x.id === s.to && x.kind === 'cont'); if (c) { c.used = true; return [`${I}break '${c.name};`]; } }
     const i = this.ctx.findLastIndex((x) => x.id === s.to && x.kind !== 'cont');
     if (i < 0) return [`${I}${s.k};`];
@@ -334,7 +335,7 @@ class Emitter {
       case 'break': case 'continue': return this.jump(s, I);
       case 'block': {
         if (s.id === undefined) return [`${I}{`, ...this.block(s.b, d + 1), `${I}}`];
-        const name = this.fresh(s.name ?? 'bloc');
+        const name = this.fresh(s.name ?? 'block');
         const r = this.within({ id: s.id, kind: s.loop ? 'loop' : 'block', name }, () => this.block(s.b, d + 1));
         return [`${I}${r.used ? `'${name}: ` : ''}${s.loop ? 'loop ' : ''}{`, ...r.r, `${I}}`];
       }
@@ -343,11 +344,11 @@ class Emitter {
   labels = new Set<string>();
   fresh(n: string): string { let k = n, i = 2; while (this.labels.has(k)) k = `${n}_${i++}`; this.labels.add(k); return k; }
   loopStmt(id: number, head: string, b: Stmt[], d: number, tail: string[]): string[] {
-    const I = '    '.repeat(d), name = this.fresh('boucle');
+    const I = '    '.repeat(d), name = this.fresh('cycle');
     const needCont = tail.length > 0 && has(b, (q) => q.k === 'continue' && q.to === id);
     const r = this.within({ id, kind: 'loop', name }, () => {
       if (!needCont) return this.block(b, d + 1);
-      const cn = this.fresh('suite');
+      const cn = this.fresh('next');
       const c = this.within({ id, kind: 'cont', name: cn }, () => this.block(b, d + 2));
       return [`${I}    '${cn}: {`, ...c.r, `${I}    }`];
     });
@@ -362,7 +363,7 @@ class Emitter {
       return tailBreak(b);
     });
     const need = bodies.some((b) => has(b, (q) => q.k === 'break' && q.to === id));
-    const name = need ? this.fresh('choix') : '';
+    const name = need ? this.fresh('choice') : '';
     const dd = need ? d + 1 : d, II = '    '.repeat(dd);
     const r = this.within({ id, kind: 'switch', name }, () => {
       const arms: string[] = [];
@@ -370,11 +371,11 @@ class Emitter {
       s.cases.forEach((c, i) => {
         const body = this.block(bodies[i], dd + 2);
         const isDef = c.labels.some((x) => x === null), pats = c.labels.filter((x): x is Expr => x !== null).map((x) => this.x(x));
-        if (isDef) { hasDef = true; if (pats.length) arms.push(`${II}    // et ${pats.join(', ')}`); }
+        if (isDef) { hasDef = true; if (pats.length) arms.push(`${II}    // and ${pats.join(', ')}`); }
         const pat = isDef ? '_' : pats.join(' | ');
         if (!body.length) arms.push(`${II}    ${pat} => {}`); else arms.push(`${II}    ${pat} => {`, ...body, `${II}    }`);
       });
-      // « _ » doit rester le dernier motif
+      // “_” must stay the last pattern
       const di = arms.findIndex((x) => x === `${II}    _ => {` || x === `${II}    _ => {}`);
       if (hasDef && di >= 0) { let e = di; if (arms[di].endsWith('{')) { while (arms[e] !== `${II}    }`) e++; } const cut = arms.splice(di, e - di + 1); arms.push(...cut); }
       if (!hasDef) arms.push(`${II}    _ => {}`);
@@ -436,7 +437,7 @@ class Emitter {
     }
   }
   field(n: string, a: { off: number; t: string }): string {
-    // Champ chevauchant un autre : accès brut par décalage.
+    // Field overlapping another one: raw access by offset.
     if (!this.structs.get(n)!.has(a.off)) return `*((${n} as *mut u8).add(${a.off ? '0x' + a.off.toString(16) : 0}) as *mut ${a.t})`; const t = this.structs.get(n)!.get(a.off)!; const f = `(*${n}).f_${a.off.toString(16)}`; return t === a.t ? f : `(${f} as ${a.t})`; }
   ptrArith(e: Expr): string { return e.k === 'id' ? this.x(e) : `(${this.x(e)})`; }
   call(e: Extract<Expr, { k: 'call' }>): string {
@@ -468,14 +469,14 @@ class Emitter {
       if (/ptr::drop_in_place$/.test(k)) return `drop_in_place::${n.slice(n.indexOf('<') >= 0 ? n.indexOf('<') : n.length)}(${args.join(', ')})`.replace('::(', '(');
       return `${n}(${args.join(', ')})`;
     }
-    // Appel indirect : (**(code **)(vtable + n))(obj)
+    // Indirect call: (**(code **)(vtable + n))(obj)
     const inner = strip(e.f);
     if (inner.k === 'un' && inner.op === '*') { const t = strip(inner.e); const b = this.baseOff(t.k === 'un' && t.op === '*' ? t.e : t); if (t.k === 'un' && b) return `(*vtable(${this.names.get(b.v) ?? b.v}, ${b.off}))(${args.join(', ')})`; return `(${this.x(inner.e)})(${args.join(', ')})`; }
     return `(${this.x(e.f)})(${args.join(', ')})`;
   }
 }
 
-/** (x & -x) < 0 : x vaut le minimum signé (test de niche Rust). */
+/** (x & -x) < 0: x is the signed minimum (Rust niche test). */
 function niche(e: Expr): Expr | null {
   if (e.k !== 'bin' || e.op !== '<' || num(e.r) !== 0) return null;
   const a = strip(e.l);
@@ -485,7 +486,7 @@ function niche(e: Expr): Expr | null {
   if (l.k === 'un' && l.op === '-' && same(strip(l.e), r)) return r;
   return null;
 }
-/** ((a ^ b) & (a ^ (a - b))) < 0 : dépassement signé de a - b. */
+/** ((a ^ b) & (a ^ (a - b))) < 0: signed overflow of a - b. */
 function overflow(e: Expr): [Expr, Expr] | null {
   if (e.k !== 'bin' || e.op !== '<' || num(e.r) !== 0) return null;
   const n = strip(e.l);

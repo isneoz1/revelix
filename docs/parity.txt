@@ -1,4 +1,4 @@
-# Correspondance outil d'origine (REA 6.10.1, puis les ajouts de REA 7.0.0) → Revelix.  « = outil(s) et vue » ; « ~ » : par la fédération ou un logiciel externe seulement ; « - » : non repris.
+# Original tool (REA 6.10.1, then the additions of REA 7.0.0) → Revelix.  “=”: tool(s) and view; “~”: only through federation or an external software; “-”: not carried over.
 annotate_native_function = annotate
 inspect_native_load_image = inspect, address
 inspect_native_data_type = types
@@ -262,7 +262,7 @@ get_evidence_bundle = evidence, evidence_export
 get_navigation_context = address
 inspect_address_context = address
 match_native_functions = port_names, similar
-discover_tools = tools (en MCP : find_tools puis call_tool)
+discover_tools = tools (over MCP: find_tools then call_tool)
 inspect_deb_package = package
 inspect_esp_nvs = firmware view=nvs
 inspect_firmware_vector_table = firmware view=vectors, firmware view=riscv

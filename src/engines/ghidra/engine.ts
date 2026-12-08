@@ -1,4 +1,4 @@
-// Client du décompilateur : groupes de fils partagés par processeur, file d'attente, délais, annulation.
+// Decompiler client: thread pools shared per processor, queue, timeouts, cancellation.
 import { Worker, MessageChannel, type MessagePort } from 'node:worker_threads';
 import { cpus } from 'node:os';
 import { readFileSync, statSync, writeFileSync, existsSync, renameSync } from 'node:fs';
@@ -18,18 +18,18 @@ interface Slot { worker: Worker; port: MessagePort; signal: Int32Array; job: Job
 
 let wasmModule: WebAssembly.Module | undefined;
 const slaCache = new Map<string, SharedArrayBuffer>();
-/** Grammaire convertie, gardée sur disque d'une exécution à l'autre. */
+/** Converted grammar, kept on disk from one run to the next. */
 function cacheFile(langId: string): string { const l = language(langId), st = statSync(join(enginesDir(), 'sleigh', l.sla)); return join(subDir('cache'), `sla-${createHash('sha1').update(`3:${langId}:${l.sla}:${st.size}:${st.mtimeMs}`).digest('hex').slice(0, 16)}.xml`); }
 function loadSla(langId: string) {
   if (slaCache.has(langId)) return;
-  try { const f = cacheFile(langId); if (!existsSync(f)) return; const b = readFileSync(f); if (b.length < 1000 || b.toString('latin1', b.length - 10).trim().endsWith('</sleigh>') === false) return; const s = new SharedArrayBuffer(b.length); new Uint8Array(s).set(b); slaCache.set(langId, s); } catch { /* cache indisponible */ }
+  try { const f = cacheFile(langId); if (!existsSync(f)) return; const b = readFileSync(f); if (b.length < 1000 || b.toString('latin1', b.length - 10).trim().endsWith('</sleigh>') === false) return; const s = new SharedArrayBuffer(b.length); new Uint8Array(s).set(b); slaCache.set(langId, s); } catch { /* cache unavailable */ }
 }
-function saveSla(langId: string, s: SharedArrayBuffer) { try { const f = cacheFile(langId); if (existsSync(f)) return; const t = `${f}.${process.pid}`; writeFileSync(t, new Uint8Array(s)); renameSync(t, f); } catch { /* facultatif */ } }
+function saveSla(langId: string, s: SharedArrayBuffer) { try { const f = cacheFile(langId); if (existsSync(f)) return; const t = `${f}.${process.pid}`; writeFileSync(t, new Uint8Array(s)); renameSync(t, f); } catch { /* optional */ } }
 
 const MAX = () => Number(process.env.REVELIX_WORKERS) || Math.max(1, Math.min(12, Math.floor(cpus().length / 2)));
 const IDLE_MS = 600_000;
 
-/** Fils partagés par toutes les cibles de même processeur : la grammaire n'est chargée qu'une fois. */
+/** Threads shared by all the targets of the same processor: the grammar is loaded only once. */
 class Pool {
   readonly langId: string; readonly compiler: string;
   slots: Slot[] = [];
@@ -43,14 +43,14 @@ class Pool {
       let s = this.slots.find((x) => !x.job && !x.dead && x.image === next.owner) ?? this.slots.find((x) => !x.job && !x.dead);
       if (!s) {
         if (this.slots.length >= MAX()) return;
-        // On évite de lancer plusieurs fils à froid avant que le premier ait converti la grammaire.
+        // Avoids starting several cold threads before the first one has converted the grammar.
         if (this.slots.some((x) => !x.booted) && !slaCache.has(this.langId)) return;
         s = this.spawn();
       }
       const job = this.queue.shift()!;
       s.job = job;
       const ms = job.opts.timeoutMs ?? 60_000;
-      job.timer = setTimeout(() => this.cancel(job, new Error(`Décompilation interrompue après ${ms} ms`)), ms + (s.booted ? 0 : 15_000));
+      job.timer = setTimeout(() => this.cancel(job, new Error(`Decompilation interrupted after ${ms} ms`)), ms + (s.booted ? 0 : 15_000));
       const req: WorkerRequest = s.image === job.owner ? job.req : { ...job.req, segments: job.owner.image.segments, imageSize: job.owner.image.size };
       s.image = job.owner;
       s.port.postMessage(req);
@@ -78,7 +78,7 @@ class Pool {
       slot.mem = m.mem ?? 0;
       this.settle(job);
       if (m.error) { this.drop(slot); job.reject(new Error(m.error)); } else job.resolve({ outs: m.outs!, ms: m.ms ?? 0 });
-      // Recycle les fils devenus trop gourmands.
+      // Recycles the threads that have become too greedy.
       if (slot.mem > 1.5e9 && !slot.job) this.drop(slot);
       this.pump();
       this.#idle();
@@ -91,11 +91,11 @@ class Pool {
       this.pump();
     };
     worker.on('error', fail);
-    worker.on('exit', (c) => fail(new Error(`Fil du décompilateur terminé (code ${c})`)));
+    worker.on('exit', (c) => fail(new Error(`Decompiler thread ended (code ${c})`)));
     this.slots.push(slot);
     return slot;
   }
-  /** Libère la mémoire des fils restés longtemps inutiles. */
+  /** Frees the memory of the threads that stayed unused for a long time. */
   #idle() { this.#sweep ??= setInterval(() => { for (const s of this.slots.filter((x) => !x.job && Date.now() - x.idle > IDLE_MS)) this.drop(s); if (!this.slots.length) { clearInterval(this.#sweep); this.#sweep = undefined; } }, 60_000).unref(); }
   settle(job: Job) { clearTimeout(job.timer); if (job.onAbort) job.opts.signal?.removeEventListener('abort', job.onAbort); }
   drop(slot: Slot) {
@@ -118,10 +118,10 @@ class Pool {
 }
 const pools = new Map<string, Pool>();
 const poolOf = (langId: string, compiler: string): Pool => { const k = `${langId}|${compiler}`; let p = pools.get(k); if (!p) pools.set(k, (p = new Pool(langId, compiler))); return p; };
-/** Prépare un fil en arrière-plan pour un processeur. */
-export function prewarm(langId: string, compiler: string) { try { const p = poolOf(langId, compiler); if (!p.slots.length) p.spawn(); } catch { /* préparation facultative */ } }
-/** Arrête tous les fils (fin de programme, essais). */
-export function closePools() { for (const p of pools.values()) { for (const j of p.queue.splice(0)) { p.settle(j); j.reject(new Error('Décompilateur fermé')); } for (const s of [...p.slots]) p.drop(s); } pools.clear(); }
+/** Prepares a background thread for a processor. */
+export function prewarm(langId: string, compiler: string) { try { const p = poolOf(langId, compiler); if (!p.slots.length) p.spawn(); } catch { /* optional preparation */ } }
+/** Stops all the threads (end of program, tests). */
+export function closePools() { for (const p of pools.values()) { for (const j of p.queue.splice(0)) { p.settle(j); j.reject(new Error('Decompiler closed')); } for (const s of [...p.slots]) p.drop(s); } pools.clear(); }
 
 export class GhidraEngine {
   readonly langId: string;
@@ -137,16 +137,16 @@ export class GhidraEngine {
     this.image = image;
     this.#pool = poolOf(langId, compiler);
   }
-  /** Prépare un fil à l'avance (le premier chargement d'un processeur prend 0,1 à 2 s). */
+  /** Prepares a thread in advance (the first loading of a processor takes 0.1 to 2 s). */
   warm() { if (!this.#closed) prewarm(this.langId, this.compiler); }
   get stats() { return { workers: this.#pool.slots.length, busy: this.#pool.slots.filter((s) => s.job).length, queued: this.#pool.queue.length, max: MAX() }; }
 
   exec(cmds: string[], state?: string, opts: ExecOptions = {}): Promise<ExecResult> {
-    if (this.#closed) return Promise.reject(new Error('Décompilateur fermé'));
+    if (this.#closed) return Promise.reject(new Error('Decompiler closed'));
     return new Promise((resolve, reject) => {
       const job: Job = { owner: this, req: { id: this.#nextId++, cmds, state }, resolve, reject, opts };
-      if (opts.signal?.aborted) return reject(new Error('Annulé'));
-      job.onAbort = () => this.#pool.cancel(job, new Error('Annulé'));
+      if (opts.signal?.aborted) return reject(new Error('Cancelled'));
+      job.onAbort = () => this.#pool.cancel(job, new Error('Cancelled'));
       opts.signal?.addEventListener('abort', job.onAbort, { once: true });
       this.#pool.queue.push(job);
       this.#pool.pump();
@@ -155,7 +155,7 @@ export class GhidraEngine {
   close() {
     if (this.#closed) return;
     this.#closed = true;
-    for (const j of this.#pool.queue.filter((x) => x.owner === this)) this.#pool.cancel(j, new Error('Décompilateur fermé'));
-    for (const s of [...this.#pool.slots]) { if (s.job?.owner === this) this.#pool.cancel(s.job, new Error('Décompilateur fermé')); else if (s.image === this && !s.job) s.image = null; }
+    for (const j of this.#pool.queue.filter((x) => x.owner === this)) this.#pool.cancel(j, new Error('Decompiler closed'));
+    for (const s of [...this.#pool.slots]) { if (s.job?.owner === this) this.#pool.cancel(s.job, new Error('Decompiler closed')); else if (s.image === this && !s.job) s.image = null; }
   }
 }

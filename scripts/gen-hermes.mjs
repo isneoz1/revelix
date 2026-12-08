@@ -1,16 +1,16 @@
-// Génère engines/types/hermes-opcodes.json à partir des BytecodeList.def officiels de Hermes (MIT).
-// Utilisation : node scripts/gen-hermes.mjs <dossier contenant index.json et defs/>
+// Generates engines/types/hermes-opcodes.json from the official BytecodeList.def files of Hermes (MIT).
+// Usage: node scripts/gen-hermes.mjs <folder containing index.json and defs/>
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 const dir = process.argv[2];
 const idx = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8')).sort((a, b) => a.date.localeCompare(b.date));
-// Pour chaque version : dernier état publié (98 : état d'août 2025, celui de Hermes V1 livré avec React Native)
+// For each version: last published state (98: state of August 2025, the one of Hermes V1 shipped with React Native)
 const pick = new Map();
 for (const x of idx) { if (x.ver === 98 && x.date > '2025-08-30') continue; if (x.ver === 90 && x.date > '2023-01-01') continue; pick.set(x.ver, x); }
 const versions = {};
 for (const [ver, x] of [...pick].sort((a, b) => a[0] - b[0])) {
   let src = readFileSync(join(dir, 'defs', x.sha + '.def'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').replace(/\\\n/g, ' ');
-  // Le bloc WebAssembly facultatif n'est gardé que s'il termine la liste (il ne décale alors aucun numéro).
+  // The optional WebAssembly block is kept only if it ends the list (it then shifts no number).
   src = src.replace(/^#ifdef HERMES_RUN_WASM([\s\S]*?)^#endif[^\n]*$/gm, (m, b, at, all) => (/DEFINE_(OPCODE|JUMP)_?\d?\s*\(\s*[A-Z]/.test(all.slice(at + m.length)) ? '' : b));
   const jumps = {};
   for (const m of src.matchAll(/^#define DEFINE_JUMP_(\d)\(name\)\s*(.+)$/gm)) jumps[m[1]] = [...m[2].matchAll(/DEFINE_OPCODE_\d\((name(?:##Long)?)\s*,\s*([^)]*)\)/g)].map((k) => [k[1].includes('Long') ? 'Long' : '', k[2].split(',').map((t) => t.trim())]);
@@ -24,10 +24,10 @@ for (const [ver, x] of [...pick].sort((a, b) => a[0] - b[0])) {
   }
   const out = ops.map(([n, t]) => [n, t.join(','), marks.filter((q) => q[0] === n).map((q) => `${q[1]}${q[2]}`).join(' ')]);
   versions[ver] = out;
-  console.log(ver, x.date.slice(0, 10), ops.length, 'opcodes', marks.length, 'marques', [...new Set(ops.flatMap((o) => o[1]))].join(' '));
+  console.log(ver, x.date.slice(0, 10), ops.length, 'opcodes', marks.length, 'marks', [...new Set(ops.flatMap((o) => o[1]))].join(' '));
 }
-// Dédoublonnage : table commune + indices
+// Deduplication: common table + indices
 const table = [], key = new Map(), comp = {};
 for (const [v, l] of Object.entries(versions)) comp[v] = l.map((o) => { const k = o.join('|'); let i = key.get(k); if (i === undefined) { i = table.length; key.set(k, i); table.push(o); } return i; });
 writeFileSync(new URL('../engines/types/hermes-opcodes.json', import.meta.url), JSON.stringify({ table, versions: comp }));
-console.log(table.length, 'formes distinctes');
+console.log(table.length, 'distinct shapes');

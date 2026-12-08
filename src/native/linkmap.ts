@@ -1,11 +1,11 @@
-// Fichiers « map » d'éditeur de liens : MSVC (/MAP), IDA (export MAP), GNU ld (-Map), LLVM lld (-Map), Apple ld64 (-map).
-// Chaque nom devient un symbole ; ceux qui tombent dans du code deviennent des débuts de fonction.
+// Linker “map” files: MSVC (/MAP), IDA (MAP export), GNU ld (-Map), LLVM lld (-Map), Apple ld64 (-map).
+// Each name becomes a symbol; those that fall in code become function starts.
 import type { Program } from './program.ts';
 
 export interface MapEntry { name: string; va?: number; seg?: number; off?: number; size?: number; func?: boolean }
 export interface LinkMap { kind: string; entries: MapEntry[]; segs: Map<number, string>; base?: number }
 
-/** Texte lisible contenant l'en-tête d'un des formats connus. */
+/** Readable text containing the header of one of the known formats. */
 export function isLinkMap(b: Uint8Array): boolean {
   if (b.length < 32 || b.length > 512 << 20) return false;
   const head = Buffer.from(b.subarray(0, Math.min(b.length, 65536))).toString('latin1');
@@ -16,7 +16,7 @@ export function isLinkMap(b: Uint8Array): boolean {
 const HEX = (s: string) => parseInt(s, 16);
 export function parseLinkMap(text: string): LinkMap {
   const lines = text.replace(/\r\n?/g, '\n').split('\n'), segs = new Map<number, string>(), entries: MapEntry[] = [];
-  // MSVC et IDA : « seg:déplacement  nom  [Rva+Base] [f] [i] [objet] »
+  // MSVC and IDA: “seg:offset  name  [Rva+Base] [f] [i] [object]”
   if (/Publics by Value/.test(text)) {
     const base = text.match(/Preferred load address is ([0-9a-f]+)/i);
     for (const l of lines) {
@@ -25,7 +25,7 @@ export function parseLinkMap(text: string): LinkMap {
       const m = l.match(/^\s*([0-9a-f]{4}):([0-9a-f]{8,16})\s+(\S+)(?:\s+([0-9a-f]{8,16}))?(\s+f)?(\s+i)?(?:\s+\S.*)?$/i);
       if (!m || /^(Address|Start)$/i.test(m[3])) continue;
       const seg = HEX(m[1]);
-      if (seg === 0) continue; // symboles absolus (__guard_flags…)
+      if (seg === 0) continue; // absolute symbols (__guard_flags…)
       entries.push({ name: m[3], seg, off: HEX(m[2]), va: m[4] ? HEX(m[4]) : undefined, func: m[5] ? true : undefined });
     }
     return { kind: m4(text) ? 'MSVC' : 'IDA', entries, segs, base: base ? HEX(base[1]) : undefined };
@@ -42,7 +42,7 @@ export function parseLinkMap(text: string): LinkMap {
     }
     return { kind: 'ld64', entries, segs };
   }
-  // LLVM lld : colonnes VMA LMA Size Align, puis sortie / entrée / symbole selon l'indentation
+  // LLVM lld: VMA LMA Size Align columns, then output / input / symbol according to the indentation
   if (/^\s+VMA\s+LMA\s+Size\s+Align\s+Out\s+In\s+Symbol/m.test(text)) {
     for (const l of lines) {
       const m = l.match(/^\s*([0-9a-f]+)\s+([0-9a-f]+)\s+([0-9a-f]+)\s+(\d+)( +)(\S.*?)\s*$/i);
@@ -51,7 +51,7 @@ export function parseLinkMap(text: string): LinkMap {
     }
     return { kind: 'lld', entries, segs };
   }
-  // GNU ld (BFD) : « 0xADRESSE  nom » seul sur sa ligne, sous une section d'entrée
+  // GNU ld (BFD): “0xADDRESS  name” alone on its line, under an input section
   for (const l of lines) {
     const m = l.match(/^\s{8,}0x([0-9a-f]{4,16})\s+([A-Za-z_.$?@][\w.$@?<>:,~ -]*?)\s*$/i);
     if (!m || /=|PROVIDE|ASSERT|\bALIGN\b|^\./.test(m[2]) || /\s/.test(m[2])) continue;
@@ -61,7 +61,7 @@ export function parseLinkMap(text: string): LinkMap {
 }
 const m4 = (t: string) => /Preferred load address is|Rva\+Base/.test(t);
 
-/** Ajoute les noms au programme ; renvoie le nombre de symboles retenus. */
+/** Adds the names to the program; returns the number of symbols kept. */
 export function applyLinkMap(p: Program, m: LinkMap): { n: number; skipped: number } {
   const delta = m.base !== undefined && p.format === 'PE' ? p.imageBase - m.base : 0;
   const bySeg = (seg: number, off: number): number | undefined => {

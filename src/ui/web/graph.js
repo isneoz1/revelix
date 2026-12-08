@@ -1,11 +1,11 @@
-// Placement en couches d'un graphe orienté (cycles retournés, nœuds fictifs, barycentres).
+// Layered placement of a directed graph (reversed cycles, dummy nodes, barycenters).
 export function layout(nodesIn, edgesIn, root, lr = false) {
   const byId = new Map(nodesIn.map((n) => [n.id, { ...n, w: lr ? n.h : n.w, h: lr ? n.w : n.h, out: [], rank: 0 }])), GX = lr ? 14 : 34, GY = lr ? 90 : 46;
   const seen = new Set(), edges = [];
   for (const [a, b, cls] of edgesIn) { if (!byId.has(a) || !byId.has(b)) continue; const k = a + '>' + b; if (seen.has(k)) continue; seen.add(k); edges.push({ a, b, cls, back: a === b }); }
   const adj = new Map([...byId.keys()].map((k) => [k, []]));
   for (const e of edges) if (e.a !== e.b) adj.get(e.a).push(e);
-  // Arêtes de retour : parcours en profondeur itératif
+  // Back edges: iterative depth-first traversal
   const st = new Map(), order = [], starts = [root, ...byId.keys()].filter((k) => byId.has(k));
   for (const s of starts) {
     if (st.has(s)) continue;
@@ -25,7 +25,7 @@ export function layout(nodesIn, edgesIn, root, lr = false) {
   const layers = [], put = (n) => { (layers[n.rank] ??= []).push(n); };
   for (const n of byId.values()) put(n);
   for (let i = 0; i < layers.length; i++) layers[i] ??= [];
-  // Nœuds fictifs pour les arêtes longues
+  // Dummy nodes for long edges
   let vn = 0;
   for (const e of dag) {
     const a = byId.get(e.from), b = byId.get(e.to);
@@ -40,7 +40,7 @@ export function layout(nodesIn, edgesIn, root, lr = false) {
     const down = s % 2 === 0;
     for (const l of down ? layers.slice(1) : layers.slice(0, -1).reverse()) { for (const n of l) n.b = bary(n, down ? 'up' : 'dn'); l.sort((p, q) => p.b - q.b || p.ord - q.ord); l.forEach((n, i) => { n.ord = i; }); }
   }
-  // Abscisses : positions voulues, puis écarts minimaux
+  // X coordinates: wanted positions, then minimal gaps
   for (const l of layers) { let x = 0; for (const n of l) { n.x = x + n.w / 2; x += n.w + GX; } }
   const settle = (l) => {
     const L = l.map((n) => n.want ?? n.x), R = L.slice();
@@ -70,7 +70,7 @@ export function layout(nodesIn, edgesIn, root, lr = false) {
   }
   for (const e of edges) if (e.a === e.b) { const n = byId.get(e.a), r = n.x + n.w / 2, b = n.y + n.h; outE.push({ d: `M${P(r - 14, b)} C${P(r - 14, b + 24)} ${P(r + 26, b + 24)} ${P(r + 26, n.y + n.h / 2)} S${P(r - 14, n.y - 24)} ${P(r - 14, n.y)}`, back: true }); }
   const nodes = [...byId.values()], W = maxX - minX + 70, H = y + 10;
-  // Orientation gauche → droite : on échange les axes (x reste le centre horizontal du nœud)
+  // Left → right orientation: the axes are swapped (x stays the horizontal center of the node)
   if (lr) for (const n of nodes) { const cx = n.x, top = n.y, w = n.h, h = n.w; n.x = top + w / 2; n.y = cx - h / 2; n.w = w; n.h = h; }
   return { nodes, edges: outE, w: lr ? H : W, h: lr ? W : H };
 }
