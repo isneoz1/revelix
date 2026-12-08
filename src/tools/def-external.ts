@@ -15,6 +15,7 @@ import { winUi, uiDiff, uiLine, uiLimits } from '../external/winui.ts';
 import { cutList, cutText, plural } from '../util/cut.ts';
 import { cdpTargets, cdpPage, cdpObserve, cdpCoverage, cdpListeners, cdpScreenshot, cdpSource, cdpEval, cdpStorage, type CdpTarget } from '../external/cdp.ts';
 import { writeNew } from '../util/write.ts';
+import { readCapped } from '../util/files.ts';
 
 const ext = (id: string): Ext => { const e = CATALOG.find((x) => x.id === id || x.bin.includes(id) || x.name.toLowerCase() === id.toLowerCase()); if (!e) { const c = closest(id, CATALOG.map((x) => x.id), 3); throw new InputError(`Unknown external tool “${id}”${c ? `. Did you mean “${c}”?` : ''}`); } return e; };
 const show = (r: RunResult): string => [r.out.trim(), r.err.trim() && `--- errors ---\n${r.err.trim()}`, r.timedOut ? '[stopped: time limit exceeded]' : r.code ? `[exit code ${r.code}]` : '', r.cut ? '[output cut]' : ''].filter(Boolean).join('\n') || '(no output)';
@@ -175,7 +176,7 @@ export const externalTools: Tool[] = [
         case 'reconcile': {
           if (!a.dir) throw new InputError('Give “dir”: the folder of the expected files.');
           const files = new Map<string, string>(), byName = new Map<string, string[]>(), root = c.session.path(a.dir), skip = { cap: false, deep: 0, large: 0, unreadable: 0 };
-          const walkDir = (d: string, n: number): void => { let l; try { l = readdirSync(d, { withFileTypes: true }); } catch { skip.unreadable++; return; } for (const e of l) { if (files.size >= 20_000) { skip.cap = true; return; } const q = join(d, e.name); if (e.isDirectory()) { if (e.name === '.git') continue; if (n < 12) walkDir(q, n + 1); else skip.deep++; } else if (/\.(m?js|cjs|jsx|ts|tsx)$/i.test(e.name)) { try { if (statSync(q).size >= 32 << 20) { skip.large++; continue; } const h = createHash('sha256').update(readFileSync(q)).digest('hex'); if (!files.has(h)) files.set(h, q); byName.set(e.name, [...(byName.get(e.name) ?? []), q]); } catch { skip.unreadable++; } } } };
+          const walkDir = (d: string, n: number): void => { let l; try { l = readdirSync(d, { withFileTypes: true }); } catch { skip.unreadable++; return; } for (const e of l) { if (files.size >= 20_000) { skip.cap = true; return; } const q = join(d, e.name); if (e.isDirectory()) { if (e.name === '.git') continue; if (n < 12) walkDir(q, n + 1); else skip.deep++; } else if (/\.(m?js|cjs|jsx|ts|tsx)$/i.test(e.name)) { try { const b = readCapped(q, (32 << 20) - 1); if (!b) { skip.large++; continue; } const h = createHash('sha256').update(b).digest('hex'); if (!files.has(h)) files.set(h, q); byName.set(e.name, [...(byName.get(e.name) ?? []), q]); } catch { skip.unreadable++; } } } };
           walkDir(root, 0);
           const got = await cdpScripts(p), re = new RegExp(a.match, 'i'), l = got.scripts.filter((x) => !x.url.startsWith('(script') && re.test(x.url)), base = (u: string) => decodeURIComponent(u.split(/[?#]/)[0]).split('/').pop() ?? '';
           const rows = l.map((x) => { const f = files.get(x.hash), n = f ? [] : (byName.get(base(x.url)) ?? []); return { script: x.url, bytes: x.size, state: f ? 'identical' : n.length ? 'modified' : 'missing from the folder', file: f ?? n[0] ?? '' }; }), seen = new Set(l.map((x) => x.hash));

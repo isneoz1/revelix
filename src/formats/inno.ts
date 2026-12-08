@@ -102,7 +102,7 @@ function ifpsInfo(d: Buffer): any {
   const s = d.toString('latin1'), up = (x: string) => new RegExp(`(?:^|[^A-Z0-9_])${x}(?:[^A-Z0-9_]|$)`).test(s);
   const imports = [...new Set([...s.matchAll(/dll:([^\x00]{1,260})\x00([^\x00]{1,260})\x00/g)].map((m) => `${m[1]}!${m[2]}`))];
   // UTF-16 strings of the bytecode: at an even or odd position, both alignments are read
-  const u16 = [0, 1].flatMap((o) => [...d.toString('utf16le', o, o + ((d.length - o) & ~1)).matchAll(/[\x20-\x7e -ɏ]{6,}/g)].map((m) => m[0]));
+  const u16 = [0, 1].flatMap((o) => [...d.toString('utf16le', o, o + ((d.length - o) & ~1)).matchAll(/[\x20-\x7e\u00a0-ɏ]{6,}/g)].map((m) => m[0]));
   const ascii = [...s.matchAll(/[\x20-\x7e]{6,}/g)].map((m) => m[0]);
   const urls = [...new Set([...u16, ...ascii].flatMap((x) => x.match(/https?:\/\/[^\s"'<>)]+/g) ?? []))];
   return {

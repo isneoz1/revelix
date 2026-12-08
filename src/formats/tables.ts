@@ -7,7 +7,7 @@ import { xpressHuff } from '../archive/lz.ts';
 
 const L = (b: Buffer, o: number, n: number) => b.toString('latin1', o, Math.min(b.length, o + n));
 const iso = (ms: number) => { try { return new Date(ms).toISOString(); } catch { return String(ms); } };
-const show = (v: any): any => (Buffer.isBuffer(v) ? (v.length && /^[\x09\x0a\x0d\x20-\x7e -￿]*$/.test(v.toString('utf8')) ? v.toString('utf8').slice(0, 500) : v.length > 40 ? `${v.toString('hex', 0, 40)}… (${plural(v.length, 'byte')})` : v.toString('hex')) : typeof v === 'bigint' ? (v >= -(2n ** 53n) && v <= 2n ** 53n ? Number(v) : v.toString()) : v);
+const show = (v: any): any => (Buffer.isBuffer(v) ? (v.length && /^[\x09\x0a\x0d\x20-\x7e\u00a0-\uffff]*$/.test(v.toString('utf8')) ? v.toString('utf8').slice(0, 500) : v.length > 40 ? `${v.toString('hex', 0, 40)}… (${plural(v.length, 'byte')})` : v.toString('hex')) : typeof v === 'bigint' ? (v >= -(2n ** 53n) && v <= 2n ** 53n ? Number(v) : v.toString()) : v);
 
 // ---------- Thrift compact, RLE ----------
 class Thrift {
@@ -101,7 +101,7 @@ export function parquet(b: Buffer, rows = 20): any {
     if (c.logical === 'DECIMAL') { const x = Buffer.isBuffer(v) ? BigInt.asIntN(v.length * 8, BigInt('0x' + (v.toString('hex') || '0'))) : BigInt(v), s = (x < 0n ? -x : x).toString().padStart(c.scale + 1, '0'); return `${x < 0n ? '-' : ''}${c.scale ? `${s.slice(0, -c.scale)}.${s.slice(-c.scale)}` : s}`; }
     if (c.logical === 'FLOAT16' && Buffer.isBuffer(v) && v.length === 2) { const h = v.readUInt16LE(0), e = (h >> 10) & 31, m = h & 1023, g = h & 0x8000 ? -1 : 1; return e === 31 ? (m ? 'NaN' : g < 0 ? '-Infinity' : 'Infinity') : Number((g * (e ? 2 ** (e - 15) * (1 + m / 1024) : 2 ** -14 * (m / 1024))).toPrecision(4)); }
     if (c.logical === 'UUID' && Buffer.isBuffer(v)) return v.toString('hex').replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, '$1-$2-$3-$4-$5');
-    if (/^UINT|UTF8|STRING|ENUM|JSON/.test(c.logical) && Buffer.isBuffer(v)) return cutText(v.toString('utf8'), 1000);
+    if (/^(?:UTF8|STRING|ENUM|JSON)$/.test(c.logical) && Buffer.isBuffer(v)) return cutText(v.toString('utf8'), 1000);
     if (c.logical === 'UINT_32') return v >>> 0;
     if (c.logical === 'UINT_64') return show(BigInt.asUintN(64, BigInt(v)));
     return show(v);

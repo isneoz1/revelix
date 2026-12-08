@@ -125,7 +125,7 @@ export function lha(b: Buffer): Archive {
       q += w;
       while (n > w && q + n - w <= b.length) {
         const t = b[q], d = b.subarray(q + 1, q + n - w);
-        if (t === 1) name = jp(d); else if (t === 2) dir = d.toString('latin1').replace(/\xff/g, '/'); else if (t === 0x44) name = d.toString('utf16le'); else if (t === 0x45) dir = d.toString('utf16le').replace(/￿/g, '/'); else if (t === 0x50 && d.length >= 2) mode = d.readUInt16LE(0); else if (t === 0x42 && d.length >= 16) { cs = Number(d.readBigUInt64LE(0)); us = Number(d.readBigUInt64LE(8)); } else if (t === 0x54 && d.length >= 4) mtime = d.readUInt32LE(0);
+        if (t === 1) name = jp(d); else if (t === 2) dir = d.toString('latin1').replace(/\xff/g, '/'); else if (t === 0x44) name = d.toString('utf16le'); else if (t === 0x45) dir = d.toString('utf16le').replace(/\uffff/g, '/'); else if (t === 0x50 && d.length >= 2) mode = d.readUInt16LE(0); else if (t === 0x42 && d.length >= 16) { cs = Number(d.readBigUInt64LE(0)); us = Number(d.readBigUInt64LE(8)); } else if (t === 0x54 && d.length >= 4) mtime = d.readUInt32LE(0);
         tot += n;
         q += n - w;
         n = rd(q);

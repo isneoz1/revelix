@@ -18,7 +18,7 @@ export function regexLiteral(src: string, flags: string): string {
     if (esc) { o += ch === '\n' ? 'n' : ch === '\r' ? 'r' : ch; esc = false; continue; }
     if (ch === '\\') { o += ch; esc = true; continue; }
     if (ch === '[') cls = true; else if (ch === ']') cls = false;
-    o += ch === '/' && !cls ? '\\/' : ch === '\n' ? '\\n' : ch === '\r' ? '\\r' : ch === ' ' ? '\\u2028' : ch === ' ' ? '\\u2029' : ch;
+    o += ch === '/' && !cls ? '\\/' : ch === '\n' ? '\\n' : ch === '\r' ? '\\r' : ch === '\u2028' ? '\\u2028' : ch === '\u2029' ? '\\u2029' : ch;
   }
   return `/${o || '(?:)'}/${flags}`;
 }

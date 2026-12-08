@@ -47,7 +47,7 @@ const list = (v?: string) => [...(v ?? '').matchAll(/"([^"]+)"|'([^']+)'/g)].map
 /** Recognizes a manifest by its name or its content; returns null otherwise. */
 export function manifestInfo(name: string, s: string): any | null {
   const n = (name.split(/[\\/]/).pop() ?? '').toLowerCase();
-  const json = (): any => { try { return JSON.parse(s.replace(/^﻿/, '')); } catch { return null; } };
+  const json = (): any => { try { return JSON.parse(s.replace(/^\ufeff/, '')); } catch { return null; } };
   if (n === 'pom.xml' || /\.pom$/.test(n) || /<project[^>]*maven\.apache\.org\/POM/.test(s.slice(0, 2000))) return pom(s);
   if (/\.module$/.test(n) || /"formatVersion"\s*:[\s\S]{0,400}"component"/.test(s.slice(0, 1500))) { const j = json(); if (j?.component) return gradleModule(j); }
   if (/\.gradle(\.kts)?$/.test(n)) {

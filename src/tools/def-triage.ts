@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { denoAt } from '../formats/deno.ts';
-import { readCapped, walkDir, walkLimits } from '../util/files.ts';
+import { readCapped, readTextOrFolder, walkDir, walkLimits } from '../util/files.ts';
 import { compileRules, compilePipelines, sigmaRunner, shownFields, LEVELS, type Pipeline, type SigmaRule } from '../formats/sigma.ts';
 import { sigmaEvents, type SigmaLog } from '../formats/sigmalogs.ts';
 import { createRequire } from 'node:module';
@@ -213,7 +213,7 @@ export const triageTools = (reg: Registry): Tool[] => [
     run: async (a, c) => {
       const rules: { name: string; text: string }[] = [], ruleLimits: string[] = [];
       if (a.rules) rules.push({ name: 'default', text: a.rules });
-      if (a.file) { const f = c.session.path(a.file); if (!existsSync(f)) throw new InputError(`Not found: ${f}`); if (statSync(f).isDirectory()) { const w = walkDir(f, Infinity, (q) => /\.yara?$/i.test(q)); ruleLimits.push(...walkLimits(w, Infinity).map((s) => `rules: ${s}`)); for (const q of w.files) rules.push({ name: relative(f, q), text: readFileSync(q, 'utf8') }); } else rules.push({ name: f.split(/[\\/]/).pop()!, text: readFileSync(f, 'utf8') }); }
+      if (a.file) { const f = c.session.path(a.file), one = readTextOrFolder(f); if (one === null) { const w = walkDir(f, Infinity, (q) => /\.yara?$/i.test(q)); ruleLimits.push(...walkLimits(w, Infinity).map((s) => `rules: ${s}`)); for (const q of w.files) rules.push({ name: relative(f, q), text: readFileSync(q, 'utf8') }); } else rules.push({ name: f.split(/[\\/]/).pop()!, text: one }); }
       if (!rules.length) throw new InputError('Give rules or file.');
       if (!a.path) { const x = c.target(), r = yaraScan(rules, x.data, a.timeout * 1000); return { data: r.hits.length ? r.hits.map((h) => ({ ...h, patterns: h.patterns.map((m: any) => ({ ...m, address: x.isNative && x.program.fromFileOff(Number(m.offset)) >= 0 ? x.program.fmt(x.program.fromFileOff(Number(m.offset))) : '' })) })) : 'no rule matches', limits: [...ruleLimits, ...r.warnings.map((x) => `compilation warning: ${x}`)] }; }
       const root = c.session.path(a.path), out: any[] = [], unread: string[] = [], big: string[] = [], w = walkDir(root, a.max), l = w.files;
@@ -230,7 +230,7 @@ export const triageTools = (reg: Registry): Tool[] => [
       const x = c.target(), rules: SigmaRule[] = [], skipped: { file: string; reason: string }[] = [], limits: string[] = [];
       let pipes: Pipeline[] = [];
       if (a.pipeline?.length) {
-        const list = a.pipeline.map((p: string) => { const f = c.session.path(p); if (!existsSync(f) || statSync(f).isDirectory()) throw new InputError(`Pipeline not found: ${f}`); return { text: readFileSync(f, 'utf8'), file: f.split(/[\\/]/).pop()! }; });
+        const list = a.pipeline.map((p: string) => { const f = c.session.path(p), text = readTextOrFolder(f, 'Pipeline'); if (text === null) throw new InputError(`A pipeline is a file, not a folder: ${f}`); return { text, file: f.split(/[\\/]/).pop()! }; });
         try { pipes = compilePipelines(list); } catch (e: any) { throw new InputError(`Unreadable pipeline: ${e.message}`); }
       }
       if (a.rules) { const r = compileRules(a.rules, 'text', pipes); rules.push(...r.rules); skipped.push(...r.skipped); }

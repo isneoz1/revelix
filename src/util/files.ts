@@ -5,6 +5,7 @@ import { identify } from '../formats/identify.ts';
 import { inflateTolerant } from '../archive/codecs.ts';
 import { parsePlist, parseBplist } from '../formats/serial.ts';
 import { plural } from './cut.ts';
+import { InputError } from '../core/schema.ts';
 
 export const gunzipTolerant = (b: Buffer): Buffer => inflateTolerant(b, 'gzip');
 /**
@@ -15,11 +16,22 @@ export function readCapped(path: string, max: number): Buffer | null {
   const fd = openSync(path, 'r');
   try { return fstatSync(fd).size > max ? null : readFileSync(fd); } finally { closeSync(fd); }
 }
+/**
+ * Text of a file the user named, read in one step (no existence check before the read, so nothing can change in
+ * between); null if the path is a folder.
+ */
+export function readTextOrFolder(path: string, what = ''): string | null {
+  try { return readFileSync(path, 'utf8'); } catch (e: any) {
+    if (e?.code === 'EISDIR') return null;
+    if (e?.code === 'ENOENT') throw new InputError(`${what ? `${what} not found` : 'Not found'}: ${path}`);
+    throw e;
+  }
+}
 /** Text of a file, BOM removed, UTF-16 recognized. */
 export function readText(b: Buffer): string {
   if (b[0] === 0xff && b[1] === 0xfe) return b.toString('utf16le', 2);
   if (b[0] === 0xfe && b[1] === 0xff) return Buffer.from(b.subarray(2)).swap16().toString('utf16le');
-  return b.toString('utf8').replace(/^﻿/, '');
+  return b.toString('utf8').replace(/^\ufeff/, '');
 }
 export const parsePlistAny = (b: Buffer): any => (b.toString('latin1', 0, 6) === 'bplist' ? parseBplist(b) : parsePlist(b));
 

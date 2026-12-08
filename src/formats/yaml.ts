@@ -91,7 +91,7 @@ function splitKey(t: string): [string, string] | null {
 /** YAML documents of a text (the first “---” optional). */
 export function parseYaml(src: string): unknown[] {
   const docs: { lines: string[]; first: number }[] = [{ lines: [], first: 1 }];
-  src.replace(/^﻿/, '').split(/\r?\n/).forEach((l, i) => {
+  src.replace(/^\ufeff/, '').split(/\r?\n/).forEach((l, i) => {
     if (/^---(\s|$)/.test(l)) { docs.push({ lines: [], first: i + 2 }); const rest = l.slice(3).trim(); if (rest && !rest.startsWith('#')) throw new YamlError(`line ${i + 1}: value on the “---” line not supported`); return; }
     if (/^\.\.\.\s*$/.test(l)) return;
     if (/^%/.test(l)) return; // directive

@@ -125,7 +125,7 @@ export function auditdFields(line: string): Fields | null {
       if (m[4] !== undefined && k === 'msg') { pairs(m[4]); continue; }
       let v = m[3] ?? m[4] ?? m[5] ?? '';
       // Process arguments and titles written in hexadecimal (special characters): decoded, NUL → space
-      if (m[5] !== undefined && /^(a\d+|proctitle|cmd|comm|exe|name|cwd|data)$/.test(k) && /^([0-9A-F]{2})+$/.test(v)) { const t = Buffer.from(v, 'hex').toString('utf8'); if (/^[\x20-\x7e\x00\t\n -￿]*$/.test(t)) v = t.replace(/\0/g, ' ').trim(); }
+      if (m[5] !== undefined && /^(a\d+|proctitle|cmd|comm|exe|name|cwd|data)$/.test(k) && /^([0-9A-F]{2})+$/.test(v)) { const t = Buffer.from(v, 'hex').toString('utf8'); if (/^[\x20-\x7e\x00\t\n\u00a0-\uffff]*$/.test(t)) v = t.replace(/\0/g, ' ').trim(); }
       add(k, v);
     }
   };
@@ -286,7 +286,7 @@ function jsonProduct(o: Record<string, any>): Product | null {
   if (typeof o.apiVersion === 'string' && /^audit\.k8s\.io\//.test(o.apiVersion)) return { product: 'kubernetes', service: 'audit', name: 'Kubernetes audit' };
   if (typeof o.eventSource === 'string' && o.eventName !== undefined && (o.awsRegion !== undefined || o.eventVersion !== undefined || isMap(o.userIdentity))) return { product: 'aws', service: 'cloudtrail', name: 'AWS CloudTrail' };
   if (isMap(o.metadata) && /cloudtrail/i.test(String(o.metadata.product?.name ?? '')) && isMap(o.api)) return { product: 'aws', service: 'cloudtrail', name: 'AWS CloudTrail in the OCSF schema (Amazon Security Lake)', ocsf: true };
-  if ((isMap(o.protoPayload) && /AuditLog/.test(String(o.protoPayload['@type'] ?? ''))) || (typeof o.logName === 'string' && /cloudaudit\.googleapis\.com/.test(o.logName)) || Object.keys(o).some((k) => k.startsWith('data.protoPayload.') || k.startsWith('protoPayload.'))) {
+  if ((isMap(o.protoPayload) && /AuditLog/.test(String(o.protoPayload['@type'] ?? ''))) || (typeof o.logName === 'string' && /(?:^|\/)cloudaudit\.googleapis\.com(?:%2[Ff]|\/)/.test(o.logName)) || Object.keys(o).some((k) => k.startsWith('data.protoPayload.') || k.startsWith('protoPayload.'))) {
     // Native object or flat export (Splunk: “data.protoPayload.serviceName”); Workspace forwarded to Cloud Logging
     const s = String(o.protoPayload?.serviceName ?? o['protoPayload.serviceName'] ?? o['data.protoPayload.serviceName'] ?? '');
     return { product: 'gcp', service: /login\.googleapis/.test(s) ? 'google_workspace.login' : /admin\.googleapis/.test(s) ? 'google_workspace.admin' : 'gcp.audit', name: 'Google Cloud (audit log)' };

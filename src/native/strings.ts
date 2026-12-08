@@ -45,7 +45,7 @@ function utf8Ok(t: string): boolean {
   // Rejects random sequences: a majority of letters from the same alphabet or of ASCII is required.
   let ascii = 0, other = 0;
   for (const c of t) { if (c.charCodeAt(0) < 128) ascii++; else other++; }
-  return ascii >= other * 2 || (other >= 4 && /^[\p{L}\p{M}\p{N}\p{P}\p{Zs}\p{S}]+$/u.test(t) && !/[\u0080- -]/.test(t) && other >= ascii);
+  return ascii >= other * 2 || (other >= 4 && /^[\p{L}\p{M}\p{N}\p{P}\p{Zs}\p{S}]+$/u.test(t) && !/[\u0080-\u00a0-]/.test(t) && other >= ascii);
 }
 function scan16(b: Uint8Array, buf: Buffer, min: number, base: number, out: Str[], max: number, be: boolean) {
   const hi = be ? 0 : 1, lo = be ? 1 : 0, n = b.length - 1;
@@ -153,7 +153,7 @@ export function stringAt(p: Program, a: number, min = 2, max = 4096): { text: st
   for (; i < lim && d[i]; i++) { if (PRINT[d[i]]) continue; if (d[i] >= 0x80) { hi++; continue; } if (d[i] === 0x1b || d[i] === 7) continue; return null; }
   if (i >= d.length || d[i] !== 0 || i - o < min) return null;
   const text = Buffer.from(d.buffer, d.byteOffset + o, i - o).toString('utf8');
-  if (hi && text.includes('�')) return null;
+  if (hi && text.includes('\ufffd')) return null;
   return { text, enc: hi ? 'utf8' : 'ascii', bytes: i - o + 1 };
 }
 

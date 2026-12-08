@@ -83,7 +83,7 @@ export async function decompileClass(name: string, p: JavaProvider, o: JavaOpts 
     for (const f of bad.reverse()) {
       const l = locate(f);
       let body: string, how = 'fallback decompiler';
-      try { if (!l) throw new Error('method not found'); body = fallbackMethod(l.c, l.m, f.indent); body = body.replace(/\{/, '{ // rebuilt by the Revelix fallback decompiler'); } catch (e: any) { how = `bytecode only (${e.message})`; if (!l) continue; body = `${f.indent}${f.header}\n${l.c.asm(l.m).split('\n').map((x) => `${f.indent}    // ${x}`).join('\n')}\n${f.indent}}`; }
+      try { if (!l) throw new Error('method not found'); body = fallbackMethod(l.c, l.m, f.indent); const brace = body.indexOf('{'); if (brace >= 0) body = `${body.slice(0, brace + 1)} // rebuilt by the Revelix fallback decompiler${body.slice(brace + 1)}`; } catch (e: any) { how = `bytecode only (${e.message})`; if (!l) continue; body = `${f.indent}${f.header}\n${l.c.asm(l.m).split('\n').map((x) => `${f.indent}    // ${x}`).join('\n')}\n${f.indent}}`; }
       lines.splice(f.start, f.end - f.start + 1, ...body.split('\n'));
       failed.push({ method: f.header.replace(/\s*\{$/, ''), how });
     }

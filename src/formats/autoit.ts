@@ -291,12 +291,12 @@ export function autoitScript(b: Buffer, pe?: Pe): Packed | null {
     if (e.sub === '>>>AUTOIT SCRIPT<<<' && !e.error) {
       decompiled = au3Tokens(d);
       if (decompiled.error) anomalies.push(`decompilation stopped at line ${decompiled.lines + 1} of ${decompiled.declared}: ${decompiled.error}`);
-      const t = Buffer.from('﻿' + decompiled.text, 'utf8');
+      const t = Buffer.from('\ufeff' + decompiled.text, 'utf8');
       files.push({ path: 'script.au3', size: t.length, method: 'decompiled AutoIt tokens', read: () => t });
       if (decompiled.error) files.push({ path: 'script.tokens', size: d.length, method: 'raw tokens (incomplete decompilation)', read: () => d });
       script = decompiled.text; scriptName = e.name;
     } else if (e.sub === '>AUTOIT UNICODE SCRIPT<' || e.sub === '>AUTOIT SCRIPT<') {
-      const text = e.sub.includes('UNICODE') ? d.toString('utf16le').replace(/^﻿/, '') : d.toString('latin1');
+      const text = e.sub.includes('UNICODE') ? d.toString('utf16le').replace(/^\ufeff/, '') : d.toString('latin1');
       const t = Buffer.from(text, 'utf8');
       files.push({ path: 'script.au3', size: t.length, method: e.sub.includes('UNICODE') ? 'UTF-16 script rendered as UTF-8' : 'plain-text script', read: () => t });
       script = text; scriptName = e.name;

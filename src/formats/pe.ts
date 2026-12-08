@@ -338,7 +338,7 @@ export function peVersion(data: Uint8Array, pe: Pe): Record<string, string> {
 }
 export function peManifest(data: Uint8Array, pe: Pe): string | null {
   const r = pe.resources.find((x) => x.type === 'MANIFEST');
-  return r && r.off >= 0 ? Buffer.from(data.subarray(r.off, r.off + r.size)).toString('utf8').replace(/^﻿/, '') : null;
+  return r && r.off >= 0 ? Buffer.from(data.subarray(r.off, r.off + r.size)).toString('utf8').replace(/^\ufeff/, '') : null;
 }
 
 /** Flat memory image (without relocation). */

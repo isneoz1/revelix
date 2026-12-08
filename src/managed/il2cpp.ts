@@ -18,7 +18,7 @@ export class Il2Cpp {
     // Literals: {length, offset}; from v35 on, only the offset
     const ls = v >= 35 ? 4 : 8;
     for (let i = 0; (i + 1) * ls <= lit.size && i < 2_000_000; i++) { const p = lit.off + i * ls; let o: number, n: number; if (ls === 8) { n = b.readUInt32LE(p); o = b.readUInt32LE(p + 4); } else { o = b.readUInt32LE(p); n = (i + 2) * 4 <= lit.size ? b.readUInt32LE(p + 4) - o : 0; } if (o + n <= litData.size && n >= 0) this.literals.push(b.toString('utf8', litData.off + o, litData.off + o + n)); }
-    const ok = (nm: number) => nm < str.size && this.name(nm).length > 0 && /^[\x20-\x7e -￿]+$/.test(this.name(nm));
+    const ok = (nm: number) => nm < str.size && this.name(nm).length > 0 && /^[\x20-\x7e\u00a0-\uffff]+$/.test(this.name(nm));
     const guess = (s: { off: number; size: number; count: number }, sizes: number[], nameAt = 0): number => { if (s.count) return s.size / s.count; let best = sizes[0], bs = -1; for (const z of sizes) { if (s.size % z) continue; const n = Math.min(400, s.size / z); let sc = 0; for (let i = 0; i < n; i++) if (ok(b.readUInt32LE(s.off + i * z + nameAt))) sc++; const r = sc / Math.max(1, n); if (r > bs + 0.02) { bs = r; best = z; } } return best; };
     const tsz = guess(tdef, v >= 27 ? [88, 92, 84, 80] : [92, 100, 104, 88, 120, 112]);
     const msz = guess(meth, v >= 31 ? [36, 32, 34, 28] : v >= 27 ? [32, 36] : [32, 52, 56, 48]);

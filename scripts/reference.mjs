@@ -29,7 +29,7 @@ for (const [g, n] of Object.entries(GROUPS)) {
     const props = Object.entries(s.properties ?? {});
     if (props.length) {
       out.push('| Parameter | Type | Default | Description |', '|---|---|---|---|');
-      for (const [k, p] of props) out.push(`| \`${k}\`${req.has(k) ? ' *(required)*' : ''} | ${typ(p)} | ${p.default !== undefined ? '`' + JSON.stringify(p.default) + '`' : ''} | ${String(p.description ?? '').replace(/\|/g, '\\|')}${p.minimum !== undefined || p.maximum !== undefined ? ` (${[p.minimum !== undefined ? `min ${p.minimum}` : '', p.maximum !== undefined ? `max ${p.maximum}` : ''].filter(Boolean).join(', ')})` : ''} |`);
+      for (const [k, p] of props) out.push(`| \`${k}\`${req.has(k) ? ' *(required)*' : ''} | ${typ(p)} | ${p.default !== undefined ? '`' + JSON.stringify(p.default) + '`' : ''} | ${String(p.description ?? '').replace(/[\\|]/g, '\\$&')}${p.minimum !== undefined || p.maximum !== undefined ? ` (${[p.minimum !== undefined ? `min ${p.minimum}` : '', p.maximum !== undefined ? `max ${p.maximum}` : ''].filter(Boolean).join(', ')})` : ''} |`);
       out.push('');
     }
     const ex = props.filter(([k]) => k !== 'target').slice(0, 2).map(([k, p]) => (p.enum ? `--${k} ${p.default ?? p.enum[0]}` : req.has(k) ? `--${k} …` : '')).filter(Boolean).join(' ');

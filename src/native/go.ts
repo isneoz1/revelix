@@ -119,7 +119,7 @@ function readTab(p: Program, t: number): { funcs: GoFunc[]; files: string[]; tab
     const fi = first(pcfile);
     line = first(pcln);
     if (ver === '1.2') { if (fi > 0 && f12) file = str(t + p.num(f12 + fi * 4, 4)); } else if (fi >= 0) { const cu = p.num(h + 28, 4), x = p.num(cuTab + (cu + fi) * 4, 4) >>> 0; if (x !== 0xffffffff) file = str(fileTab + x); }
-    if (!name || !/^[\x20-\x7e·∕-￿]+$/.test(name)) { if (++bad > 50 && bad > n / 4) return null; continue; }
+    if (!name || !/^[\x20-\x7e·∕-\uffff]+$/.test(name)) { if (++bad > 50 && bad > n / 4) return null; continue; }
     files.add(file);
     funcs.push({ addr: a, end: end > a ? end : a, name, file, line: Math.max(0, line), args, pkg: goPackage(name) });
   }

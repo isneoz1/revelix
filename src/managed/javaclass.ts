@@ -134,7 +134,7 @@ export function mutf8(b: Buffer): string {
   for (let i = 0; i < b.length; i++) if (b[i] === 0 || b[i] >= 0x80) { ascii = false; break; }
   if (ascii) return b.toString('latin1');
   let s = '';
-  for (let i = 0; i < b.length;) { const a = b[i++]; if (a < 0x80) s += String.fromCharCode(a); else if ((a & 0xe0) === 0xc0) s += String.fromCharCode(((a & 0x1f) << 6) | (b[i++] & 0x3f)); else if ((a & 0xf0) === 0xe0) { s += String.fromCharCode(((a & 0xf) << 12) | ((b[i] & 0x3f) << 6) | (b[i + 1] & 0x3f)); i += 2; } else s += '�'; }
+  for (let i = 0; i < b.length;) { const a = b[i++]; if (a < 0x80) s += String.fromCharCode(a); else if ((a & 0xe0) === 0xc0) s += String.fromCharCode(((a & 0x1f) << 6) | (b[i++] & 0x3f)); else if ((a & 0xf0) === 0xe0) { s += String.fromCharCode(((a & 0xf) << 12) | ((b[i] & 0x3f) << 6) | (b[i + 1] & 0x3f)); i += 2; } else s += '\ufffd'; }
   return s;
 }
 export function toMutf8(s: string): Buffer { const o: number[] = []; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c > 0 && c < 0x80) o.push(c); else if (c < 0x800) o.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f)); else o.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f)); } return Buffer.from(o); }

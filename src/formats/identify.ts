@@ -196,7 +196,7 @@ function textKind(b: Uint8Array, ext: string): Ident {
   let ctl = 0;
   for (let i = 0; i < n; i++) { const c = b[i]; if (c === 0 || (c < 32 && c !== 9 && c !== 10 && c !== 13 && c !== 12 && c !== 27)) ctl++; }
   if (ctl > n * 0.01) return { type: 'data', category: 'unknown', desc: 'Binary data' };
-  const s = Buffer.from(b.buffer, b.byteOffset, n).toString('utf8').replace(/^﻿/, ''), t = s.trimStart();
+  const s = Buffer.from(b.buffer, b.byteOffset, n).toString('utf8').replace(/^\ufeff/, ''), t = s.trimStart();
   const T = (type: string, desc: string, category: Category = 'script'): Ident => ({ type, category, desc });
   if (/^\d{2,9}:/.test(t) && /\d+:(version|intercepted|client_conn|server_conn|request)[;,]/.test(s)) return T('mitm', 'mitmproxy capture', 'network');
   if (/"qlog_(version|format)"\s*:/.test(s.slice(0, 4000))) return T('qlog', 'QUIC / HTTP3 trace (qlog)', 'network');

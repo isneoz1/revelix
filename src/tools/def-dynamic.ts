@@ -38,10 +38,10 @@ export const dynamicTools: Tool[] = [
       for (const r of a.regs ?? []) { const [n, v] = r.split('='); if (!v) throw new InputError(`regs: expected form NAME=value (${r})`); try { e.setReg(n.trim(), argument(x, e, v.trim(), buffers)); } catch (q: any) { throw new InputError(q.message); } }
       if (args.length > e.conv.ints.length && !e.conv.stackArg && !e.conv.ints.length) throw new InputError('Unknown calling convention for this processor: pass the values through regs.');
       const until = a.until ? x.addr(a.until) : undefined, r = e.call(p.arch.cpu === 'arm' && x.analyzed && x.analysis.isThumb(at) ? at + 0 : at, args, { maxSteps: a.steps, trace: a.trace, until, signal: c.signal });
-      const bits = p.psize * 8, show = (ad: number, n: number) => { const b = e.readBytes(ad, Math.min(n, 4096)), z = b.indexOf(0), txt = Buffer.from(b.subarray(0, z < 0 ? b.length : z)).toString('utf8'); return `${hexdump(b, p.va(ad))}${/^[\x09\x0a\x0d\x20-\x7e -￿]{2,}$/.test(txt) ? `\n  text: ${JSON.stringify(txt)}` : ''}`; };
+      const bits = p.psize * 8, show = (ad: number, n: number) => { const b = e.readBytes(ad, Math.min(n, 4096)), z = b.indexOf(0), txt = Buffer.from(b.subarray(0, z < 0 ? b.length : z)).toString('utf8'); return `${hexdump(b, p.va(ad))}${/^[\x09\x0a\x0d\x20-\x7e\u00a0-\uffff]{2,}$/.test(txt) ? `\n  text: ${JSON.stringify(txt)}` : ''}`; };
       const lines = [`stop: ${r.stop}`, `instructions: ${r.steps}`, `${e.conv.ret || 'return'} = 0x${r.ret.toString(16)} (${BigInt.asIntN(bits, r.ret)})`];
       const ra = p.toOff(r.ret);
-      if (ra > 0xfff) { try { const s = e.cstr(ra, 400); if (s.length > 2 && /^[\x09\x0a\x0d\x20-\x7e -￿]+$/.test(s)) lines.push(`  text pointed to by the return value: ${JSON.stringify(s)}`); } catch { /* not a pointer */ } }
+      if (ra > 0xfff) { try { const s = e.cstr(ra, 400); if (s.length > 2 && /^[\x09\x0a\x0d\x20-\x7e\u00a0-\uffff]+$/.test(s)) lines.push(`  text pointed to by the return value: ${JSON.stringify(s)}`); } catch { /* not a pointer */ } }
       for (const b of buffers) lines.push(`\n${b.name} @ ${p.fmt(b.addr)} after execution:\n${show(b.addr, b.size)}`);
       for (const z of a.read ?? []) { const [q, n] = z.split(':'); lines.push(`\n${z} :\n${show(/^0x/.test(q) || /^\d/.test(q) ? p.toOff(BigInt(q)) : x.addr(q), Number(n) || 64)}`); }
       if (r.out) lines.push(`\nsimulated output:\n${r.out}`);

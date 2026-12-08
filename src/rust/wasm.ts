@@ -7,7 +7,7 @@ import { plural } from '../util/cut.ts';
 export interface WasmLoc { addr: number; file: string; line: number; col: number }
 export interface WasmRust { isRust: boolean; rustc?: string; commit?: string; crates: { name: string; version: string }[]; files: string[]; locs: Map<number, WasmLoc>; confidence: string[] }
 const memo = new WeakMap<Wasm, WasmRust>();
-const text = (w: Wasm, a: number, n: number): string | null => { const d = w.segAt(a); if (!d || a + n > d.offset + d.data.length) return null; const o = a - d.offset, b = d.data.subarray(o, o + n), t = b.toString('utf8'); return /�|[\0-\x08\x0e-\x1f]/.test(t) ? null : t; };
+const text = (w: Wasm, a: number, n: number): string | null => { const d = w.segAt(a); if (!d || a + n > d.offset + d.data.length) return null; const o = a - d.offset, b = d.data.subarray(o, o + n), t = b.toString('utf8'); return /\ufffd|[\0-\x08\x0e-\x1f]/.test(t) ? null : t; };
 export function wasmRust(w: Wasm): WasmRust {
   const hit = memo.get(w);
   if (hit) return hit;

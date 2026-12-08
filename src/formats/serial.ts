@@ -6,7 +6,7 @@ import { plural } from '../util/cut.ts';
 export class Uid { n: number; constructor(n: number) { this.n = n; } }
 export function parsePlist(b: Buffer): any {
   if (b.toString('latin1', 0, 6) === 'bplist') return parseBplist(b);
-  const t = b.toString('utf8').replace(/^﻿/, '');
+  const t = b.toString('utf8').replace(/^\ufeff/, '');
   if (/^\s*</.test(t)) return plistXml(t);
   return openStep(t);
 }
@@ -112,7 +112,7 @@ export function parseProto(b: Buffer, depth = 0): PbField[] | null {
     if (w === 0) { const v = vi(); if (v === null) return null; out.push({ n, wire: 0, value: v }); }
     else if (w === 1) { if (p + 8 > b.length) return null; out.push({ n, wire: 1, value: b.readBigUInt64LE(p), text: String(b.readDoubleLE(p)) }); p += 8; }
     else if (w === 5) { if (p + 4 > b.length) return null; out.push({ n, wire: 5, value: b.readUInt32LE(p), text: String(b.readFloatLE(p)) }); p += 4; }
-    else if (w === 2) { const l = vi(); if (l === null || p + Number(l) > b.length) return null; const d = b.subarray(p, p + Number(l)); p += Number(l); const f: PbField = { n, wire: 2, value: d }; const t = d.toString('utf8'), printable = d.length > 0 && !t.includes('�') && /^[\x09\x0a\x0d\x20-\x7e -￿]*$/.test(t); const sub = depth < 24 && d.length > 1 ? parseProto(d, depth + 1) : null; if (sub && sub.length && !(printable && d.length > 3 && sub.some((x) => x.n > 1000))) { if (!printable || sub.every((x) => x.n < 100)) f.sub = printable && /^[\w .,:/@+-]{4,}$/.test(t) ? undefined : sub; } if (printable) f.text = t; out.push(f); }
+    else if (w === 2) { const l = vi(); if (l === null || p + Number(l) > b.length) return null; const d = b.subarray(p, p + Number(l)); p += Number(l); const f: PbField = { n, wire: 2, value: d }; const t = d.toString('utf8'), printable = d.length > 0 && !t.includes('\ufffd') && /^[\x09\x0a\x0d\x20-\x7e\u00a0-\uffff]*$/.test(t); const sub = depth < 24 && d.length > 1 ? parseProto(d, depth + 1) : null; if (sub && sub.length && !(printable && d.length > 3 && sub.some((x) => x.n > 1000))) { if (!printable || sub.every((x) => x.n < 100)) f.sub = printable && /^[\w .,:/@+-]{4,}$/.test(t) ? undefined : sub; } if (printable) f.text = t; out.push(f); }
     else return null;
   }
   return out;
@@ -186,7 +186,7 @@ export function parseBencode(b: Buffer): any {
     const s = b.subarray(e + 1, e + 1 + n);
     p = e + 1 + n;
     const t = s.toString('utf8');
-    return t.includes('�') ? s : t;
+    return t.includes('\ufffd') ? s : t;
   };
   return val();
 }

@@ -109,7 +109,7 @@ function urlDecode(b: Buffer, plus: boolean): Buffer {
   }
   return Buffer.from(out);
 }
-const ENT: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'", nbsp: ' ' };
+const ENT: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'", nbsp: '\u00a0' };
 function unescape(b: Buffer): Buffer {
   // Work in latin1: each original byte is preserved; the decoded code points are rewritten in UTF-8.
   const u8 = (s: string) => Buffer.from(s, 'utf8').toString('latin1');

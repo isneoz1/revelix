@@ -481,7 +481,7 @@ export function burnBundle(b: Buffer, pe: Pe, openCab?: (d: Buffer) => { path: s
         Object.assign(info, burnManifest(md));
         // Content of the containers under their real names: SourcePath (name in the cabinet) → FilePath (installed name)
         const names = new Map<string, string>();
-        try { for (const n of walkXml(parseXml(md.toString('utf8').replace(/^﻿/, '')))) if (n.name === 'Payload' && n.attrs.SourcePath) names.set(n.attrs.SourcePath, n.attrs.FilePath ?? n.attrs.SourcePath); } catch { /* manifest already reported */ }
+        try { for (const n of walkXml(parseXml(md.toString('utf8').replace(/^\ufeff/, '')))) if (n.name === 'Payload' && n.attrs.SourcePath) names.set(n.attrs.SourcePath, n.attrs.FilePath ?? n.attrs.SourcePath); } catch { /* manifest already reported */ }
         let unnamed = 0;
         for (const c of containers) {
           if (!c.present) continue;
@@ -721,7 +721,7 @@ export function ps2exe(types: string[], resources: { name: string; read?: () => 
   // The script is the resource named like the input file: usually .ps1, otherwise the first textual resource
   let scripts = readable.filter((r) => /\.ps1$/i.test(r.name)), guessed = false;
   if (!scripts.length && readable.length) {
-    const text = readable.filter((r) => { const d = r.read!(); return d.length > 0 && printable(d.toString('utf8', 0, Math.min(d.length, 2048)).replace(/^﻿/, '')); });
+    const text = readable.filter((r) => { const d = r.read!(); return d.length > 0 && printable(d.toString('utf8', 0, Math.min(d.length, 2048)).replace(/^\ufeff/, '')); });
     if (text.length) { scripts = [text[0]]; guessed = true; anomalies.push(`no .ps1 resource: script assumed to be “${text[0].name}” (first textual resource)`); }
   }
   for (const r of scripts) { const d = r.read!(); files.push({ path: `script/${safe(r.name)}`, size: d.length, method: guessed ? 'resource assumed to be the script' : undefined, read: () => d }); }
@@ -741,7 +741,7 @@ export function ps2exe(types: string[], resources: { name: string; read?: () => 
     embedded.push({ resource: r.name, size: d.length, ...(repository && /[\\/%]/.test(repository) ? { repository } : {}) });
   }
   const scriptFiles = files.filter((f) => f.path.startsWith('script/'));
-  const first = scriptFiles.length ? scriptFiles[0].read().toString('utf8').replace(/^﻿/, '') : '';
+  const first = scriptFiles.length ? scriptFiles[0].read().toString('utf8').replace(/^\ufeff/, '') : '';
   const v = hints.version ?? {};
   const info = {
     format: 'compiled PowerShell script (PS2EXE)', generation: modern ? 'PS2EXE (MScholtes, ModuleNameSpace.MainApp)' : 'original PS2EXE (Ingo Karstein, ik.PowerShell)',

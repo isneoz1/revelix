@@ -35,8 +35,8 @@ export class Ppdb {
     for (let i = 1; i <= this.#rows[0x36]; i++) { const [mn, ko] = this.#sc(0x36, i); this.#state.set(mn, ko); }
     for (let i = 1; i <= this.#rows[0x37]; i++) {
       const [par, kind, val] = this.#sc(0x37, i), k = CDI[this.guid(kind)], d = this.blob(val), tag = par & 31, row = par >>> 5;
-      if (k === 'sourcelink') { try { this.sourceLink = JSON.parse(d.toString('utf8').replace(/^﻿/, '')); } catch { this.notes.push('unreadable Source Link'); } }
-      else if (k === 'source' && tag === 22 && this.docs[row - 1]) { const f = d.readInt32LE(0); this.docs[row - 1].source = () => (f > 0 ? inflateRawSync(d.subarray(4), { maxOutputLength: Math.max(f, 1) + 16 }) : d.subarray(4)).toString('utf8').replace(/^﻿/, ''); }
+      if (k === 'sourcelink') { try { this.sourceLink = JSON.parse(d.toString('utf8').replace(/^\ufeff/, '')); } catch { this.notes.push('unreadable Source Link'); } }
+      else if (k === 'source' && tag === 22 && this.docs[row - 1]) { const f = d.readInt32LE(0); this.docs[row - 1].source = () => (f > 0 ? inflateRawSync(d.subarray(4), { maxOutputLength: Math.max(f, 1) + 16 }) : d.subarray(4)).toString('utf8').replace(/^\ufeff/, ''); }
       else if (k === 'options') { const l = d.toString('utf8').split('\0'); for (let j = 0; j + 1 < l.length; j += 2) if (l[j]) this.options[l[j]] = l[j + 1]; }
     }
   }

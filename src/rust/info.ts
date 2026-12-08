@@ -39,7 +39,7 @@ export function sourceOf(file: string, line = 0, col = 0): SourceRef {
   return { file: f, line, col, origin: 'project', crate: 'crate', module: ['crate', m ? mod(m[1]) : mod(f.replace(/\.rs$/, '').split('/').slice(-2).join('/'))].filter(Boolean).join('::') };
 }
 
-const TXT = /^[\x20-\x7e\t\n\r -￿]*$/;
+const TXT = /^[\x20-\x7e\t\n\r\u00a0-\uffff]*$/;
 /** Reads a &str slice (pointer, length) from a text address. */
 export function strSlice(p: Program, a: number, len: number): string | null {
   if (len <= 0 || len > 65536) return null;
@@ -48,7 +48,7 @@ export function strSlice(p: Program, a: number, len: number): string | null {
   const b = p.read(a, len);
   if (!b || b.length < len) return null;
   const t = Buffer.from(b).toString('utf8');
-  if (t.includes('�') || !TXT.test(t)) return null;
+  if (t.includes('\ufffd') || !TXT.test(t)) return null;
   return t;
 }
 

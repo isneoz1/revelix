@@ -26,7 +26,7 @@ function scriptText(b: Buffer): string {
   if (b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) return b.subarray(3).toString('utf8');
   if (b.length >= 4 && b[1] === 0 && b[3] === 0 && b[0] !== 0) return b.toString('utf16le');
   const u = b.toString('utf8');
-  return u.includes('�') ? b.toString('latin1') : u;
+  return u.includes('\ufffd') ? b.toString('latin1') : u;
 }
 /** VBA macros of an Office document (OLE2 or OOXML), or null. */
 function macros(x: Target): string | null {
@@ -61,7 +61,7 @@ function source(a: any, c: Ctx): { buf: Buffer; from: string; x?: Target; cut?: 
 function view(b: Buffer, as: string, limit: number): any {
   const part = b.subarray(0, limit), more = b.length > limit ? `\n… (${b.length - limit} more bytes; limit=… to see more)` : '';
   let mode = as;
-  if (mode === 'auto') { const s = b.subarray(0, 65536); mode = s.length && printable(s) > 0.92 && !s.toString('utf8').includes('�') ? 'text' : 'hex'; }
+  if (mode === 'auto') { const s = b.subarray(0, 65536); mode = s.length && printable(s) > 0.92 && !s.toString('utf8').includes('\ufffd') ? 'text' : 'hex'; }
   if (mode === 'text') return part.toString('utf8') + more;
   if (mode === 'base64') return part.toString('base64') + more;
   if (mode === 'strings') { const l = scanStrings(b, { min: 4, utf16: true, max: 500 }); return l.length ? l.map((s) => ({ offset: '0x' + s.off.toString(16), encoding: s.enc, text: s.text.slice(0, 200) })) : 'no string'; }
