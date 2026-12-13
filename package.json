@@ -71,10 +71,10 @@
     "astring": "^1.9.0",
     "evmole": "0.10.1",
     "iced-x86": "1.22.0",
-    "z3-solver": "5.4.1"
+    "z3-solver": "5.5.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
     "fast-check": "^4.11.0",
     "typescript": "^7.0.2"
