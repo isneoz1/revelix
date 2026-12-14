@@ -2,7 +2,7 @@
 
 All notable changes. Versions follow [semantic versioning](https://semver.org).
 
-## 3.0.0 — 2026-12-08
+## 3.0.0 — 2026-12-14
 
 **Everything in English, packed applications unpacked, Sigma hunting.** Tool output and JSON keys, messages, errors and stated limits, the web interface, the command line, tool and parameter descriptions, the MCP server instructions, the documentation, the tests and the scripts are now in English — output keys and values change, hence the new major version. Every list, text or walk a tool shortens now says what it left out. This release also brings what was prepared as 2.5: **applications packed into a single executable** — JavaScript runtimes, .NET, AutoIt, AutoHotkey, PowerShell — and **installers** (Inno Setup, WiX Burn), recognized by their structure, described and extracted, with every size checked and every failed check said; each reader follows the packer's own source code and was verified on public real files. And a new tool, **`sigma`**, hunts through logs offline with Sigma rules (136 tools, 50 in the default MCP profile).
 
