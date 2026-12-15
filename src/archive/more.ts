@@ -7,6 +7,7 @@ import { lzfse, isLzfse } from './lzfse.ts';
 import { crc16, crc32 } from './crc.ts';
 import { parseXml, child, childrenOf, type XNode } from '../util/xml.ts';
 import type { Archive, Entry } from './archive.ts';
+import { cutTail } from '../util/scan.ts';
 
 const none = () => Buffer.alloc(0);
 // ---------- lzip, lzop ----------
@@ -241,7 +242,7 @@ export function warc(b: Buffer): Archive {
     const h = Object.fromEntries(b.toString('utf8', p, e).split('\r\n').slice(1).map((l) => [l.slice(0, l.indexOf(':')).toLowerCase(), l.slice(l.indexOf(':') + 1).trim()])), len = Number(h['content-length'] ?? 0), at = e + 4, type = h['warc-type'] ?? '?';
     let from = at;
     if (type === 'response' && b.toString('latin1', at, at + 5) === 'HTTP/') { const x = b.indexOf('\r\n\r\n', at, 'latin1'); if (x > 0 && x < at + len) from = x + 4; }
-    const uri = (h['warc-target-uri'] ?? `record${n}`).replace(/^<|>$/g, '').replace(/^\w+:\/\//, '').replace(/[?#].*$/, '');
+    const uri = cutTail((h['warc-target-uri'] ?? `record${n}`).replace(/^<|>$/g, '').replace(/^\w+:\/\//, ''), ['?', '#']);
     entries.push({ path: `${type}/${uri.replace(/\/$/, '/index')}`, size: at + len - from, method: h['content-type'], read: () => b.subarray(from, at + len) });
     p = b.indexOf('WARC/', at + len, 'latin1');
   }

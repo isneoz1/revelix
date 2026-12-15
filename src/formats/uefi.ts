@@ -72,7 +72,7 @@ export class Uefi {
       const size = b.readUInt32LE(p + 16);
       // EDK2 store header: format 0x5A (formatted), state 0xFE (healthy)
       this.stores.push({ off: p, size, auth, format: b[p + 20] === 0x5a ? 'formatted' : `0x${b[p + 20].toString(16)}`, state: b[p + 21] === 0xfe ? 'healthy' : b[p + 21] === 0xff ? 'empty' : `0x${b[p + 21].toString(16)}` });
-      for (let q = p + 28, e = Math.min(b.length, p + size); q + 32 <= e;) { if (b.readUInt16LE(q) !== 0x55aa) break; const st = b[q + 2], at = b.readUInt32LE(q + 4), h = auth ? 60 : 32, ns = b.readUInt32LE(q + (auth ? 36 : 8)), ds = b.readUInt32LE(q + (auth ? 40 : 12)), vg = guid(b, q + (auth ? 44 : 16)); if (ns > 4096 || ds > e - q) break; this.vars.push({ name: b.toString('utf16le', q + h, q + h + ns).replace(/\0+$/, ''), guid: vg, size: ds, attrs: vattr(at), data: b.subarray(q + h + ns, q + h + ns + ds), state: varState(st) }); q = (q + h + ns + ds + 3) & ~3; }
+      for (let q = p + 28, e = Math.min(b.length, p + size); q + 32 <= e;) { if (b.readUInt16LE(q) !== 0x55aa) break; const st = b[q + 2], at = b.readUInt32LE(q + 4), h = auth ? 60 : 32, ns = b.readUInt32LE(q + (auth ? 36 : 8)), ds = b.readUInt32LE(q + (auth ? 40 : 12)), vg = guid(b, q + (auth ? 44 : 16)); if (ns > 4096 || ds > e - q) break; this.vars.push({ name: b.toString('utf16le', q + h, q + h + ns).replace(/(?<!\0)\0+$/, ''), guid: vg, size: ds, attrs: vattr(at), data: b.subarray(q + h + ns, q + h + ns + ds), state: varState(st) }); q = (q + h + ns + ds + 3) & ~3; }
       p += Math.max(0, size - 4);
     }
     this.#nvar(b);

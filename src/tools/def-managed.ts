@@ -290,7 +290,7 @@ async function pyinstaller(x: Target, c: Ctx, a: any): Promise<any> {
   const pkgLen = b.readUInt32BE(at + 8), tocPos = b.readUInt32BE(at + 12), tocLen = b.readUInt32BE(at + 16), pv = b.readUInt32BE(at + 20);
   const tail = b.length >= at + 88 && /python/i.test(b.toString('latin1', at + 24, at + 88)) ? 88 : 24, start = at + tail - pkgLen, ver = pv >= 100 ? `${Math.floor(pv / 100)}.${pv % 100}` : `${Math.floor(pv / 10)}.${pv % 10}`;
   const toc: { name: string; type: string; off: number; clen: number; len: number; comp: boolean }[] = [];
-  for (let p = start + tocPos, e = p + tocLen; p + 18 <= e;) { const n = b.readUInt32BE(p); if (n < 18) break; toc.push({ off: start + b.readUInt32BE(p + 4), clen: b.readUInt32BE(p + 8), len: b.readUInt32BE(p + 12), comp: b[p + 16] === 1, type: String.fromCharCode(b[p + 17]), name: b.toString('utf8', p + 18, p + n).replace(/\0+$/, '') }); p += n; }
+  for (let p = start + tocPos, e = p + tocLen; p + 18 <= e;) { const n = b.readUInt32BE(p); if (n < 18) break; toc.push({ off: start + b.readUInt32BE(p + 4), clen: b.readUInt32BE(p + 8), len: b.readUInt32BE(p + 12), comp: b[p + 16] === 1, type: String.fromCharCode(b[p + 17]), name: b.toString('utf8', p + 18, p + n).replace(/(?<!\0)\0+$/, '') }); p += n; }
   const read = (e: (typeof toc)[0]) => { const d = b.subarray(e.off, e.off + e.clen); return e.comp ? inflateSync(d) : d; };
   const pyz: { name: string; off: number; len: number; pkg: boolean }[] = [];
   let zb: Buffer = Buffer.alloc(0), pyzErr = '';

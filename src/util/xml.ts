@@ -21,8 +21,40 @@ export function unescapeXml(s: string): string {
 export function escapeXml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }
+/**
+ * Each text between `open` and the next `close` (both left out), left to right, in one pass. A lazy expression
+ * (open[\s\S]*?close) would read the rest of the text again for every `open` left without its `close`; here, once a
+ * `close` is missing, no later block can end either and the scan stops.
+ */
+export function* blocks(s: string, open: string, close: string): Generator<string> {
+  for (let a = s.indexOf(open); a >= 0; ) {
+    const e = s.indexOf(close, a + open.length);
+    if (e < 0) return;
+    yield s.slice(a + open.length, e);
+    a = s.indexOf(open, e + close.length);
+  }
+}
+/** Text with every tag (“<” up to the next “>”) replaced by `by`, in one pass: a regular expression would rescan a long run of “<” without “>” once per character. */
+export function stripTags(s: string, by = ' '): string {
+  let out = '', p = 0;
+  for (let lt = s.indexOf('<'); lt >= 0; ) {
+    const gt = s.indexOf('>', lt + 1);
+    if (gt < 0) break;
+    if (gt === lt + 1) { lt = s.indexOf('<', lt + 1); continue; } // “<>” is not a tag (/<[^>]+>/ needs one character)
+    out += s.slice(p, lt) + by;
+    p = gt + 1;
+    lt = s.indexOf('<', p);
+  }
+  return out + s.slice(p);
+}
 
+/** The root element of a document (its first top-level element), or the “#document” node when it has none. */
 export function parseXml(src: string, maxNodes = 2_000_000): XNode {
+  const root = parseXmlDocument(src, maxNodes);
+  return root.children.find((c) => c.name) ?? root;
+}
+/** The whole document: a “#document” node holding every top-level element (a fragment may have several). */
+export function parseXmlDocument(src: string, maxNodes = 2_000_000): XNode {
   if (src.charCodeAt(0) === 0xfeff) src = src.slice(1);
   const root: XNode = { name: '#document', attrs: {}, children: [], text: '' };
   const stack: XNode[] = [root];
@@ -77,7 +109,7 @@ export function parseXml(src: string, maxNodes = 2_000_000): XNode {
     if (!selfClose) stack.push(node);
     i = j;
   }
-  return root.children.find((c) => c.name) ?? root;
+  return root;
 }
 
 export const child = (n: XNode | undefined, name: string): XNode | undefined => n?.children.find((c) => c.name === name);

@@ -2,6 +2,7 @@
 import * as C from './codecs.ts';
 import { Lzx, xpressHuff } from './lz.ts';
 import type { Archive, Entry } from './archive.ts';
+import { WalkGaps } from './walk.ts';
 import { plural } from '../util/cut.ts';
 
 const none = () => Buffer.alloc(0), LIM = 2 ** 31 - 4096, n64 = (b: Buffer, o: number, le = true) => Number(le ? b.readBigUInt64LE(o) : b.readBigUInt64BE(o));
@@ -205,8 +206,12 @@ export function wim(b: Buffer): Archive {
     let m: Buffer;
     try { m = read(mr); } catch (e: any) { notes.push(`image ${ix + 1}: ${e.message}`); return; }
     const sec = m.readUInt32LE(0), root = (Math.max(8, sec) + 7) & ~7, pre = metas.length > 1 ? `image${ix + 1}/` : '';
+    const wg = new WalkGaps(100), seen = new Set<number>();
+    let long = 0;
     const walk = (p: number, path: string, d: number): void => {
-      for (let g = 0; g < 500_000 && d < 100 && p + 8 <= m.length; g++) {
+      if (!wg.enter(d) || wg.again(seen, p)) return;
+      let g = 0;
+      for (; g < 500_000 && p + 8 <= m.length; g++) {
         const len = n64(m, p);
         if (!len) break;
         const attr = m.readUInt32LE(p + 8), sub = n64(m, p + 16), hash = m.toString('hex', p + 64, p + 84), ns = m.readUInt16LE(p + 96), nl = m.readUInt16LE(p + 100), name = m.toString('utf16le', p + 102, p + 102 + nl), q = path ? `${path}/${name}` : name;
@@ -216,8 +221,11 @@ export function wim(b: Buffer): Archive {
         else if (sub) walk(sub, path, d + 1);
         p = end;
       }
+      if (g >= 500_000) long++;
     };
     walk(root, '', 0);
+    for (const n of wg.notes()) notes.unshift(`${pre || 'image: '}${n}`);
+    if (long) notes.unshift(`${pre || 'image: '}${plural(long, 'directory', 'directories')} with more than 500,000 entries: the rest not listed`);
   });
   try { const x = read(xmlR).toString('utf16le'); for (const t of x.matchAll(/<NAME>([^<]+)<\/NAME>/g)) notes.push(t[1]); } catch { /* description missing */ }
   return { type: 'wim', entries, notes: [comp, ...notes.slice(0, 100), ...(notes.length > 100 ? [`${plural(notes.length - 100, 'more note')} not shown`] : [])] };

@@ -8,6 +8,7 @@ import type { Program } from '../native/program.ts';
 import type { Analysis, Func } from '../native/analyze.ts';
 import { XK } from '../native/analyze.ts';
 import { demangle } from '../native/demangle.ts';
+import { cutTail } from '../util/scan.ts';
 
 export interface RustLoc { addr: number; file: string; line: number; col: number }
 export interface SourceRef { file: string; line: number; col: number; origin: 'project' | 'dependency' | 'std'; crate: string; version?: string; module: string }
@@ -145,7 +146,7 @@ function attribute(p: Program, an: Analysis, info: RustInfo) {
     const root = d.replace(/^<+/, '').replace(/^(?:&|mut |dyn |\*const |\*mut |\[|\()+/, '').split(/::|<| |>/)[0];
     const std = /^(core|alloc|std|compiler_builtins|hashbrown|rustc_demangle|addr2line|gimli|object|miniz_oxide|panic_unwind|memchr)$/.test(root);
     const crate = info.crates.find((c) => c.name.replace(/-/g, '_') === root);
-    info.funcs.set(f.addr, { primary: { file: '', line: 0, col: 0, origin: std ? 'std' : crate ? 'dependency' : 'project', crate: root, version: crate?.version, module: d.replace(/<.*$/, '').split('::').slice(0, -1).join('::') || root }, refs: [], deduced: false });
+    info.funcs.set(f.addr, { primary: { file: '', line: 0, col: 0, origin: std ? 'std' : crate ? 'dependency' : 'project', crate: root, version: crate?.version, module: cutTail(d, '<').split('::').slice(0, -1).join('::') || root }, refs: [], deduced: false });
   }
   // Neighborhood: between two functions of the same crate, the same origin is proposed.
   const list = an.list;

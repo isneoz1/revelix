@@ -39,7 +39,7 @@ const readBundle = (p: string): any => { try { return JSON.parse(readFileSync(p,
 
 export const controlTools = (reg: Registry): Tool[] => [
   {
-    name: 'settings', group: 'session', title: 'Settings', desc: 'Persistent settings: parallel processes, result length, analysis time, memory, MCP profile, symbol servers. Permissions (execution, network, device, writing) only change through “revelix policy”.',
+    name: 'settings', group: 'session', title: 'Settings', desc: 'Persistent settings: parallel processes, result length, analysis time, memory, MCP profile, symbol servers. Permissions (execution, network, device, writing) only change through “opsis policy”.',
     input: { action: t.oneOf(['list', 'set', 'reset'] as const, 'action', { def: 'list' }), key: t.str('setting'), value: t.str('value (set)') },
     run: (a) => {
       if (a.action === 'list') return { data: listSettings(), noEvidence: true };
@@ -49,15 +49,15 @@ export const controlTools = (reg: Registry): Tool[] => [
   },
   {
     name: 'forget', group: 'knowledge', title: 'Erase knowledge', writes: true, desc: 'Erases from the local database the evidence, annotations, questions, signatures or caches of a target (or of all targets). Without confirm=true, only shows what would be erased. The target itself is never touched.',
-    input: { target: TARGET, what: t.oneOf(['evidence', 'notes', 'unknowns', 'signatures', 'journal', 'cache', 'all'] as const, 'what to erase', { def: 'evidence' }), everything: t.bool('all targets', { def: false }), older_days: t.int('only what is older than n days (evidence, cache, questions, annotations)'), confirm: t.bool('erase for good', { def: false }) },
+    input: { target: TARGET, what: t.oneOf(['evidence', 'notes', 'unknowns', 'signatures', 'cache', 'all'] as const, 'what to erase', { def: 'evidence' }), everything: t.bool('all targets', { def: false }), older_days: t.int('only what is older than n days (evidence, cache, questions, annotations)'), confirm: t.bool('erase for good', { def: false }) },
     run: (a, c) => {
       const d = c.session.db.raw, sha = a.everything ? undefined : c.target().sha256, before = a.older_days !== undefined ? Date.now() - a.older_days * 864e5 : undefined;
-      const TABLES: Record<string, string[]> = { evidence: ['evidence'], notes: ['notes', 'history'], unknowns: ['unknowns'], signatures: ['feats'], journal: ['journal'], cache: ['cache'], all: ['evidence', 'notes', 'history', 'unknowns', 'feats', 'journal', 'cache'] };
+      const TABLES: Record<string, string[]> = { evidence: ['evidence'], notes: ['notes', 'history'], unknowns: ['unknowns'], signatures: ['feats'], cache: ['cache'], all: ['evidence', 'notes', 'history', 'unknowns', 'feats', 'cache'] };
       const res: any[] = [];
       for (const tb of TABLES[a.what]) {
         const w: string[] = [], p: any[] = [];
         if (sha && tb !== 'cache') { w.push('sha=?'); p.push(sha); }
-        if (before !== undefined && !['feats', 'journal'].includes(tb)) { w.push('ts<?'); p.push(before); }
+        if (before !== undefined && tb !== 'feats') { w.push('ts<?'); p.push(before); }
         const q = w.length ? ` WHERE ${w.join(' AND ')}` : '', n = Number((d.prepare(`SELECT count(*) AS n FROM ${tb}${q}`).get(...p) as any).n);
         if (a.confirm && n) d.prepare(`DELETE FROM ${tb}${q}`).run(...p);
         res.push({ table: tb, lines: n, state: a.confirm ? 'erased' : 'would be erased' });

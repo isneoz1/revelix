@@ -4,7 +4,7 @@
 // nothing is executed. The decompiled script, the files added by FileInstall and the binaries written in hexadecimal
 // in the script are rendered; every failed check is stated.
 import { adler32 } from '../archive/crc.ts';
-import { hex } from '../util/bin.ts';
+import { filetime as fileTimeText, hex } from '../util/bin.ts';
 import { AU3_KEYWORDS, AU3_FUNCTIONS, AU3_MACROS } from './autoittab.ts';
 import type { Pe } from './pe.ts';
 import type { Packed, PackedFile } from './packed.ts';
@@ -221,7 +221,8 @@ export function au3Tokens(d: Buffer): { text: string; lines: number; declared: n
 
 // ───── Container ─────
 interface Au3Entry { sub: string; name: string; compressed: boolean; size: number; stored: number; crcOk?: boolean; created?: string; modified?: string; data?: Buffer; error?: string; kind?: string }
-const filetime = (hi: number, lo: number) => { const t = hi * 4294967296 + lo; if (!t) return undefined; const ms = t / 10000 - 11644473600000; const d = new Date(ms); return Number.isNaN(d.getTime()) || ms < 0 ? undefined : d.toISOString().replace(/\.000Z$/, 'Z'); };
+/** FILETIME from its two halves, with its 100-ns fraction; none before 1970 (not a time an AutoIt compiler wrote). */
+const filetime = (hi: number, lo: number) => { const t = (BigInt(hi >>> 0) << 32n) | BigInt(lo >>> 0); return t >= 116_444_736_000_000_000n ? fileTimeText(t) : undefined; };
 /** Encrypted “FILE” entries that follow the header (16 check bytes for EA05, then the files). */
 function au3Entries(d: Buffer, start: number, K: Keys, checksum: number, jb = false): { entries: Au3Entry[]; anomalies: string[] } {
   const entries: Au3Entry[] = [], anomalies: string[] = [];

@@ -57,7 +57,7 @@ export const firmwareTools: Tool[] = [
             if (given === undefined) limits.push(`load base ${hex(base)} ${x.isNative && x.program.imageBase ? 'taken from the open target' : 'assumed from the handler addresses'} (base= to force it)`);
             if (view === 'riscv') { const r = riscvVectors(b, { base, offset: off, slots: a.slots }); return { data: r, limits: [...limits, ...r.anomalies], next: ['open', 'cpu_guess'] }; }
             let names: Map<number, string> | undefined;
-            if (a.svd) { const f = c.session.path(a.svd); if (!existsSync(f)) throw new InputError(`SVD file not found: ${f}`); names = svdInterrupts(readFileSync(f, 'utf8')); if (!names.size) limits.push('SVD file without any declared interrupt'); }
+            if (a.svd) { const f = c.session.path(a.svd); if (!existsSync(f)) throw new InputError(`SVD file not found: ${f}`); const sv = svdInterrupts(readFileSync(f, 'utf8')); names = sv; if (!sv.size) limits.push('SVD file without any declared interrupt'); if (sv.skipped) limits.push(`${sv.skipped} interrupts of the SVD file beyond the first 200,000 not read`); }
             const r = armVectors(b, { base, offset: off, profile: a.profile as ArmProfile | 'auto', irqNames: names });
             return { data: r, limits: [...limits, ...r.anomalies], next: [`open lang=ARM:LE:32:Cortex base=${hex(base)}`, 'cpu_guess'] };
           }

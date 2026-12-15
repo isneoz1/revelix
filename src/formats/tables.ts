@@ -1,5 +1,5 @@
 // Columnar or record-based data files: Parquet, Avro, ORC, Arrow, LevelDB, ESE (Windows), HDF5.
-import { Bin } from '../util/bin.ts';
+import { Bin, filetime } from '../util/bin.ts';
 import { cutList, cutText, plural } from '../util/cut.ts';
 import { parseProto, type PbField } from './serial.ts';
 import { CodecError, brotli, bunzip2, gunzip, inflate, inflateRaw, lz4Block, snappy, xz, zstd } from '../archive/codecs.ts';
@@ -7,7 +7,7 @@ import { xpressHuff } from '../archive/lz.ts';
 
 const L = (b: Buffer, o: number, n: number) => b.toString('latin1', o, Math.min(b.length, o + n));
 const iso = (ms: number) => { try { return new Date(ms).toISOString(); } catch { return String(ms); } };
-const show = (v: any): any => (Buffer.isBuffer(v) ? (v.length && /^[\x09\x0a\x0d\x20-\x7e\u00a0-\uffff]*$/.test(v.toString('utf8')) ? v.toString('utf8').slice(0, 500) : v.length > 40 ? `${v.toString('hex', 0, 40)}… (${plural(v.length, 'byte')})` : v.toString('hex')) : typeof v === 'bigint' ? (v >= -(2n ** 53n) && v <= 2n ** 53n ? Number(v) : v.toString()) : v);
+const show = (v: any): any => (Buffer.isBuffer(v) ? (v.length && /^[\x09\x0a\x0d\x20-\x7e\u00a0-\uffff]*$/.test(v.toString('utf8')) ? cutText(v.toString('utf8'), 500) : v.length > 40 ? `${v.toString('hex', 0, 40)}… (${plural(v.length, 'byte')})` : v.toString('hex')) : typeof v === 'bigint' ? (v >= -(2n ** 53n) && v <= 2n ** 53n ? Number(v) : v.toString()) : v);
 
 // ---------- Thrift compact, RLE ----------
 class Thrift {
@@ -227,6 +227,9 @@ export class Fb {
   vec(i: number): { at: number; n: number } { const p = this.f(i); if (!p) return { at: 0, n: 0 }; const q = p + this.b.readUInt32LE(p); return { at: q + 4, n: this.b.readUInt32LE(q) }; }
   tabs(i: number): Fb[] { const v = this.vec(i); return Array.from({ length: Math.min(v.n, 1e6) }, (_, k) => { const p = v.at + k * 4; return new Fb(this.b, p + this.b.readUInt32LE(p)); }); }
   ints(i: number): number[] { const v = this.vec(i); return Array.from({ length: Math.min(v.n, 1e6) }, (_, k) => this.b.readInt32LE(v.at + k * 4)); }
+  longs(i: number): number[] { const v = this.vec(i); return Array.from({ length: Math.min(v.n, 1e6) }, (_, k) => Number(this.b.readBigInt64LE(v.at + k * 8))); }
+  /** A vector of strings. */
+  vstrs(i: number): string[] { const v = this.vec(i); return Array.from({ length: Math.min(v.n, 1e6) }, (_, k) => { const p = v.at + k * 4, q = p + this.b.readUInt32LE(p), n = this.b.readUInt32LE(q); return this.b.toString('utf8', q + 4, q + 4 + n); }); }
 }
 const AT = ['', 'null', 'int', 'float', 'binary', 'utf8', 'bool', 'decimal', 'date', 'time', 'timestamp', 'interval', 'list', 'struct', 'union', 'fixed_size_binary', 'fixed_size_list', 'map', 'duration', 'large_binary', 'large_utf8', 'large_list', 'run_end_encoded', 'binary_view', 'utf8_view', 'list_view', 'large_list_view'];
 export function arrow(b: Buffer, rows = 20): any {
@@ -316,19 +319,20 @@ export class Ese {
   static SIZE: Record<number, number> = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 4, 7: 8, 8: 8, 14: 4, 15: 8, 16: 16, 17: 2 };
   val(d: Buffer, t: number): any {
     if (!d.length) return null;
-    switch (t) { case 1: return d[0] !== 0; case 2: return d[0]; case 3: return d.readInt16LE(0); case 4: return d.readInt32LE(0); case 5: case 15: return show(d.readBigInt64LE(0)); case 6: return d.readFloatLE(0); case 7: return d.readDoubleLE(0); case 8: { const v = d.readDoubleLE(0); return v > 1 && v < 110000 ? iso((v - 25569) * 864e5) : (() => { const ft = Number(d.readBigUInt64LE(0) / 10000n) - 11644473600000; return ft > 0 && ft < 4e12 ? iso(ft) : v; })(); } case 14: return d.readUInt32LE(0); case 16: return new Bin(d).guid(0); case 17: return d.readUInt16LE(0); case 10: case 12: return d.length % 2 === 0 && d.length > 1 && d[1] === 0 ? d.toString('utf16le').replace(/\0+$/, '') : d.toString('utf8').replace(/\0+$/, ''); default: return show(d); }
+    switch (t) { case 1: return d[0] !== 0; case 2: return d[0]; case 3: return d.readInt16LE(0); case 4: return d.readInt32LE(0); case 5: case 15: return show(d.readBigInt64LE(0)); case 6: return d.readFloatLE(0); case 7: return d.readDoubleLE(0); case 8: { const v = d.readDoubleLE(0); return v > 1 && v < 110000 ? iso((v - 25569) * 864e5) : (() => { const t = d.readBigUInt64LE(0), ms = Number(t / 10000n) - 11644473600000; return ms > 0 && ms < 4e12 ? filetime(t) : v; })(); } case 14: return d.readUInt32LE(0); case 16: return new Bin(d).guid(0); case 17: return d.readUInt16LE(0); case 10: case 12: return d.length % 2 === 0 && d.length > 1 && d[1] === 0 ? d.toString('utf16le').replace(/(?<!\0)\0+$/, '') : d.toString('utf8').replace(/(?<!\0)\0+$/, ''); default: return show(d); }
   }
-  *rows(name: string, max = 100): Generator<any> {
+  /** Rows of a table; the columns named in `raw` are given as bytes, undecoded. */
+  *rows(name: string, max = 100, raw: ReadonlySet<string> = new Set()): Generator<any> {
     const t = this.tables.find((x) => x.name === name); if (!t) throw new Error(`unknown ESE table: ${name}`);
     const fx = t.cols.filter((c) => c.id < 128).sort((a, c) => a.id - c.id);
     for (const r of this.leaves(t.root, max)) {
       const o: any = {}, s = this.split(r);
       let p = 0;
       const bm = s.fixed.subarray(s.fixed.length - ((s.lastFixed + 7) >> 3));
-      for (const c of fx) { const z = c.type === 9 || c.type === 10 ? c.size : Ese.SIZE[c.type] ?? c.size; if (c.id > s.lastFixed) break; const nullBits = (bm[(c.id - 1) >> 3] >> ((c.id - 1) & 7)) & 1; if (!nullBits) o[c.name] = this.val(s.fixed.subarray(p, p + z), c.type); p += z; }
-      for (const [id, d] of s.vars) { const c = t.cols.find((x) => x.id === id); if (c) o[c.name] = this.val(d, c.type); }
+      for (const c of fx) { const z = c.type === 9 || c.type === 10 ? c.size : Ese.SIZE[c.type] ?? c.size; if (c.id > s.lastFixed) break; const nullBits = (bm[(c.id - 1) >> 3] >> ((c.id - 1) & 7)) & 1; if (!nullBits) o[c.name] = raw.has(c.name) ? Buffer.from(s.fixed.subarray(p, p + z)) : this.val(s.fixed.subarray(p, p + z), c.type); p += z; }
+      for (const [id, d] of s.vars) { const c = t.cols.find((x) => x.id === id); if (c) o[c.name] = raw.has(c.name) ? Buffer.from(d) : this.val(d, c.type); }
       const g = s.tagged;
-      if (g.length >= 4) { const mask = this.big ? 0x7fff : 0x3fff, first = g.readUInt16LE(2) & mask, n = first >> 2; for (let i = 0; i < n && i * 4 + 4 <= g.length; i++) { const id = g.readUInt16LE(i * 4), fo = g.readUInt16LE(i * 4 + 2), off = fo & mask, end = i + 1 < n ? g.readUInt16LE((i + 1) * 4 + 2) & mask : g.length, c = t.cols.find((x) => x.id === id); let d = g.subarray(off, end), fl = 0; if (this.big || fo & 0x4000) { fl = d[0]; d = d.subarray(1); } if (c) o[c.name] = fl & 4 ? `(long value ${d.length >= 4 ? d.readUInt32BE(0) : '?'})` : fl & 2 ? this.val(this.unpack(d), c.type) : fl & 8 ? `(${plural(d.length, 'byte')}, multiple values)` : this.val(d, c.type); } }
+      if (g.length >= 4) { const mask = this.big ? 0x7fff : 0x3fff, first = g.readUInt16LE(2) & mask, n = first >> 2; for (let i = 0; i < n && i * 4 + 4 <= g.length; i++) { const id = g.readUInt16LE(i * 4), fo = g.readUInt16LE(i * 4 + 2), off = fo & mask, end = i + 1 < n ? g.readUInt16LE((i + 1) * 4 + 2) & mask : g.length, c = t.cols.find((x) => x.id === id); let d = g.subarray(off, end), fl = 0; if (this.big || fo & 0x4000) { fl = d[0]; d = d.subarray(1); } if (c) { const dec = (x: Buffer) => (raw.has(c.name) ? Buffer.from(x) : this.val(x, c.type)); o[c.name] = fl & 4 ? `(long value ${d.length >= 4 ? d.readUInt32BE(0) : '?'})` : fl & 2 ? dec(this.unpack(d)) : fl & 8 ? `(${plural(d.length, 'byte')}, multiple values)` : dec(d); } } }
       yield o;
     }
   }
@@ -338,7 +342,8 @@ export class Ese {
 }
 
 // ---------- HDF5 ----------
-export function hdf5(b: Buffer, max = 2000): any {
+/** Objects of an HDF5 file (`max` at most); texts are cut at `long` characters. */
+export function hdf5(b: Buffer, max = 2000, long = 4000): any {
   const r = new Bin(b), ver = b[8];
   let so: number, sl: number, root: number, base = 0;
   if (ver <= 1) { so = b[13]; sl = b[14]; const q = 24 + (ver ? 4 : 0); base = r.n64(q); root = r.n64(q + 4 * so + so); } else { so = b[9]; sl = b[10]; base = r.n64(12); root = r.n64(12 + 3 * so); }
@@ -359,7 +364,7 @@ export function hdf5(b: Buffer, max = 2000): any {
   };
   const space = (p: number): number[] | null => { const v = b[p], nd = b[p + 1]; let q = p + (v === 1 ? 8 : 4); if (v === 2 && b[p + 3] === 2) return null; return Array.from({ length: nd }, () => { const n = U(q, sl); q += sl; return n; }); };
   const gheap = (p: number): string => { try { const n = r.u32(p), a = off(p + 4), idx = r.u32(p + 4 + so); if (BAD(a) || L(b, a, 4) !== 'GCOL') return ''; const end = a + U(a + 8, sl); for (let q = a + 8 + sl; q + 8 + sl <= end;) { const i = r.u16(q), z = U(q + 8, sl); if (i === idx) return b.toString('utf8', q + 8 + sl, q + 8 + sl + Math.min(z, n)); if (!i) break; q += 8 + sl + ((z + 7) & ~7); } } catch { /* unreadable heap */ } return ''; };
-  const value = (p: number, t: ReturnType<typeof dtype>, n: number): any => { const one = (i: number): any => { const q = p + i * t.size; if (t.cls === 0) return t.size === 8 ? show(t.sg ? r.i64(q, t.le) : r.u64(q, t.le)) : t.size === 4 ? (t.sg ? (t.le ? b.readInt32LE(q) : b.readInt32BE(q)) : r.u32(q, t.le)) : t.size === 2 ? (t.sg ? r.i16(q, t.le) : r.u16(q, t.le)) : b[q]; if (t.cls === 1) return t.size === 8 ? (t.le ? b.readDoubleLE(q) : b.readDoubleBE(q)) : t.size === 4 ? Number((t.le ? b.readFloatLE(q) : b.readFloatBE(q)).toPrecision(7)) : r.u16(q); if (t.cls === 3) return cutText(b.toString('utf8', q, q + t.size).replace(/\0+$/, ''), 4000); if (t.cls === 9) return cutText(gheap(q), 4000); return `${plural(t.size, 'byte')}`; }; return n === 1 ? one(0) : Array.from({ length: Math.min(n, 12) }, (_, i) => one(i)); };
+  const value = (p: number, t: ReturnType<typeof dtype>, n: number): any => { const one = (i: number): any => { const q = p + i * t.size; if (t.cls === 0) return t.size === 8 ? show(t.sg ? r.i64(q, t.le) : r.u64(q, t.le)) : t.size === 4 ? (t.sg ? (t.le ? b.readInt32LE(q) : b.readInt32BE(q)) : r.u32(q, t.le)) : t.size === 2 ? (t.sg ? r.i16(q, t.le) : r.u16(q, t.le)) : b[q]; if (t.cls === 1) return t.size === 8 ? (t.le ? b.readDoubleLE(q) : b.readDoubleBE(q)) : t.size === 4 ? Number((t.le ? b.readFloatLE(q) : b.readFloatBE(q)).toPrecision(7)) : r.u16(q); if (t.cls === 3) return cutText(b.toString('utf8', q, q + t.size).replace(/(?<!\0)\0+$/, ''), long); if (t.cls === 9) return cutText(gheap(q), long); return `${plural(t.size, 'byte')}`; }; return n === 1 ? one(0) : Array.from({ length: Math.min(n, 12) }, (_, i) => one(i)); };
   const attr = (p: number): [string, any] => { const v = b[p]; let q: number, nl: number, tl: number, dl: number; if (v === 1) { nl = r.u16(p + 2); tl = r.u16(p + 4); dl = r.u16(p + 6); q = p + 8; const pad = (n: number) => (n + 7) & ~7, nm = r.fixstr(q, nl); q += pad(nl); const t = dtype(q); q += pad(tl); const s = space(q); q += pad(dl); return [nm, value(q, t, s?.reduce((a, c) => a * c, 1) ?? 0)]; } nl = r.u16(p + 2); tl = r.u16(p + 4); dl = r.u16(p + 6); q = p + (v === 3 ? 9 : 8); const nm = r.fixstr(q, nl, 'utf8'); q += nl; const t = dtype(q); q += tl; const s = space(q); q += dl; return [nm, value(q, t, s?.reduce((a, c) => a * c, 1) ?? 0)]; };
   const messages = function* (at: number): Generator<[number, number, number]> {
     if (L(b, at, 4) === 'OHDR') { const fl = b[at + 5]; let p = at + 6 + (fl & 0x20 ? 16 : 0) + (fl & 0x10 ? 4 : 0); const z = U(p, 1 << (fl & 3)); p += 1 << (fl & 3); const segs: [number, number][] = [[p, p + z]]; for (let i = 0; i < segs.length && i < 200; i++) { let [q, e] = segs[i]; while (q + 4 <= e) { const t = b[q], n = r.u16(q + 1), h = 4 + (fl & 4 ? 2 : 0); if (t === 0x10) { const a = off(q + h), l = U(q + h + so, sl); if (!BAD(a)) segs.push([a + 4, a + l - 4]); } else if (t) yield [t, q + h, n]; q += h + n; } } return; }

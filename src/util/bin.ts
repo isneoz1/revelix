@@ -150,3 +150,11 @@ export function parseNum(s: string | number): number {
 }
 /** Literal text to insert into a regular expression: all its metacharacters are escaped. */
 export const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** FILETIME (100 ns since 1601) in ISO 8601 with its seven fraction digits; '' for zero; the raw value beyond year 9999. */
+export function filetime(v: bigint): string {
+  if (v <= 0n) return '';
+  const ms = Number(v / 10000n) - 11644473600000;
+  if (ms > 253402300799999) return `0x${v.toString(16)}`;
+  return `${new Date(ms).toISOString().slice(0, 19)}.${(v % 10000000n).toString().padStart(7, '0')}Z`;
+}

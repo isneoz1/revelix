@@ -39,12 +39,12 @@ test('path in a result', () => {
 test('persistent settings', async () => {
   const set = await data('settings', { action: 'set', key: 'max_tokens', value: '4000' });
   assert.equal(set.value, 4000);
-  assert.equal(process.env.REVELIX_MAX_TOKENS, '4000');
+  assert.equal(process.env.OPSIS_MAX_TOKENS, '4000');
   assert.equal((await data('settings')).find((x: any) => x.key === 'max_tokens').origin, 'saved setting');
   await assert.rejects(call('settings', { action: 'set', key: 'workers', value: '9999' }), /between 1 and 64/);
   await assert.rejects(call('settings', { action: 'set', key: 'worker', value: '2' }), /workers/);
   await data('settings', { action: 'reset' });
-  assert.equal(process.env.REVELIX_MAX_TOKENS, undefined);
+  assert.equal(process.env.OPSIS_MAX_TOKENS, undefined);
 });
 test('expectation checks and evidence', async () => {
   const p = put('v.json', JSON.stringify({ a: 1, list: [1, 2, 3] }));

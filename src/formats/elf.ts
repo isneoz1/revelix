@@ -237,7 +237,7 @@ export function parseElf(data: Uint8Array, opts: { entropies?: boolean } = {}): 
       } else if (name === 'Android' && ty === 1 && ds >= 4) { n.kind = 'ANDROID_API'; n.value = { api: b.u32(d), ndk: ds > 4 ? b.fixstr(d + 4, 64) : undefined }; }
       else if (name === 'Go' && ty === 4) { n.kind = 'GO_BUILD_ID'; n.value = desc.toString('latin1'); }
       else if (name === 'stapsdt') { n.kind = 'SDT'; const s = desc.subarray(3 * P).toString('latin1').split('\0'); n.value = `${s[0]}:${s[1]} ${s[2] ?? ''}`; }
-      else if (name === 'FDO') { n.kind = ty === 0xcafe1a7e ? 'PACKAGE' : 'DLOPEN'; n.value = desc.toString('utf8').replace(/\0+$/, ''); }
+      else if (name === 'FDO') { n.kind = ty === 0xcafe1a7e ? 'PACKAGE' : 'DLOPEN'; n.value = desc.toString('utf8').replace(/(?<!\0)\0+$/, ''); }
       else if (name === 'Xen') n.kind = 'XEN';
       notes.push(n);
       p = d + ((ds + 3) & ~3);

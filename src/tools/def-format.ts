@@ -15,9 +15,12 @@ import { identify } from '../formats/identify.ts';
 import { entropy, human, sha256 } from '../util/bin.ts';
 import { parsePlist, unarchive, plain, parseProto, protoText, parseMsgpack, parseCbor, parseBson, parseBencode } from '../formats/serial.ts';
 import { Pdf, Ole, vbaHints } from '../formats/docs.ts';
+import { ooxmlProperties } from '../formats/propstore.ts';
 import { readPcap, flows, stream, http, tlsSessions, quicSessions, ja3, ja4, SUITES, TLS_NAMES } from '../formats/pcap.ts';
 import { parseLnk, Hive, parseEvtx, evtxStats, evtxGaps, parseMinidump, parseUsn, parseIps } from '../formats/windows.ts';
-import { parseGguf, parseSafetensors, parseOnnx, harSummary, openApiSummary, playwrightTrace, cryptoObject, ikconfig, modinfo, sqliteOpen, safeSql } from '../formats/misc.ts';
+import { amcache, appCompatCache, isAmcache, isSrum, jumpList, mft, recycleBin, shimCache, srum } from '../formats/dfir.ts';
+import { Ese } from '../formats/tables.ts';
+import { harSummary, openApiSummary, playwrightTrace, cryptoObject, ikconfig, modinfo, sqliteOpen, safeSql } from '../formats/misc.ts';
 import { Uefi, signatureLists } from '../formats/uefi.ts';
 import { structured } from '../formats/decode.ts';
 import { netmonToPcap, snoopToPcap } from '../formats/datafiles.ts';
@@ -26,12 +29,52 @@ import { isMitm, isQlog, mitmFlows, qlogSummary, sazSessions } from '../formats/
 import { parseAsn1, asn1Text, certInfo } from '../formats/asn1.ts';
 import { analyzeJs, parseJs, print, unbundle, deobfuscate, readSourceMap, original, safeSource, compareJs, walk } from '../web/js.ts';
 import { jsRoutes } from '../web/routes.ts';
-import { parseXml } from '../util/xml.ts';
+import { parseXmlDocument, stripTags } from '../util/xml.ts';
 import { moduleGraph, functions as jsFunctionList, references as jsReferences, imports as jsImports, exportsOf as jsExports, compareExports, traceSemantics } from '../web/graph.ts';
 import { writeNew, writeIfAbsent } from '../util/write.ts';
 
+/**
+ * What matchAll(/Target="([^"]+)"[^>]*TargetMode="External"/g) finds (group 1), in linear time: a Target holds when
+ * TargetMode="External" follows in its tag, and the match ends after the last one there; the occurrences of the
+ * marker are walked once, forward.
+ */
+export function externalTargets(s: string): string[] {
+  const out: string[] = [], EXT = 'TargetMode="External"';
+  let ext = s.indexOf(EXT), lastDeadEnd = -1;
+  const nextExt = (x: number): number => { while (ext >= 0 && ext < x) ext = s.indexOf(EXT, ext + 1); return ext; };
+  for (let i = s.indexOf('Target="'); i >= 0; ) {
+    const q = s.indexOf('"', i + 8);
+    if (q < 0) break;
+    if (q === i + 8 || q < lastDeadEnd) { i = s.indexOf('Target="', i + 1); continue; }
+    let g = s.indexOf('>', q + 1);
+    if (g < 0) g = s.length;
+    let x = nextExt(q + 1);
+    if (x < 0 || x + EXT.length > g) { lastDeadEnd = g; i = s.indexOf('Target="', i + 1); continue; }
+    for (let y = nextExt(x + 1); y >= 0 && y + EXT.length <= g; y = nextExt(y + 1)) x = y;
+    out.push(s.slice(i + 8, q));
+    i = s.indexOf('Target="', x + EXT.length);
+  }
+  return out;
+}
+
 const PAGE = { offset: t.int('offset', { def: 0, min: 0 }), limit: t.int('count', { def: 100, min: 1, max: 200_000 }) };
 const page = (l: any[], a: any) => ({ data: l.slice(a.offset ?? 0, (a.offset ?? 0) + (a.limit ?? 100)), limits: l.length > (a.offset ?? 0) + (a.limit ?? 100) ? [`${plural(l.length, 'item')} in all (offset/limit)`] : [] });
+/**
+ * Kind of a system artifact: from the identification of the file (signature, or name where the format has none) and
+ * its content; an Amcache hive gets its own view unless a key or a value is asked.
+ */
+function artifactKind(x: Target, registryAsked: boolean): 'core' | 'lnk' | 'registry' | 'amcache' | 'evtx' | 'minidump' | 'mft' | 'jumplist' | 'recycle' | 'srum' | 'ips' | 'usn' {
+  const b = x.data, head = b.toString('latin1', 0, 8), ty = x.ident.type;
+  if (isCore(b)) return 'core';
+  if (b.length > 4 && b.readUInt32LE(0) === 0x4c) return 'lnk';
+  if (head.startsWith('regf')) { if (!registryAsked) { try { if (isAmcache(new Hive(b))) return 'amcache'; } catch { /* the registry view says what is wrong */ } } return 'registry'; }
+  if (head.startsWith('ElfFile')) return 'evtx';
+  if (head.startsWith('MDMP')) return 'minidump';
+  if (ty === 'mft' || ty === 'jumplist' || ty === 'recycle') return ty;
+  if (ty === 'esedb') return 'srum';
+  if (/^\s*\{|^Process:|Incident Identifier/.test(b.toString('latin1', 0, 400))) return 'ips';
+  return 'usn';
+}
 const rx = (s?: string) => { if (!s) return null; try { return new RegExp(s, 'i'); } catch { throw new InputError(`Invalid regular expression: ${s}`); } };
 const wrapErr = <T>(f: () => T): T => { try { return f(); } catch (e: any) { if (e instanceof InputError) throw e; throw new InputError(e.message); } };
 const bytes = (x: Target): Buffer => x.data;
@@ -67,79 +110,110 @@ const text = (x: Target) => x.data.toString('utf8').replace(/^\ufeff/, '');
 const json = (x: Target): any => wrapErr(() => JSON.parse(text(x)));
 
 /** Writes a temporary copy of some content for an engine that requires a file, then deletes it. */
-function withTemp<T>(x: Target, name: string, f: (p: string) => T): T { if (!x.virtual && existsSync(x.path)) return f(x.path); const d = mkdtempSync(join(tmpdir(), 'revelix-')); try { const p = join(d, name); writeFileSync(p, x.data); return f(p); } finally { rmSync(d, { recursive: true, force: true }); } }
+function withTemp<T>(x: Target, name: string, f: (p: string) => T): T { if (!x.virtual && existsSync(x.path)) return f(x.path); const d = mkdtempSync(join(tmpdir(), 'opsis-')); try { const p = join(d, name); writeFileSync(p, x.data); return f(p); } finally { rmSync(d, { recursive: true, force: true }); } }
 
 /** Formats that recursive extraction does not open: documents, application packages, objects. */
-const CLOSED = new Set(['pdf', 'ole', 'doc', 'xls', 'ppt', 'docx', 'xlsx', 'pptx', 'ooxml', 'odf', 'epub', 'jar', 'war', 'apk', 'aab', 'ipa', 'whl', 'nupkg', 'vsix', 'xpi', 'crx', 'pt', 'npz', 'pwtrace', 'saz', 'sigrok', 'bom', 'harmony', 'coff']);
+const CLOSED = new Set(['pdf', 'ole', 'doc', 'xls', 'ppt', 'docx', 'xlsx', 'pptx', 'ooxml', 'odf', 'epub', 'jar', 'war', 'apk', 'aab', 'ipa', 'whl', 'nupkg', 'vsix', 'xpi', 'crx', 'pt', 'npz', 'keras', 'mlpackage', 'mlnet', 'dl4j', 'pwtrace', 'saz', 'sigrok', 'bom', 'harmony', 'coff']);
+/** One recursive extraction: its log, its bound, the contents opened already and what was left out (said at the end). */
+interface Run { c: Ctx; log: any[]; max: number; seen: Set<string>; full: boolean; deep: number; same: number; big: number; blobs: number; scans: string[] }
+/** Writes a new file in `dir` under `name`, or under name~2, name~3… when the name is taken: returns its path. */
+function writeFree(dir: string, name: string, data: Uint8Array): string {
+  const x = extname(name), stem = name.slice(0, name.length - x.length);
+  for (let k = 1; k < 100_000; k++) { const f = join(dir, k === 1 ? name : `${stem}~${k}${x}`); if (writeIfAbsent(f, data)) return f; }
+  throw new Error(`no free name for ${name} in ${dir}`);
+}
 /** Recursive extraction of a firmware or an archive. */
-function extractAll(b: Buffer, type: string, name: string, dir: string, depth: number, c: Ctx, log: any[], max: number, seen: Set<string>, o: { password?: string; volumes?: Buffer[] } = {}): void {
-  if (depth > 8 || log.length > max || c.signal.aborted) return;
+function extractAll(b: Buffer, type: string, name: string, dir: string, depth: number, r: Run, o: { password?: string; volumes?: Buffer[] } = {}): void {
+  if (r.c.signal.aborted) return;
+  if (r.log.length >= r.max) { r.full = true; return; }
+  if (depth > 8) { r.deep++; return; }
   const h = sha256(b);
-  if (seen.has(h)) return;
-  seen.add(h);
+  if (r.seen.has(h)) { r.same++; return; }
+  r.seen.add(h);
   let a: Archive | null = null;
-  try { a = openArchive(b, type, name, o); } catch (e: any) { log.push({ level: depth, name: name, type, error: e.message }); }
-  if (!a || !a.entries.length) { carve(b, type, name, dir, depth, c, log, max, seen, o); return; }
-  const out = join(dir, '_' + (name.split(/[\\/]/).pop() || type).replace(/[^\w.-]/g, '_').slice(0, 60));
-  if (existsSync(out)) return;
-  const r = extractTo(a, out, { maxFiles: 60_000, maxBytes: 3 * 2 ** 30 });
-  log.push({ level: depth, name: name, type: a.type, files: r.files, bytes: r.bytes, ...(a.notes.length ? { notes: a.notes.slice(0, 3).join('; ') } : {}), errors: r.errors.slice(0, 3).join('; ') });
-  c.progress(log.length, log.length + 1, name);
+  try { a = openArchive(b, type, name, o); } catch (e: any) { r.log.push({ level: depth, name: name, type, error: e.message }); }
+  if (!a || !a.entries.length) { carve(b, type, name, dir, depth, r, o); return; }
+  // A folder per content: two contents of the same name side by side each get their own (never mixed, never skipped)
+  const base = join(dir, '_' + (name.split(/[\\/]/).pop() || type).replace(/[^\w.-]/g, '_').slice(0, 60));
+  let out = base;
+  for (let k = 2; existsSync(out); k++) out = `${base}~${k}`;
+  const w = extractTo(a, out, { maxFiles: 60_000, maxBytes: 3 * 2 ** 30 }), notes = [...a.notes, ...w.notes];
+  const item: any = { level: depth, name: name, type: a.type, files: w.files, bytes: w.bytes, ...(notes.length ? { notes: notes.join('; ') } : {}), errors: w.errors.join('; ') };
+  r.log.push(item);
+  r.c.progress(r.log.length, r.log.length + 1, name);
   // Archives split into volumes inside the archive
   const parts = new Map<string, { n: number; e: Archive['entries'][number] }[]>(), later = new Set<string>();
   for (const e of a.entries) { const m = e.dir || e.link !== undefined ? null : e.path.match(/^(.*\.)(\d{3})$/) ?? e.path.match(/^(.*\.part)(\d+)\.rar$/i); if (m) parts.set(m[1], [...(parts.get(m[1]) ?? []), { n: Number(m[2]), e }]); }
   for (const [stem, l] of parts) {
     if (l.length < 2) continue;
     l.sort((x, y) => x.n - y.n);
-    try { const bufs = l.map((x) => x.e.read()), rar = /\.part$/i.test(stem), d = rar ? bufs[0] : Buffer.concat(bufs), n = stem.replace(/\.(part)?$/i, ''); for (const x of l) later.add(x.e.path); extractAll(d, identify(d, n).type, n || name, out, depth + 1, c, log, max, seen, { ...o, volumes: rar ? bufs.slice(1) : undefined }); } catch { /* unreadable volume */ }
+    try { const bufs = l.map((x) => x.e.read()), rar = /\.part$/i.test(stem), d = rar ? bufs[0] : Buffer.concat(bufs), n = stem.replace(/\.(part)?$/i, ''); for (const x of l) later.add(x.e.path); extractAll(d, identify(d, n).type, n || name, out, depth + 1, r, { ...o, volumes: rar ? bufs.slice(1) : undefined }); } catch (e: any) { item.errors = [item.errors, `volumes ${stem}…: ${e.message}`].filter(Boolean).join('; '); }
   }
   for (const e of a.entries) {
-    if (e.dir || e.link !== undefined || later.has(e.path) || e.size > 512 << 20) continue;
+    if (e.dir || e.link !== undefined || later.has(e.path)) continue;
+    if (e.size > 512 << 20) { r.big++; continue; }
     let d: Buffer;
-    try { d = e.read(); } catch { continue; }
+    try { d = e.read(); } catch { continue; } // unreadable: said in the errors of the extraction above
     if (d.length < 64) continue;
     const id = identify(d, e.path);
     if (CLOSED.has(id.type) || ['image', 'audio', 'video', 'font', 'text', 'script', 'web', 'document'].includes(id.category)) continue;
-    if (id.type === 'elf' || id.type === 'pe') { if (isPacked(d)) extractAll(d, id.type, e.path, out, depth + 1, c, log, max, seen, o); else if (isKernel(d)) carve(d, id.type, e.path, out, depth + 1, c, log, max, seen, o); }
-    else if (openable(id.type) || ['archive', 'filesystem', 'firmware'].includes(id.category)) extractAll(d, id.type, e.path, out, depth + 1, c, log, max, seen, o);
-    else if (id.type === 'data' && d.length > 20_000 && a.entries.length < 60) carve(d, id.type, e.path, out, depth + 1, c, log, max, seen, o);
+    if (id.type === 'elf' || id.type === 'pe') { if (isPacked(d)) extractAll(d, id.type, e.path, out, depth + 1, r, o); else if (isKernel(d)) carve(d, id.type, e.path, out, depth + 1, r, o); }
+    else if (openable(id.type) || ['archive', 'filesystem', 'firmware'].includes(id.category)) extractAll(d, id.type, e.path, out, depth + 1, r, o);
+    else if (id.type === 'data' && d.length > 20_000) { if (a.entries.length < 60) carve(d, id.type, e.path, out, depth + 1, r, o); else r.blobs++; }
   }
 }
 /** Packed executable or installer: its content deserves to be extracted. */
 const isPacked = (b: Buffer): boolean => isUpx(b) || b.indexOf('NullsoftInst', 0, 'latin1') > 0;
 /** Uncompressed Linux kernel: initramfs and modules are included in it. */
 const isKernel = (b: Buffer): boolean => b.length > 1 << 20 && b.indexOf('Linux version ', 0, 'latin1') > 0;
-function carve(b: Buffer, type: string, name: string, dir: string, depth: number, c: Ctx, log: any[], max: number, seen: Set<string>, o: { password?: string } = {}): void {
-  const inner = type === 'elf' || type === 'pe' || type === 'macho';
+function carve(b: Buffer, type: string, name: string, dir: string, depth: number, r: Run, o: { password?: string } = {}): void {
+  const inner = type === 'elf' || type === 'pe' || type === 'macho', cuts: string[] = [];
   let end = 0;
-  for (const e of scanEmbedded(b, 400, inner)) {
-    if (log.length > max || c.signal.aborted) return;
+  for (const e of scanEmbedded(b, 400, inner, cuts)) {
+    if (r.c.signal.aborted) return;
+    if (r.log.length >= r.max) { r.full = true; break; }
     if (inner && (e.offset === 0 || ['elf', 'pe', 'png', 'jpeg', 'gif', 'zlib', 'pem'].includes(e.type))) continue;
     if (e.offset < end || (e.offset === 0 && e.size === b.length && e.type === type)) continue;
     const s = b.subarray(e.offset, e.size ? e.offset + e.size : undefined);
-    if (openable(e.type) || e.type.startsWith('fw-')) { const n0 = log.length; extractAll(s, e.type, `${e.offset.toString(16)}.${e.type}`, dir, depth + 1, c, log, max, seen, o); if (log.length > n0 && !log[n0].error && e.size) end = e.offset + e.size; }
-    else if (['elf', 'pe', 'pdf', 'sqlite', 'dex', 'wasm', 'macho', 'pem'].includes(e.type)) { mkdirSync(dir, { recursive: true }); const f = join(dir, `${e.offset.toString(16)}.${e.type}`); const w = s.subarray(0, Math.min(s.length, 64 << 20)); if (writeIfAbsent(f, w)) { log.push({ level: depth, name: f.split(/[\\/]/).pop(), type: e.type, position: '0x' + e.offset.toString(16), bytes: w.length, ...(w.length < s.length ? { note: `first 64 MiB written: the item runs to ${e.size ? `${plural(e.size, 'byte')}` : 'the end of the file'}` } : {}) }); } if (e.size) end = e.offset + e.size; }
+    if (openable(e.type) || e.type.startsWith('fw-')) { const n0 = r.log.length; extractAll(s, e.type, `${e.offset.toString(16)}.${e.type}`, dir, depth + 1, r, o); if (r.log.length > n0 && !r.log[n0].error && e.size) end = e.offset + e.size; }
+    else if (['elf', 'pe', 'pdf', 'sqlite', 'dex', 'wasm', 'macho', 'pem'].includes(e.type)) { mkdirSync(dir, { recursive: true }); const w = s.subarray(0, Math.min(s.length, 64 << 20)), f = writeFree(dir, `${e.offset.toString(16)}.${e.type}`, w); r.log.push({ level: depth, name: basename(f), type: e.type, position: '0x' + e.offset.toString(16), bytes: w.length, ...(w.length < s.length ? { note: `first 64 MiB written: the item runs to ${e.size ? `${plural(e.size, 'byte')}` : 'the end of the file'}` } : {}) }); if (e.size) end = e.offset + e.size; }
   }
-  void name;
+  for (const s of cuts) r.scans.push(`${name}: ${s}`);
 }
 
 export const formatTools: Tool[] = [
   {
-    name: 'unpack', group: 'format', title: 'Archives and containers', core: true, desc: 'ZIP, 7z, RAR, TAR, LHA, ARJ, XAR, RPM, DEB, CAB, ISO, WIM, DMG (HFS+, APFS), virtual disks (QCOW2, VMDK, VDI, VHD, EnCase), SquashFS, EROFS, ext, XFS, F2FS, FAT, exFAT, NTFS, Android OTA, NSIS, CHM, Unity, ASAR, OLE/MSI, PDF, UEFI, Android images, firmware, ar (thin archives and .lib included), Unity packages (original names), Mega Drive/N64/DS ROMs, GLB/KTX/DDS/Bink/XMA, LabVIEW, deno compile, bundled applications (Bun --compile, pkg, nexe, Node.js SEA, .NET single-file, AutoIt and .a3x, AutoHotkey, PS2EXE), WiX Burn installers (content under the real names) and Inno Setup (texts, [Code] script), Delphi forms, .NET resources, files embedded in OneNote… (passwords and volumes included): list, read, open an entry as a target, extract.',
+    name: 'unpack', group: 'format', title: 'Archives and containers', core: true, desc: 'ZIP, 7z, RAR, TAR, LHA, ARJ, XAR, RPM, DEB, CAB, ISO, WIM, DMG (HFS+, APFS), virtual disks (QCOW2, VMDK, VDI, VHD, EnCase), SquashFS, EROFS, ext, XFS, F2FS, FAT, exFAT, NTFS, Android OTA, NSIS, CHM, Unity, ASAR, OLE/MSI, e-mails (EML, mbox, Outlook MSG, winmail.dat: bodies and attachments under their names), PDF, UEFI, Android images, firmware, ar (thin archives and .lib included), Unity packages (original names), Mega Drive/N64/DS ROMs, GLB/KTX/DDS/Bink/XMA, LabVIEW, deno compile, bundled applications (Bun --compile, pkg, nexe, Node.js SEA, .NET single-file, AutoIt and .a3x, AutoHotkey, PS2EXE), WiX Burn installers (content under the real names) and Inno Setup (texts, [Code] script), Delphi forms, .NET resources, files embedded in OneNote… (passwords and volumes included): list, read, open an entry as a target, extract.',
     input: { target: TARGET, action: t.oneOf(['list', 'read', 'open', 'extract'] as const, 'action', { def: 'list' }), path: t.str('entry (read, open)'), filter: t.str('regex on the path'), out: t.str('output folder (extract), must not exist'), password: t.str('password (ZIP, 7z, RAR)'), max_bytes: t.int('maximum number of bytes read', { def: 65536 }), ...PAGE },
     run: (a, c) => {
       const x = c.target(), ar = archive(x, a.password), f = rx(a.filter);
       const find = () => { if (!a.path) throw new InputError('Give “path”.'); const e = ar.entries.find((q) => q.path === a.path) ?? ar.entries.find((q) => q.path.toLowerCase().endsWith(a.path.toLowerCase())); if (!e) throw new InputError(`Entry not found: ${a.path}`); return e; };
       if (a.action === 'read') { const e = find(), d = wrapErr(() => e.read()), id = identify(d, e.path), s = d.subarray(0, a.max_bytes); return { text: preview(s, e.path, d.length, id.desc), limits: d.length > a.max_bytes ? [`${plural(d.length, 'byte')}, ${a.max_bytes} shown`] : [] }; }
       if (a.action === 'open') { const e = find(), d = wrapErr(() => e.read()); const n = c.session.add(`${x.path}!${e.path}`, d, {}, true); return { data: { ...identity(n), container: x.name }, next: ['inspect', 'strings', 'unpack'] }; }
-      if (a.action === 'extract') { c.session.need('write', 'the extraction'); if (!a.out) throw new InputError('Give “out”.'); const d = c.session.path(a.out); const r = wrapErr(() => extractTo(ar, d, { filter: f ?? undefined })); return { data: { folder: d, files: r.files, bytes: r.bytes, ignored_links: r.skipped, errors: r.errors } }; }
+      if (a.action === 'extract') { c.session.need('write', 'the extraction'); if (!a.out) throw new InputError('Give “out”.'); const d = c.session.path(a.out); const r = wrapErr(() => extractTo(ar, d, { filter: f ?? undefined })); return { data: { folder: d, files: r.files, bytes: r.bytes, ignored_links: r.skipped, errors: r.errors, ...(r.notes.length ? { notes: r.notes } : {}) } }; }
       const l = ar.entries.filter((e) => !f || f.test(e.path));
       const p = page(l.map((e) => ({ path: e.path + (e.dir ? (e.path.endsWith('/') ? '' : '/') : ''), size: e.dir ? '' : e.size, method: e.method ?? '', link: e.link ?? '', encrypted: e.encrypted ? 'yes' : '' })), a);
       return { data: p.data, limits: [...p.limits, `${ar.type}, ${plural(l.length, 'entry', 'entries')}, ${human(l.reduce((s, e) => s + (e.size || 0), 0))}`, ...ar.notes, ...(ar.meta ? [JSON.stringify(ar.meta)] : [])] };
     },
   },
-  { name: 'scan_embedded', group: 'firmware', title: 'Embedded content', core: true, desc: 'Looks for files and file systems hidden in a binary or a firmware (binwalk style), with an entropy map.', input: { target: TARGET, entropy: t.bool('entropy map', { def: false }), nested: t.bool('also search inside the content found', { def: false }), ...PAGE }, run: (a, c) => { const x = c.target(); if (a.entropy) { const n = 64, s = Math.max(1, Math.ceil(x.data.length / n)); return { data: Array.from({ length: Math.ceil(x.data.length / s) }, (_, i) => { const e = entropy(x.data.subarray(i * s, (i + 1) * s)); return { start: '0x' + (i * s).toString(16), entropy: e, bar: '█'.repeat(Math.round(e * 4)), assessment: e > 7.9 ? 'encrypted or compressed' : e > 7 ? 'compressed' : e < 1 ? 'almost empty' : '' }; }) }; } const r = scanEmbedded(x.data, 2000, a.nested); const p = page(r.map((e) => ({ position: '0x' + e.offset.toString(16), end: e.size ? '0x' + (e.offset + e.size).toString(16) : '', type: e.type, description: e.desc, size: e.size ? human(e.size) : '' })), a); return { ...p, next: ['extract_firmware out=…'] }; } },
-  { name: 'extract_firmware', group: 'firmware', title: 'Extract a firmware', slow: true, writes: true, core: true, desc: 'Recursive extraction of a firmware, a disk image or an archive: file systems, partitions, embedded content.', input: { target: TARGET, out: t.req('output folder (must not exist)'), password: t.str('password of encrypted archives'), max: t.int('maximum number of extractions', { def: 400 }) }, run: (a, c) => { c.session.need('write', 'the extraction'); const x = c.target(), d = c.session.path(a.out); if (existsSync(d)) throw new InputError(`“${d}” already exists.`); mkdirSync(d, { recursive: true }); const log: any[] = []; extractAll(x.data, x.ident.type, x.name, d, 0, c, log, a.max, new Set(), { password: a.password, volumes: /^(rar|7z)$/.test(x.ident.type) ? volumes(x) : undefined }); return { data: { folder: d, extractions: log }, limits: log.length >= a.max ? ['limit reached'] : [] }; } },
+  { name: 'scan_embedded', group: 'firmware', title: 'Embedded content', core: true, desc: 'Looks for files and file systems hidden in a binary or a firmware (binwalk style), with an entropy map.', input: { target: TARGET, entropy: t.bool('entropy map', { def: false }), nested: t.bool('also search inside the content found', { def: false }), max: t.int('maximum number of contents found', { def: 2000, min: 1 }), ...PAGE }, run: (a, c) => { const x = c.target(); if (a.entropy) { const n = 64, s = Math.max(1, Math.ceil(x.data.length / n)); return { data: Array.from({ length: Math.ceil(x.data.length / s) }, (_, i) => { const e = entropy(x.data.subarray(i * s, (i + 1) * s)); return { start: '0x' + (i * s).toString(16), entropy: e, bar: '█'.repeat(Math.round(e * 4)), assessment: e > 7.9 ? 'encrypted or compressed' : e > 7 ? 'compressed' : e < 1 ? 'almost empty' : '' }; }) }; } const cuts: string[] = [], r = scanEmbedded(x.data, a.max, a.nested, cuts); const p = page(r.map((e) => ({ position: '0x' + e.offset.toString(16), end: e.size ? '0x' + (e.offset + e.size).toString(16) : '', type: e.type, description: e.desc, size: e.size ? human(e.size) : '' })), a); return { ...p, limits: [...p.limits, ...cuts], next: ['extract_firmware out=…'] }; } },
+  { name: 'extract_firmware', group: 'firmware', title: 'Extract a firmware', slow: true, writes: true, core: true, desc: 'Recursive extraction of a firmware, a disk image or an archive: file systems, partitions, embedded content, each nested content opened in turn (documents, application packages and media are extracted as files, not opened); everything left out is counted.', input: { target: TARGET, out: t.req('output folder (must not exist)'), password: t.str('password of encrypted archives'), max: t.int('maximum number of extractions', { def: 400, min: 1 }) }, run: (a, c) => {
+    c.session.need('write', 'the extraction');
+    const x = c.target(), d = c.session.path(a.out);
+    if (existsSync(d)) throw new InputError(`“${d}” already exists.`);
+    mkdirSync(d, { recursive: true });
+    const r: Run = { c, log: [], max: a.max, seen: new Set(), full: false, deep: 0, same: 0, big: 0, blobs: 0, scans: [] };
+    extractAll(x.data, x.ident.type, x.name, d, 0, r, { password: a.password, volumes: /^(rar|7z)$/.test(x.ident.type) ? volumes(x) : undefined });
+    const limits = [
+      ...(r.full ? [`bound of ${plural(r.max, 'extraction')} reached: the extraction stopped there (raise “max”)`] : []),
+      ...(r.deep ? [`${plural(r.deep, 'content')} nested more than 8 levels deep: not opened`] : []),
+      ...(r.same ? [`${plural(r.same, 'content')} identical to one opened already: not opened again`] : []),
+      ...(r.big ? [`${plural(r.big, 'file')} over 512 MiB: extracted, not examined for nested contents`] : []),
+      ...(r.blobs ? [`${plural(r.blobs, 'unidentified file')} over 20 KB in archives of 60 entries or more: extracted, not searched for embedded contents`] : []),
+      ...r.scans,
+    ];
+    return { data: { folder: d, extractions: r.log }, limits };
+  } },
   {
     name: 'uefi', group: 'firmware', title: 'UEFI', desc: 'UEFI firmware: volumes, PEI/DXE/SMM modules, dependencies, NVRAM variables; open a module as a target.', input: { target: TARGET, view: t.oneOf(['overview', 'modules', 'nvram', 'open'] as const, 'view', { def: 'overview' }), name: t.str('module (open)'), filter: t.str('regex'), ...PAGE },
     run: (a, c) => {
@@ -158,7 +232,7 @@ export const formatTools: Tool[] = [
     },
   },
   {
-    name: 'decode', group: 'format', title: 'Decode data', core: true, desc: 'Any data format: plist (NSKeyedArchiver), schemaless protobuf, MessagePack, CBOR, BSON, bencode, ASN.1/PEM/X.509, XML, device tree, JSON; Parquet, Avro, ORC, Arrow, HDF5, NumPy, LevelDB, ESE database (name=table); images, sounds, videos, fonts (EXIF, GPS, codecs); DICOM, emails, RTF, Kindle; keys and encrypted volumes (headers); Java heap, Prefetch, EVT/ASL/BSM/systemd logs, auditd audit logs (commands, logins, failures, SELinux) and Kubernetes audit logs (exec, secrets, privileged pods, RBAC; native, AKS, GKE), Bluetooth HCI, vbmeta; cartridges (Mega Drive and SMD copies, Nintendo 64 with CIC and recomputed CRC, Nintendo DS) and game packages; DDS, KTX, KTX2, GLB textures and models, Bink 1 and 2 videos, XMA/XMA2 and Opus audio, Vulkan pipeline caches (header facts, extractable regions, size cross-checks); LabVIEW containers (VI, .llb, built executables); deno compile executables; applications bundled in an executable (Bun 1.0 to 1.4, pkg, nexe, Node.js SEA, .NET single-file, decompiled AutoIt, AutoHotkey, PS2EXE, WiX Burn, Inno Setup and its [Code] script, Delphi, .NET resources); OneNote sections; EMF and WMF metafiles; OCaml bytecode (sections, primitives, disassembly, limit=instructions).',
+    name: 'decode', group: 'format', title: 'Decode data', core: true, desc: 'Any data format: plist (NSKeyedArchiver), schemaless protobuf, MessagePack, CBOR, BSON, bencode, ASN.1/PEM/X.509, XML, device tree, JSON; Parquet, Avro, ORC, Arrow, HDF5, NumPy, LevelDB, ESE database (name=table); images, sounds, videos, fonts (EXIF, GPS, codecs); DICOM, e-mails (EML, mbox, Outlook MSG, TNEF winmail.dat: sender, route, authentication, attachments, attached messages, links, concerns), RTF, Kindle; keys and encrypted volumes (headers); Java heap, Prefetch, EVT/ASL/BSM/systemd logs, auditd audit logs (commands, logins, failures, SELinux) and Kubernetes audit logs (exec, secrets, privileged pods, RBAC; native, AKS, GKE), Bluetooth HCI, vbmeta; cartridges (Mega Drive and SMD copies, Nintendo 64 with CIC and recomputed CRC, Nintendo DS) and game packages; DDS, KTX, KTX2, GLB textures and models, Bink 1 and 2 videos, XMA/XMA2 and Opus audio, Vulkan pipeline caches (header facts, extractable regions, size cross-checks); LabVIEW containers (VI, .llb, built executables); deno compile executables; applications bundled in an executable (Bun 1.0 to 1.4, pkg, nexe, Node.js SEA, .NET single-file, decompiled AutoIt, AutoHotkey, PS2EXE, WiX Burn, Inno Setup and its [Code] script, Delphi, .NET resources); OneNote sections; EMF and WMF metafiles; OCaml bytecode (sections, primitives, disassembly, limit=instructions).',
     input: { target: TARGET, as: t.oneOf(['auto', 'plist', 'protobuf', 'msgpack', 'cbor', 'bson', 'bencode', 'asn1', 'x509', 'dtb', 'xml', 'json', 'base64'] as const, 'format', { def: 'auto' }), data: t.str('direct data (hex or base64) instead of a file'), offset: t.int('offset in the file', { def: 0 }), size: t.int('bytes'), name: t.str('table (ESE database)'), limit: t.int('rows or items shown', { def: 20, min: 0, max: 100_000 }) },
     run: (a, c) => {
       let b: Buffer, ty = '';
@@ -175,7 +249,7 @@ export const formatTools: Tool[] = [
           case 'msgpack': return { data: plain(parseMsgpack(b)) };
           case 'cbor': { try { return { data: plain(parseCbor(b)) }; } catch (e: any) { if (a.as === 'cbor') throw e; try { return { data: plain(parseMsgpack(b)) }; } catch { throw new InputError('Unrecognized format: not plist, protobuf, CBOR, MessagePack, BSON, ASN.1, JSON or XML. Set “as”.'); } } } case 'bson': return { data: plain(parseBson(b)) }; case 'bencode': return { data: plain(parseBencode(b)) };
           case 'asn1': return { text: asn1Text(parseAsn1(b)) }; case 'x509': return { data: cryptoObject(b) }; case 'dtb': return { text: dtsText(parseDtb(b)) };
-          case 'xml': { const show = (n: any, d = 0): string => `${'  '.repeat(d)}${n.name}${Object.entries(n.attrs).map(([k, v]) => ` ${k}=${JSON.stringify(v)}`).join('')}${n.text?.trim() ? ` : ${cutText(n.text.trim(), 400)}` : ''}\n${n.children.map((q: any) => show(q, d + 1)).join('')}`; return { text: parseXml(b.toString('utf8')).children.map((q) => show(q)).join('') }; }
+          case 'xml': { const show = (n: any, d = 0): string => `${'  '.repeat(d)}${n.name}${Object.entries(n.attrs).map(([k, v]) => ` ${k}=${JSON.stringify(v)}`).join('')}${n.text?.trim() ? ` : ${cutText(n.text.trim(), 400)}` : ''}\n${n.children.map((q: any) => show(q, d + 1)).join('')}`; return { text: parseXmlDocument(b.toString('utf8')).children.filter((q) => q.name).map((q) => show(q)).join('') }; }
           case 'base64': return { text: Buffer.from(b.toString('latin1').replace(/\s/g, ''), 'base64').toString('utf8') };
           default: return { data: JSON.parse(b.toString('utf8')) };
         }
@@ -202,18 +276,24 @@ export const formatTools: Tool[] = [
     run: (a, c) => { const x = c.target(), p: Pdf = x.slot('pdf', () => new Pdf(x.data)), f = rx(a.filter); switch (a.view) { case 'objects': return page([...p.objs.values()].filter((o) => !f || f.test(o.text)).map((o) => ({ number: o.num, stream: o.stream?.length ?? '', filters: p.filters(o).join('+'), content: cutText(o.text.replace(/\s+/g, ' '), 160) })), a); case 'object': { const o = p.objs.get(a.id ?? -1); if (!o) throw new InputError('Object not found.'); let s = ''; if (o.stream) { try { const d = p.decode(o); s = /^[\x09\x0a\x0d\x20-\xff]*$/.test(d.toString('latin1', 0, 400)) ? cutText(d.toString('latin1'), 20000) : `<${plural(d.length, 'byte')} ${d.toString('hex', 0, 200)}${d.length > 200 ? '…' : ''}>`; } catch (e: any) { s = e.message; } } return { text: `${o.num} ${o.gen} obj\n${o.text}\n${s}` }; } case 'scripts': return { data: p.scripts() }; case 'urls': return { data: p.urls() }; case 'text': return { text: p.text() }; } return { data: p.summary(), next: ['pdf view=scripts', 'pdf view=text', 'unpack (streams)'] }; },
   },
   {
-    name: 'ole', group: 'format', title: 'Office / OLE2', desc: 'Office documents (97-2003 and OOXML), MSI: streams, properties, VBA macros with points of attention, embedded objects.', input: { target: TARGET, view: t.oneOf(['overview', 'macros', 'streams'] as const, 'view', { def: 'overview' }) },
+    name: 'ole', group: 'format', title: 'Office / OLE2', desc: 'Office documents (97-2003 and OOXML), MSI: streams, document properties (OLE property sets or OOXML docProps: author, dates, editing time, company, custom properties; those of embedded objects apart), VBA macros with points of attention, embedded objects.', input: { target: TARGET, view: t.oneOf(['overview', 'macros', 'streams'] as const, 'view', { def: 'overview' }) },
     run: (a, c) => {
       const x = c.target();
       const list: { name: string; ole: Ole }[] = [];
       const oox = x.data[0] === 0x50 ? archive(x) : null;
-      if (oox) for (const e of oox.entries) if (/vbaProject\.bin$|\.(bin|ole)$/i.test(e.path)) { try { list.push({ name: e.path, ole: new Ole(e.read()) }); } catch { /* not an OLE */ } }
+      // Parts that may be compound files (VBA project, embedded objects); a printer settings part is not one: named
+      const notOle: string[] = [];
+      if (oox) for (const e of oox.entries) if (/vbaProject\.bin$|\.(bin|ole)$/i.test(e.path)) { try { list.push({ name: e.path, ole: new Ole(e.read()) }); } catch { notOle.push(e.path); } }
       if (!oox) list.push({ name: x.name, ole: wrapErr(() => new Ole(x.data)) });
       const mac = list.flatMap((q) => q.ole.vba().map((m) => ({ ...m, document: q.name })));
       if (a.view === 'macros') return { text: mac.length ? mac.map((m) => `' ===== ${m.document} / ${m.module} (${m.stream})${vbaHints(m.code).length ? `\n' points of attention: ${vbaHints(m.code).join(', ')}` : ''}\n${m.code}`).join('\n\n') : 'No VBA macro.' };
       if (a.view === 'streams') return { data: list.flatMap((q) => q.ole.entries.map((e) => ({ document: q.name, path: e.path, type: e.type === 1 ? 'storage' : 'stream', size: e.size, modified: e.mtime?.toISOString() ?? '' }))) };
-      const ext = oox?.entries.filter((e) => /externalLinks|\.rels$/.test(e.path)).flatMap((e) => [...e.read().toString('utf8').matchAll(/Target="([^"]+)"[^>]*TargetMode="External"/g)].map((m) => m[1])) ?? [];
-      return { data: { format: oox ? 'OOXML' : 'OLE2', properties: list[0]?.ole.summary(), streams: list.reduce((s, q) => s + q.ole.entries.length, 0), macros: mac.map((m) => ({ module: m.module, lines: m.code.split('\n').length, points: vbaHints(m.code) })), external_links: [...new Set(ext)], objects: oox?.entries.filter((e) => /embeddings\/|activeX\//.test(e.path)).map((e) => e.path) }, next: mac.length ? ['ole view=macros'] : [] };
+      const ext = oox?.entries.filter((e) => /externalLinks|\.rels$/.test(e.path)).flatMap((e) => externalTargets(e.read().toString('utf8'))) ?? [];
+      // Document properties: docProps/core.xml, app.xml and custom.xml of an OOXML document, the property sets of an OLE one
+      const part = (p: string) => { const e = oox?.entries.find((q) => q.path.toLowerCase() === p); return e ? e.read().toString('utf8') : undefined; };
+      const props = oox ? ooxmlProperties(part('docprops/core.xml'), part('docprops/app.xml'), part('docprops/custom.xml')) : list[0]?.ole.summary();
+      const limits = [...list.flatMap((q) => q.ole.damage.map((s) => `${q.name}: ${s}`)), ...(props?.limits ?? []), ...(notOle.length ? [`${plural(notOle.length, 'part')} named like a compound file but not one (printer settings, for example): ${notOle.slice(0, 20).join(', ')}${notOle.length > 20 ? ` and ${notOle.length - 20} more` : ''}`] : [])];
+      return { limits, data: { format: oox ? 'OOXML' : 'OLE2', properties: props?.properties, streams: list.reduce((s, q) => s + q.ole.entries.length, 0), macros: mac.map((m) => ({ module: m.module, lines: m.code.split('\n').length, points: vbaHints(m.code) })), external_links: [...new Set(ext)], objects: oox?.entries.filter((e) => /embeddings\/|activeX\//.test(e.path)).map((e) => e.path) }, next: mac.length ? ['ole view=macros'] : [] };
     },
   },
   {
@@ -267,12 +347,21 @@ export const formatTools: Tool[] = [
     },
   },
   {
-    name: 'windows_artifact', group: 'format', title: 'System artifacts', desc: 'LNK shortcut, registry hive, EVTX log, minidump, USN journal; ELF memory dump (core): signal, registers, modules, stack; Apple crash reports (.ips, .crash).', input: { target: TARGET, as: t.oneOf(['auto', 'lnk', 'registry', 'evtx', 'minidump', 'core', 'usn', 'ips'] as const, 'format', { def: 'auto' }), key: t.str('registry key, or EVTX event identifier (whole XML)'), value: t.str('name of a value of the key: whole data'), filter: t.str('regex'), ...PAGE },
+    name: 'windows_artifact', group: 'format', title: 'System artifacts', desc: 'LNK shortcut (target times, ID list with long names, times and NTFS references, Unicode local or network path, every extra block: tracker with machine and MAC address, property store…), registry hive, EVTX log, minidump, USN journal; forensic artifacts: NTFS $MFT (full paths, deleted records, $SI and $FN times, timestamp tampering hints, data streams), Recycle Bin ($I, INFO2), jump lists (DestList joined to its shortcuts, property store), ShimCache (SYSTEM hive), Amcache, SRUM; ELF memory dump (core): signal, registers, modules, stack; Apple crash reports (.ips, .crash). Windows times keep their 100-ns fraction.', input: { target: TARGET, as: t.oneOf(['auto', 'lnk', 'registry', 'evtx', 'minidump', 'core', 'usn', 'ips', 'mft', 'recycle', 'jumplist', 'shimcache', 'amcache', 'srum'] as const, 'format', { def: 'auto' }), key: t.str('registry key, or EVTX event identifier (whole XML)'), value: t.str('name of a value of the key: whole data'), view: t.str('Amcache: files (default), applications, shortcuts, drivers, driver_packages, devices; SRUM: apps (default), network, connectivity, energy, energy_lt, push, estimator, timeline, or a table name'), filter: t.str('regex'), ...PAGE },
     run: (a, c) => {
-      const x = c.target(), b = x.data, f = rx(a.filter);
-      let as = a.as;
-      if (as === 'auto') as = isCore(b) ? 'core' : b.length > 4 && b.readUInt32LE(0) === 0x4c ? 'lnk' : b.toString('latin1', 0, 4) === 'regf' ? 'registry' : b.toString('latin1', 0, 7) === 'ElfFile' ? 'evtx' : b.toString('latin1', 0, 4) === 'MDMP' ? 'minidump' : /^\s*\{|^Process:|Incident Identifier/.test(b.toString('latin1', 0, 400)) ? 'ips' : 'usn';
+      const x = c.target(), b = x.data, f = rx(a.filter), pg = { filter: f, offset: a.offset ?? 0, limit: a.limit ?? 100 };
+      const as = a.as === 'auto' ? artifactKind(x, a.key !== undefined || a.value !== undefined) : a.as;
       return wrapErr(() => {
+        if (as === 'mft') return mft(b, pg);
+        if (as === 'recycle') { const r = recycleBin(b, x.path); if (!r.entries) return { data: r }; const { entries, limits, ...rest } = r, p = page(entries.filter((q: any) => !f || f.test(q.original_path)), a); return { data: { ...rest, entries: p.data }, limits: [...limits, ...p.limits] }; }
+        if (as === 'jumplist') { const j = jumpList(b, x.path), p = page(j.rows.filter((q) => !f || f.test([q.path, q.category, q.host, q.target?.path, q.target?.arguments, q.target?.working_directory].filter(Boolean).join(' '))), a); return { data: { ...j.data, list: p.data }, limits: [...j.limits, ...p.limits] }; }
+        if (as === 'shimcache') {
+          if (b.toString('latin1', 0, 4) !== 'regf') { const v = appCompatCache(b), p = page(v.entries.filter((q) => !f || f.test(q.path)), a); return { data: { format: 'Application compatibility cache (ShimCache)', variant: v.variant, ...(v.announced !== undefined ? { announced: v.announced } : {}), entries: p.data }, limits: [...v.limits, ...p.limits] }; }
+          const s = shimCache(new Hive(b)), p = page(s.rows.filter((q) => !f || f.test(q.path)), a);
+          return { data: { ...s.data, entries: p.data }, limits: [...s.limits, ...p.limits] };
+        }
+        if (as === 'amcache') return amcache(new Hive(b), a.view ?? 'files', pg);
+        if (as === 'srum') { const e = new Ese(b); if (!isSrum(e)) throw new InputError('ESE database without a SruDbIdMapTable table: not a SRUM database (decode reads the tables of any ESE database)'); return srum(e, a.view ?? 'apps', pg); }
         if (as === 'lnk') return { data: parseLnk(b) };
         if (as === 'minidump') return { data: parseMinidump(b) };
         if (as === 'core') return { data: elfCore(b) };
@@ -281,7 +370,7 @@ export const formatTools: Tool[] = [
         if (as === 'evtx') {
           const r = x.slot('evtx', () => { const st = evtxStats(); return { l: [...parseEvtx(b, st)], st }; }), gaps = evtxGaps(r.st).map(([s, n]) => `${n} ${s}`);
           if (a.key) { const e = r.l.find((q) => q.id === a.key); return { text: e?.xml ?? 'Event not found.', limits: gaps }; }
-          const p = page(r.l.filter((q) => !f || f.test(q.xml)).map((q) => ({ id: q.id, date: q.time, event: q.event, source: q.provider, level: q.level, channel: q.channel, data: q.xml.replace(/^.*?<EventData[^>]*>|<\/EventData>.*$/gs, '').replace(/<Data(?: Name="([^"]*)")?[^>]*>([^<]*)<\/Data>/g, '$1=$2; ').replace(/<[^>]+>/g, ' ') })), a);
+          const p = page(r.l.filter((q) => !f || f.test(q.xml)).map((q) => ({ id: q.id, date: q.time, event: q.event, source: q.provider, level: q.level, channel: q.channel, data: stripTags(q.xml.replace(/^.*?<EventData[^>]*>|<\/EventData>.*$/gs, '').replace(/<Data(?: Name="([^"]*)")?[^>]*>([^<]*)<\/Data>/g, '$1=$2; ')) })), a);
           let cut = 0;
           for (const q of p.data) if (q.data.length > 300) { q.data = q.data.slice(0, 300); cut++; }
           return { ...p, limits: [...gaps, ...(cut ? [`data of ${plural(cut, 'event')} summarized to 300 characters: key=<id> gives the whole event`] : []), ...p.limits] };
@@ -311,7 +400,6 @@ export const formatTools: Tool[] = [
       });
     },
   },
-  { name: 'model', group: 'format', title: 'AI models', desc: 'GGUF, safetensors, ONNX: architecture, metadata, tensors, operators.', input: { target: TARGET, view: t.oneOf(['overview', 'tensors'] as const, 'view', { def: 'overview' }), filter: t.str('regex'), ...PAGE }, run: (a, c) => { const x = c.target(), b = x.data; const m = wrapErr(() => (b.toString('latin1', 0, 4) === 'GGUF' ? parseGguf(b) : b.length > 9 && b[8] === 0x7b ? parseSafetensors(b) : parseOnnx(b))); if (a.view === 'tensors') { const f = rx(a.filter); return page(m.list.filter((q: any) => !f || f.test(q.name)), a); } const { list: _l, ...r } = m; void _l; return { data: r, next: ['model view=tensors'] }; } },
   { name: 'har', group: 'web', title: 'HTTP / API archive', desc: 'HAR, mitmproxy, Fiddler (SAZ), qlog (QUIC/HTTP3), OpenAPI/Swagger, AsyncAPI, Postman collection, GraphQL schema, Playwright trace: endpoints, hosts, authentication, actions.', input: { target: TARGET, filter: t.str('regex'), ...PAGE }, run: (a, c) => { const x = c.target(); let h0: any = null; if (x.data[0] === 0x50 && x.data[1] === 0x4b) { const z = archive(x), m = new Map(z.entries.map((e) => [e.path, e.read])); if (![...m.keys()].some((k) => /^raw[\\/]\d+_c\.txt$/i.test(k))) return { data: playwrightTrace(m) }; h0 = wrapErr(() => sazSessions(m)); } else if (isMitm(x.data)) h0 = wrapErr(() => mitmFlows(x.data)); if (h0) { const { list, ...r } = harSummary(JSON.stringify(h0)), f = rx(a.filter); if (f) return page(list.filter((q: any) => f.test(q.url)), a); return { data: { ...r, ...(h0.others?.length ? { others: h0.others.slice(0, 100) } : {}) }, next: ['har filter=<regex>'] }; } const s = text(x); if (isQlog(s)) return { data: wrapErr(() => qlogSummary(s)) }; if (!/^\s*\{/.test(s)) { const eps = [...s.matchAll(/^ {2}(\/[^\s:]+):\s*$/gm)].map((m) => m[1]); return { data: { format: 'OpenAPI (YAML)', paths: eps, operations: [...s.matchAll(/^ {4}(get|post|put|delete|patch):/gm)].length } }; } const j = json(x); if (j.log?.entries) { const h = harSummary(s), f = rx(a.filter); const { list, ...r } = h; if (f) return page(list.filter((q: any) => f.test(q.url)), a); return { data: r, next: ['har filter=<regex>'] }; } return { data: openApiSummary(j) }; } },
   { name: 'linux_kernel', group: 'firmware', title: 'Linux kernel', desc: 'Embedded configuration (IKCONFIG) of a kernel, information of a .ko module.', input: { target: TARGET, filter: t.str('regex') }, run: (a, c) => { const x = c.target(), f = rx(a.filter), k = ikconfig(x.data); if (k) return { text: k.split('\n').filter((l) => !f || f.test(l)).join('\n') }; if (x.isNative && x.program.elf) { const s = x.program.elf.sections.find((q: any) => q.name === '.modinfo') as any; if (s) return { data: { modinfo: modinfo(x.data.subarray(s.offset, s.offset + s.size)), imported_symbols: x.program.imports.length } }; } const banner = x.data.toString('latin1').match(/Linux version [^\x00\n]{10,300}/)?.[0]; return { data: banner ?? 'Neither embedded configuration nor kernel module.' }; } },
   {

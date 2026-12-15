@@ -1,9 +1,10 @@
 // Logic analyzer captures: sigrok (.sr), VCD, CSV, raw; decoding of serial, instrumentation and debug buses.
 import { zip } from '../archive/archive.ts';
 import { plural } from '../util/cut.ts';
+import { firstPerRun } from '../util/scan.ts';
 
 /** Samples: one bit mask per sample (32 channels at most). */
-export interface Capture { rate: number; names: string[]; data: Uint32Array; format: string }
+export interface Capture { rate: number; names: string[]; data: Uint32Array; format: string; notes?: string[] }
 const UNIT: Record<string, number> = { '': 1, k: 1e3, K: 1e3, M: 1e6, G: 1e9 };
 const PREFIX: Record<string, number> = { '': 1, m: 1e-3, u: 1e-6, n: 1e-9, p: 1e-12, f: 1e-15 };
 const words = (raw: Buffer, unit: number) => { const out = new Uint32Array(Math.floor(raw.length / unit)), n = Math.min(unit, 4); for (let i = 0; i < out.length; i++) { let v = 0; for (let k = n - 1; k >= 0; k--) v = (v << 8) | raw[i * unit + k]; out[i] = v >>> 0; } return out; };
@@ -13,28 +14,50 @@ export function readCapture(b: Buffer, o: { rate?: number; channels?: number } =
   if (b[0] === 0x50 && b[1] === 0x4b) return readSigrok(b, o.rate);
   const t = b.toString('latin1', 0, 8192);
   if (/\$timescale|\$enddefinitions/.test(t)) return readVcd(b);
-  if (/^[^\n]*[,;\t]/.test(t) && /\n\s*-?[\d.eE+-]+\s*[,;\t]/.test(t)) return readCsv(b, o.rate);
-  if (/^\s*"?[A-Za-z][^\n]{0,60}\r?\n(?:\s*[01]\s*\r?\n){4}/.test(t) || /^(?:\s*[01]\s*\r?\n){8}/.test(t)) return readCsv(b, o.rate);
+  if (/^[^\n]*[,;\t]/.test(t) && firstPerRun(t, /\n/g, /\s*/y, /\n\s*-?[\d.eE+-]+\s*[,;\t]/y) !== null) return readCsv(b, o.rate);
+  // One 0/1 value per line, under a header or not: what /(?:\s*[01]\s*\r?\n){n}/ accepts (blanks with a line feed
+  // between the values), written so that each blank run splits one way only: the old form split them in every way
+  // before failing, exponential in the number of values.
+  if (/^\s*"?[A-Za-z][^\n]{0,60}\r?\n\s*(?:[01](?:(?!\n)\s)*\n\s*){3}[01](?:(?!\n)\s)*\n/.test(t) || /^\s*(?:[01](?:(?!\n)\s)*\n\s*){7}[01](?:(?!\n)\s)*\n/.test(t)) return readCsv(b, o.rate);
   const ch = Math.min(32, o.channels ?? 8);
   return { rate: o.rate ?? 1e6, names: Array.from({ length: ch }, (_, i) => `D${i}`), data: words(b, Math.ceil(ch / 8)), format: 'raw' };
 }
 function readSigrok(b: Buffer, rate?: number): Capture {
   const a = zip(b), meta = a.entries.find((e) => e.path === 'metadata');
   if (!meta) throw new Error('archive without “metadata”: not a sigrok capture');
-  const m = meta.read().toString('utf8'), g = (k: string) => m.match(new RegExp(`^\\s*${k}\\s*=\\s*(.*)$`, 'm'))?.[1]?.trim(), unit = Number(g('unitsize') ?? 1) || 1, rs = (g('samplerate') ?? '').match(/([\d.]+)\s*([kKMG]?)/), cap = g('capturefile') ?? 'logic-1';
+  const m = meta.read().toString('utf8'), g = (k: string) => m.match(new RegExp(`^(?:(?=.)\\s)*${k}\\s*=\\s*(.*)$`, 'm'))?.[1]?.trim(), unit = Number(g('unitsize') ?? 1) || 1, rs = (g('samplerate') ?? '').match(/([\d.]+)\s*([kKMG]?)/), cap = g('capturefile') ?? 'logic-1';
   const num = (p: string) => Number(p.split('-')[2] ?? 0), parts = a.entries.filter((e) => e.path === cap || (e.path.startsWith(`${cap}-`) && /^\d+$/.test(e.path.slice(cap.length + 1)))).sort((x, y) => num(x.path) - num(y.path)), data = words(Buffer.concat(parts.map((p) => p.read())), unit), names: string[] = [];
-  for (const q of m.matchAll(/^\s*probe(\d+)\s*=\s*(.*)$/gm)) names[Number(q[1]) - 1] = q[2].trim();
+  for (const q of m.matchAll(/^(?:(?=.)\s)*probe(\d+)\s*=\s*(.*)$/gm)) names[Number(q[1]) - 1] = q[2].trim();
   for (let i = 0; i < Math.min(unit * 8, 32); i++) names[i] = names[i] ? (/^\d+$/.test(names[i]) ? `D${i}` : names[i]) : `D${i}`;
-  return { rate: rate ?? (rs ? Number(rs[1]) * UNIT[rs[2]] : 1e6), names: names.slice(0, 32), data, format: 'sigrok' };
+  const hz = rate ?? (rs ? Number(rs[1]) * UNIT[rs[2]] : 1e6);
+  // Analog channels (32-bit floats, one file per channel and per block): turned into levels by their own two states
+  const ana = new Map<number, { path: string; block: number }[]>(); for (const e of a.entries) { const q = e.path.match(/^analog-1-(\d+)(?:-(\d+))?$/); if (q) { const l = ana.get(Number(q[1])) ?? []; l.push({ path: e.path, block: Number(q[2] ?? 1) }); ana.set(Number(q[1]), l); } }
+  if (!ana.size) return { rate: hz, names: names.slice(0, 32), data, format: 'sigrok' };
+  const col: { name: string; v: Uint8Array; cut: string }[] = [];
+  for (const [ch, l] of [...ana].sort((x, y) => x[0] - y[0])) { const raw = Buffer.concat(l.sort((x, y) => x.block - y.block).map((x) => a.entries.find((e) => e.path === x.path)!.read())), f = levels(raw); col.push({ name: m.match(new RegExp(`^\\s*analog${ch}\\s*=\\s*(.*)$`, 'm'))?.[1]?.trim() ?? `A${ch}`, v: f.v, cut: f.text }); }
+  const keep = data.length ? names.slice(0, Math.max(0, 32 - col.length)) : [], n = Math.max(data.length, ...col.map((x) => x.v.length)), out = new Uint32Array(n);
+  for (let i = 0; i < n; i++) { let v = keep.length ? ((data[i] ?? 0) & (keep.length >= 32 ? 0xffffffff : 2 ** keep.length - 1)) >>> 0 : 0; for (let k = 0; k < col.length && keep.length + k < 32; k++) if (col[k].v[i]) v = (v | (1 << (keep.length + k))) >>> 0; out[i] = v; }
+  return { rate: hz, names: [...keep, ...col.map((x) => x.name)].slice(0, 32), data: out, format: `sigrok, analog (${col.map((x) => `${x.name}: ${x.cut}`).join('; ')})` };
+}
+/** Levels of an analog channel: the two states are the 5th and 95th percentiles, the change is taken with hysteresis. */
+function levels(raw: Buffer): { v: Uint8Array; text: string } {
+  const n = raw.length >> 2, x = new Float32Array(n), step = Math.max(1, Math.floor(n / 100_000)), s: number[] = [];
+  for (let i = 0; i < n; i++) { x[i] = raw.readFloatLE(i * 4); if (i % step === 0 && Number.isFinite(x[i])) s.push(x[i]); }
+  s.sort((a, b) => a - b); const lo = s[Math.floor(s.length * 0.05)] ?? 0, hi = s[Math.floor(s.length * 0.95)] ?? 0, min = s[0] ?? 0, max = s[s.length - 1] ?? 0, a = hi - lo > 0.25 * (max - min) ? lo : min, b = hi - lo > 0.25 * (max - min) ? hi : max, up = a + (b - a) * 0.6, down = a + (b - a) * 0.4, v = new Uint8Array(n);
+  let q = x[0] > (up + down) / 2 ? 1 : 0; for (let i = 0; i < n; i++) { if (q ? x[i] < down : x[i] > up) q ^= 1; v[i] = q; }
+  return { v, text: `${+a.toFixed(3)} to ${+b.toFixed(3)} V, threshold ${+((up + down) / 2).toFixed(3)} V` };
 }
 function readVcd(b: Buffer): Capture {
-  const s = b.toString('utf8'), ts = s.match(/\$timescale\s+(\d+)\s*([munpf]?)s/), unit = Number(ts?.[1] ?? 1) * PREFIX[ts?.[2] ?? 'n'], ids = new Map<string, number>(), names: string[] = [];
-  for (const m of s.matchAll(/\$var\s+\w+\s+(\d+)\s+(\S+)\s+([^$]+?)\s*\$end/g)) if (m[1] === '1' && names.length < 32 && !ids.has(m[2])) { ids.set(m[2], names.length); names.push(m[3].trim()); }
+  const s = b.toString('utf8'), ts = s.match(/\$timescale\s+(\d+)\s*([munpf]?)s/), unit = Number(ts?.[1] ?? 1) * PREFIX[ts?.[2] ?? 'n'], ids = new Map<string, number[]>(), names: string[] = []; let left = 0;
+  for (const m of s.matchAll(/\$var\s+\w+\s+(\d+)\s+(\S+)\s+([^$]+?)\s*\$end/g)) if (!ids.has(m[2]) && /^\d+$/.test(m[1]) && m[0].split(/\s+/)[1] !== 'real') { // a bus gives one lane per bit, bit 0 first
+    const w = Number(m[1]), l: number[] = [], name = m[3].trim().replace(/\s*\[\d+:\d+\]$/, ''); for (let q = 0; q < w; q++) { if (names.length >= 32) { left++; continue; } l.push(names.length); names.push(w === 1 ? m[3].trim() : `${name}${q}`); } ids.set(m[2], l);
+  }
   const ev: [number, number][] = [];
   let now = 0, v = 0;
-  for (const l of s.slice(Math.max(0, s.indexOf('$enddefinitions'))).split(/\s+/)) { if (l[0] === '#') { if (!ev.length || ev[ev.length - 1][1] !== v) ev.push([now, v]); now = Number(l.slice(1)); } else if (/^[01xzXZ]/.test(l) && ids.has(l.slice(1))) { const k = ids.get(l.slice(1))!; v = l[0] === '1' ? (v | (1 << k)) >>> 0 : (v & ~(1 << k)) >>> 0; } }
+  let bus = '';
+  for (const l of s.slice(Math.max(0, s.indexOf('$enddefinitions'))).split(/\s+/)) { if (bus) { const k = ids.get(l) ?? [], x = bus.slice(1).replace(/[xz]/gi, '0'); bus = ''; k.forEach((q, i) => { v = x[x.length - 1 - i] === '1' ? (v | (1 << q)) >>> 0 : (v & ~(1 << q)) >>> 0; }); } else if (/^[bB][01xzXZ]+$/.test(l)) bus = l; else if (l[0] === '#') { if (!ev.length || ev[ev.length - 1][1] !== v) ev.push([now, v]); now = Number(l.slice(1)); } else if (/^[01xzXZ]/.test(l) && ids.has(l.slice(1))) { const k = ids.get(l.slice(1))![0] ?? 32; if (k < 32) v = l[0] === '1' ? (v | (1 << k)) >>> 0 : (v & ~(1 << k)) >>> 0; } }
   ev.push([now, v]);
-  return resample(ev.map(([t, x]) => [t * unit, x]), names, 'VCD');
+  const c = resample(ev.map(([t, x]) => [t * unit, x]), names, 'VCD', undefined, 1 / unit); if (left) c.notes = [`${plural(left, 'lane')} beyond the first 32 not read`]; return c;
 }
 function readCsv(b: Buffer, rate?: number): Capture {
   const L = b.toString('utf8').split(/\r?\n/).filter((x) => x && !x.startsWith('#') && !/^;\s/.test(x)), sep = ['\t', ';', ','].find((c) => L[0].includes(c)) ?? ',', head = /[A-Za-z]/.test(L[0]) ? L.shift()!.split(sep).map((x) => x.trim().replace(/^"|"$/g, '')) : L[0].split(sep).map((_, i) => (i ? `D${i - 1}` : 'Time')), rows = L.map((x) => x.split(sep).map(Number)).filter((r) => !r.some(Number.isNaN)), timed = /time|temps|^t$/i.test(head[0]) || rows.some((r) => r[0] !== 0 && r[0] !== 1), bits = (r: number[]) => r.reduce((a, v, i) => (v ? a | (1 << i) : a), 0) >>> 0;
@@ -43,13 +66,13 @@ function readCsv(b: Buffer, rate?: number): Capture {
   return resample(rows.map((r) => [r[0] - z, bits(r.slice(1, 33))]), head.slice(1, 33), 'timestamped CSV', rate);
 }
 /** Timestamped events (seconds) to regular samples, fine enough for the shortest interval. */
-function resample(ev: [number, number][], names: string[], format: string, rate?: number): Capture {
+function resample(ev: [number, number][], names: string[], format: string, rate?: number, finest = Infinity): Capture {
   let step = Infinity;
   for (let i = 1; i < ev.length; i++) { const d = ev[i][0] - ev[i - 1][0]; if (d > 0) step = Math.min(step, d); }
-  const total = ev[ev.length - 1]?.[0] ?? 0, r = rate ?? (step === Infinity ? 1e6 : Math.min(8 / step, Math.max(1, (MAXS - 2) / Math.max(total, 1e-12)))), n = Math.min(MAXS, Math.ceil(total * r) + 2), data = new Uint32Array(n);
+  const total = ev[ev.length - 1]?.[0] ?? 0, fit = (n: number) => Math.max(1, n / Math.max(total, 1e-12)), r = rate ?? (step === Infinity ? Math.min(1e6, fit(MAXS - 2)) : Math.min(finest, 64 / step, Math.max(Math.min(8 / step, fit(MAXS - 2)), fit(4e6)))), want = Math.ceil(total * r) + 2, n = Math.min(MAXS, want), data = new Uint32Array(n);
   let k = 0;
   for (let i = 0; i < n; i++) { const t = (i + 0.5) / r; while (k + 1 < ev.length && ev[k + 1][0] <= t) k++; data[i] = ev[k]?.[1] ?? 0; }
-  return { rate: r, names, data, format };
+  return { rate: r, names, data, format, ...(want > n ? { notes: [`only the first ${(n / r).toPrecision(4)} s are read at this rate (${total.toPrecision(4)} s in the file): give a lower rate`] } : {}) };
 }
 export function channel(c: Capture, q: string | number): number {
   if (typeof q === 'string') { const i = c.names.findIndex((n) => n.toLowerCase() === q.toLowerCase()); if (i >= 0) return i; }
@@ -57,7 +80,9 @@ export function channel(c: Capture, q: string | number): number {
   throw new Error(`unknown channel “${q}” (present: ${c.names.join(', ')})`);
 }
 /** Positions of the level changes of a channel; “first” is the starting level. */
-export function edges(c: Capture, k: number): { first: number; at: Uint32Array } {
+const EDGES = new WeakMap<Capture, Map<number, { first: number; at: Uint32Array }>>();
+export function edges(c: Capture, k: number): { first: number; at: Uint32Array } { let m = EDGES.get(c); if (!m) EDGES.set(c, (m = new Map())); let e = m.get(k); if (!e) m.set(k, (e = findEdges(c, k))); return e; }
+function findEdges(c: Capture, k: number): { first: number; at: Uint32Array } {
   const at: number[] = [], d = c.data;
   let p = d.length ? (d[0] >>> k) & 1 : 0;
   const first = p;
@@ -65,9 +90,9 @@ export function edges(c: Capture, k: number): { first: number; at: Uint32Array }
   return { first, at: Uint32Array.from(at) };
 }
 /** Successive pulses of a channel: level, start, duration (samples). */
-interface Pulse { v: number; s: number; n: number }
-function pulses(c: Capture, k: number): Pulse[] { const e = edges(c, k), out: Pulse[] = []; let v = e.first, s = 0; for (const p of e.at) { out.push({ v, s, n: p - s }); v ^= 1; s = p; } out.push({ v, s, n: c.data.length - s }); return out; }
-const BAUD = [50, 75, 110, 150, 300, 600, 1200, 2400, 4800, 7200, 9600, 10400, 14400, 19200, 28800, 31250, 38400, 57600, 74880, 76800, 115200, 125000, 128000, 230400, 250000, 256000, 460800, 500000, 576000, 921600, 1000000, 1152000, 1500000, 2000000, 2500000, 3000000, 4000000, 6000000, 12000000];
+export interface Pulse { v: number; s: number; n: number }
+export function pulses(c: Capture, k: number): Pulse[] { const e = edges(c, k), out: Pulse[] = []; let v = e.first, s = 0; for (const p of e.at) { out.push({ v, s, n: p - s }); v ^= 1; s = p; } out.push({ v, s, n: c.data.length - s }); return out; }
+const BAUD = [50, 75, 110, 150, 300, 600, 1200, 2400, 4800, 7200, 9600, 10400, 14400, 19200, 28800, 31250, 38400, 57600, 74880, 76800, 115200, 125000, 128000, 230400, 250000, 256000, 460800, 500000, 576000, 921600, 1000000, 1152000, 1500000, 2000000, 2500000, 3000000, 4000000, 6000000, 8000000, 10000000, 12000000, 16000000, 20000000, 24000000];
 /** Most likely baud rate: the one whose bit duration best divides the observed pulses. */
 export function guessBaud(c: Capture, k: number): number | undefined {
   const w = pulses(c, k).slice(1, -1).map((p) => p.n).sort((a, b) => a - b);
@@ -183,7 +208,7 @@ export function i2c(c: Capture, scl: number, sda: number): Ev[] {
   let bit = 0, v = 0, on = false, first = true, pc = 1, pd = 1;
   for (let i = 0; i < c.data.length && out.length < 1_000_000; i++) {
     const C = (c.data[i] >>> scl) & 1, D = (c.data[i] >>> sda) & 1;
-    if (C && pc && pd !== D) { if (!D) { out.push({ t: i / c.rate, text: on ? 'repeated start' : 'start', kind: 'start' }); on = true; first = true; } else { if (on) out.push({ t: i / c.rate, text: 'stop', kind: 'stop' }); on = false; } bit = 0; v = 0; }
+    if (C && pc && pd !== D) { if (!D) { out.push({ t: i / c.rate, text: on ? 'repeated start' : 'start', kind: 'start' }); on = true; first = true; } else { if (on) out.push({ t: i / c.rate, text: `stop${bit > 1 ? ` (byte cut after ${plural(bit - 1, 'bit')})` : ''}`, kind: 'stop' }); on = false; } bit = 0; v = 0; }
     else if (on && C && !pc) { if (bit < 8) { v = (v << 1) | D; bit++; } else { out.push(first ? { t: i / c.rate, kind: `addr${v & 1 ? 'R' : 'W'}${D ? '-' : '+'}`, miso: v >> 1, text: `address ${hx(v >> 1)} ${v & 1 ? 'read' : 'write'} ${D ? 'NACK' : 'ACK'}` } : { t: i / c.rate, byte: v, text: `${hx(v)} ${D ? 'NACK' : 'ACK'}` }); first = false; bit = 0; v = 0; } }
     pc = C; pd = D;
   }
@@ -261,7 +286,7 @@ export function oneWire(c: Capture, k: number): Ev[] {
     if (p.v) continue;
     const us = (p.n / c.rate) * 1e6, t = p.s / c.rate;
     if (us > 400) { out.push({ t, text: 'reset', kind: 'reset' }); n = v = 0; stage = 'presence'; rom = []; continue; }
-    if (stage === 'presence' && us > 50) { out.push({ t, text: 'active sensing' }); stage = 'command'; continue; }
+    if (stage === 'presence' && us > 50) { out.push({ t, text: 'presence' }); stage = 'command'; continue; }
     if (us > 130) continue;
     const bit = us < 20 ? 1 : 0;
     if (stage === 'search') { if (!search.length) t0 = t; search.push(bit); if (search.length === 192) { out.push({ t: t0, text: `found ${romText(Array.from({ length: 8 }, (_, i) => lsb(Array.from({ length: 8 }, (_2, j) => search[(i * 8 + j) * 3 + 2]))))}` }); stage = 'data'; n = v = 0; } continue; }
@@ -327,25 +352,38 @@ export function swd(c: Capture, clk: number, dio: number): Ev[] {
 
 // ---------- CAN ----------
 const CANBR = [10000, 20000, 50000, 83333, 100000, 125000, 250000, 500000, 800000, 1000000], FDLEN = [0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24, 32, 48, 64];
-interface CanFrame { end: number; id: number; ext: boolean; fd: boolean; rtr: number; esi: number; n: number; data: number[]; crc: boolean | null; ack: boolean }
-export function can(c: Capture, k: number, o: { baud?: number; dataBaud?: number } = {}): { events: Ev[]; baud: number } {
-  const g = guessBaud(c, k) ?? 500000, baud = o.baud ?? CANBR.reduce((a, v) => (Math.abs(v - g) < Math.abs(a - g) ? v : a)), T = c.rate / baud, TD = c.rate / (o.dataBaud ?? baud), d = c.data, out: Ev[] = [], lvl = (i: number) => (i < d.length ? (d[i] >>> k) & 1 : 1);
+interface CanFrame { end: number; id: number; ext: boolean; fd: boolean; rtr: number; esi: number; n: number; data: number[]; crc: boolean | null; ack: boolean; note?: string }
+export function can(c: Capture, k: number, o: { baud?: number; dataBaud?: number } = {}): { events: Ev[]; baud: number; dataBaud?: number } {
+  const g = guessBaud(c, k) ?? 500000, baud = o.baud ?? CANBR.reduce((a, v) => (Math.abs(v - g) < Math.abs(a - g) ? v : a)), T = c.rate / baud, d = c.data, out: Ev[] = [], lvl = (i: number) => (i < d.length ? (d[i] >>> k) & 1 : 1);
+  // CAN FD: data phase at the rate given, else at each usual rate not below the nominal one: the check code decides
+  let rates = o.dataBaud ? [o.dataBaud] : [...new Set([baud, baud * 2, baud * 4, baud * 5, baud * 8, baud * 10, 1e6, 2e6, 4e6, 5e6, 8e6])].filter((v) => v >= baud && c.rate / v >= 2), dataBaud = 0;
   /** Reading of a frame: sample point “sp” in the bit, resynchronization strength “gain” on falling edges. */
-  const frame = (start: number, sp: number, gain: number): CanFrame | null => {
-    const bits: number[] = [];
+  const frame = (start: number, sp: number, gain: number, TD = T): CanFrame | null => {
+    const bits: number[] = [], wire: number[] = []; let dynamic = 0, tailStuff = false;
     let pos = start - 0.5, per = T, last = -1, run = 0, fd = false, stuffed = true, bad = false;
     const raw = (): number => { const lo = Math.max(start + 1, Math.ceil(pos - per * 0.45)), hi = Math.min(d.length - 1, Math.floor(pos + per * 0.45) + 1); for (let q = lo; q <= hi; q++) if (lvl(q - 1) === 1 && lvl(q) === 0) { pos += (q - 0.5 - pos) * gain; break; } const v = lvl(Math.round(pos + per * sp)); pos += per; return v; };
-    const next = (): number => { const v = raw(); if (stuffed) { if (v === last) run++; else { run = 1; last = v; } if (run === 5) { const x = raw(); if (x === v) bad = true; last = x; run = 1; } } return v; };
+    const next = (): number => { const v = raw(); wire.push(v); tailStuff = false; if (stuffed) { if (v === last) run++; else { run = 1; last = v; } if (run === 5) { const x = raw(); if (x === v) bad = true; wire.push(x); dynamic++; tailStuff = true; last = x; run = 1; } } return v; };
     const take = (n: number) => { let v = 0; for (let q = 0; q < n && !bad; q++) { const b = next(); bits.push(b); v = v * 2 + b; } return v; };
     if (take(1) !== 0) return null;
     let id = take(11), ext = false, rtr = take(1), brs = 0, esi = 0;
     if (take(1)) { ext = true; id = id * 2 ** 18 + take(18); rtr = take(1); fd = take(1) === 1; if (!fd) take(1); } else fd = take(1) === 1;
-    if (fd) { take(1); brs = take(1); if (brs) per = TD; esi = take(1); }
+    if (fd) { take(1); brs = take(1); if (brs) { pos -= (T - TD) * (1 - sp); per = TD; } esi = take(1); } // the rate changes at the sample point of the BRS bit
     const dlc = take(4), n = fd ? FDLEN[dlc] : Math.min(8, dlc), data: number[] = [];
     if (fd || !rtr) for (let q = 0; q < n && !bad; q++) data.push(take(8));
     if (bad) return null;
     const r: CanFrame = { end: 0, id, ext, fd, rtr, esi, n, data, crc: null, ack: false };
-    if (fd) { r.end = Math.round(pos + per * (n > 16 ? 27 : 22) + T * 8); return r; }
+    if (fd) {
+      // After the data, fixed stuff bits: one before the field and one after every four bits. The one before the field takes
+      // the place of a dynamic bit that would have fallen there. ISO 11898-1:2015 puts the count of stuff bits first.
+      if (tailStuff) { wire.pop(); dynamic--; }
+      const w = n > 16 ? 21 : 17, poly = n > 16 ? 0x102899 : 0x1685b, sum = (init: number, l: number[]) => { let v = init; for (const b of l) { const x = b ^ ((v >> (w - 1)) & 1); v = (v << 1) & (2 ** w - 1); if (x) v ^= poly & (2 ** w - 1); } return v; };
+      const at = [pos], f: number[] = tailStuff ? [0] : []; if (tailStuff) at.unshift(pos); while (f.length < w + 4 + 8) { f.push(raw()); at.push(pos); }
+      const field = (n0: number) => { const l: number[] = []; let k = 0; for (; l.length < n0; k++) if (k % 5) l.push(f[k]); return { l, used: k }; }, num = (l: number[]) => l.reduce((v, b) => v * 2 + b, 0);
+      const iso = field(w + 4), old = field(w), gray = [0, 1, 3, 2, 6, 7, 5, 4].indexOf(num(iso.l.slice(0, 3))), even = iso.l.slice(0, 4).reduce((v, b) => v ^ b, 0) === 0;
+      const isoOk = gray === dynamic % 8 && even && sum(2 ** (w - 1), [...wire, ...iso.l.slice(0, 4)]) === num(iso.l.slice(4)), oldOk = !isoOk && sum(0, wire) === num(old.l);
+      r.crc = isoOk || oldOk; if (oldOk) r.note = 'non-ISO'; pos = at[(oldOk ? old : iso).used]; stuffed = false; raw(); per = T; pos += T * 0.2; r.ack = [0.2, 0.5, 0.8].some((q) => lvl(Math.round(pos + T * q)) === 0);
+      r.end = Math.round(pos + T * 8); return r;
+    }
     let crc = 0;
     for (const b of bits) { const x = b ^ ((crc >> 14) & 1); crc = (crc << 1) & 0x7fff; if (x) crc ^= 0x4599; }
     r.crc = take(15) === crc;
@@ -390,14 +428,15 @@ export function can(c: Capture, k: number, o: { baud?: number; dataBaud?: number
   for (let i = 1; i < d.length && out.length < 300_000;) {
     if (!(lvl(i - 1) === 1 && lvl(i) === 0)) { i++; continue; }
     let r: CanFrame | null = null;
-    for (const [sp, gain] of TRY) { const x = frame(i, sp, gain); if (x && (!r || (x.crc && !r.crc))) r = x; if (r?.crc || r?.fd) break; }
+    for (const [sp, gain] of TRY) { const x = frame(i, sp, gain); if (x && (!r || (x.crc && !r.crc))) r = x; if (r?.crc) break; }
+    if (!r?.crc) outer: for (const v of rates) for (const [sp, gain] of TRY) { const x = frame(i, sp, gain, c.rate / v); if (x?.fd && (x.crc || !r)) { r = x; if (v !== baud) dataBaud = v; if (x.crc) { rates = [v, ...rates.filter((q) => q !== v)]; break outer; } } }
     if (T < 5 && !r?.crc && !r?.fd) r = search(i) ?? r;
-    if (r) { out.push({ t: i / c.rate, kind: r.crc === false ? 'error' : 'frame', text: `${r.ext ? 'extended' : 'standard'}${r.fd ? ' FD' : ''} ${hx(r.id, r.ext ? 8 : 3)}${r.rtr && !r.fd ? ' remote request' : ''} [${r.n}] ${Buffer.from(r.data).toString('hex')}  ${r.crc === null ? 'FD CRC not verified' : `CRC ${r.crc ? 'correct' : 'WRONG'}, ${r.ack ? 'acknowledged' : 'not acknowledged'}`}${r.esi ? ' (node in error passive)' : ''}` }); i = Math.max(i + 1, r.end); continue; }
+    if (r) { out.push({ t: i / c.rate, kind: r.crc === false ? 'error' : 'frame', text: `${r.ext ? 'extended' : 'standard'}${r.fd ? ' FD' : ''} ${hx(r.id, r.ext ? 8 : 3)}${r.rtr && !r.fd ? ' remote request' : ''} [${r.n}] ${Buffer.from(r.data).toString('hex')}  ${`CRC ${r.crc ? 'correct' : 'WRONG'}${r.note ? ` (${r.note} CAN FD)` : ''}, ${r.ack ? 'acknowledged' : 'not acknowledged'}`}${r.esi ? ' (node in error passive)' : ''}` }); i = Math.max(i + 1, r.end); continue; }
     out.push({ t: i / c.rate, text: 'error frame or unreadable', kind: 'error' });
     let idle = 0;
     for (i++; i < d.length && idle < T * 7; i++) idle = lvl(i) ? idle + 1 : 0;
   }
-  return { events: out, baud };
+  return { events: out, baud, ...(dataBaud ? { dataBaud } : {}) };
 }
 
 // ---------- Sensors, infrared, keyboards, local networks ----------
@@ -459,6 +498,8 @@ export function ps2(c: Capture, clk: number, data: number): Ev[] {
     if (!(((c.data[i - 1] >>> clk) & 1) === 1 && ((c.data[i] >>> clk) & 1) === 0)) continue;
     if (i - last > c.rate * 0.002) b = [];
     last = i;
+    let z = i; while (z < c.data.length && !((c.data[z] >>> clk) & 1)) z++;
+    if (z - i > c.rate * 75e-6) { b = []; continue; } // the host holds the clock: nothing is sent
     if (!b.length) t0 = i;
     b.push((c.data[i] >>> data) & 1);
     if (b.length === 11) { const v = lsb(b.slice(1, 9)), par = b.slice(1, 10).reduce((a, x) => a ^ x, 0); out.push({ t: t0 / c.rate, byte: v, text: `${hx(v)}${par === 1 ? '' : ' (wrong parity)'}${b[0] === 0 && b[10] === 1 ? '' : ' (framing error)'}` }); b = []; }
@@ -474,7 +515,7 @@ export function mdio(c: Capture, mdc: number, md: number): Ev[] {
     if (bits[i]) { ones++; i++; continue; }
     if (ones >= 8) {
       const st = val(i, 2), op = val(i + 2, 2), phy = val(i + 4, 5), reg = val(i + 9, 5), d = val(i + 16, 16), t = at[i] / c.rate;
-      if (st === 1 && (op === 1 || op === 2)) { out.push({ t, text: `PHY ${phy} register ${reg} ${op === 2 ? 'read' : 'write'} ${hx(d, 4)}` }); i += 32; ones = 0; continue; }
+      if (st === 1 && (op === 1 || op === 2)) { const turn = op === 2 || val(i + 14, 2) === 2; out.push({ t, ...(turn ? {} : { kind: 'error' }), text: `PHY ${phy} register ${reg} ${op === 2 ? 'read' : 'write'} ${hx(d, 4)}${turn ? '' : ' (wrong turnaround)'}` }); i += 32; ones = 0; continue; }
       if (st === 0) { out.push({ t, text: `clause 45, port ${phy} device ${reg} ${['address', 'write', 'read and increment', 'read'][op]} ${hx(d, 4)}` }); i += 32; ones = 0; continue; }
     }
     ones = 0; i++;

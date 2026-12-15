@@ -14,7 +14,7 @@ function field(b: Buffer, o: number, n: number, name: string, anomalies: string[
   let bad = false, s = '';
   for (const x of d) { if (x >= 0x20 && x < 0x7f) s += String.fromCharCode(x); else { s += '?'; bad = true; } }
   if (bad) anomalies.push(`non-printable bytes in ${name}`);
-  return { text: s.replace(/ +$/, ''), ...(bad ? { raw: d.toString('hex') } : {}) };
+  return { text: s.replace(/(?<! ) +$/, ''), ...(bad ? { raw: d.toString('hex') } : {}) };
 }
 
 // ---------- Mega Drive / Genesis ----------
@@ -162,7 +162,7 @@ export function n64Rom(b: Buffer): any {
   const d = n64Image(b), u = (o: number) => d.readUInt32BE(o), anomalies: string[] = [];
   const boot = u(8);
   if (boot % 4 || boot < 0x80000000 || boot > 0xbfffffff) anomalies.push(`boot address ${hex(boot)} outside KSEG0/KSEG1 or unaligned`);
-  for (const [s, e] of [[0x18, 0x20], [0x34, 0x3b]]) { const r = d.subarray(s, e); if (r.some((x) => x)) anomalies.push(`non-zero reserved bytes ${hex(s)}–${hex(e - 1)}: ${r.toString('hex')}${/^[\x20-\x7e\0]+$/.test(r.toString('latin1')) ? ` (“${r.toString('latin1').replace(/\0+$/, '')}”: overflowing title?)` : ''}`); }
+  for (const [s, e] of [[0x18, 0x20], [0x34, 0x3b]]) { const r = d.subarray(s, e); if (r.some((x) => x)) anomalies.push(`non-zero reserved bytes ${hex(s)}–${hex(e - 1)}: ${r.toString('hex')}${/^[\x20-\x7e\0]+$/.test(r.toString('latin1')) ? ` (“${r.toString('latin1').replace(/(?<!\0)\0+$/, '')}”: overflowing title?)` : ''}`); }
   const lib = u(12), libTxt = d[14] >= 10 && d[14] <= 99 && d[15] >= 0x41 && d[15] <= 0x5a && !d[12] && !d[13] ? `${Math.floor(d[14] / 10)}.${d[14] % 10}${String.fromCharCode(d[15])}` : undefined;
   let crc: any, cic = 'unknown', ipl3: string | null = null;
   if (d.length >= 0x1000) {

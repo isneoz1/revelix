@@ -1,19 +1,19 @@
 // End-to-end tests: calls many tools through the registry, on real files.
 // Definitions: scripts/dev/e2e.json (single source), [group, file, [[tool, parameters, expected refusal?], …]];
 // a third element is the start of the expected refusal message (security policy, missing parameter…):
-// the call must then be refused with this message, otherwise it is a failure. Relative paths: under $REA2_SP/samples
-// if they exist there, otherwise under $REA2_SP.
+// the call must then be refused with this message, otherwise it is a failure. Relative paths: under $OPSIS_SP/samples
+// if they exist there, otherwise under $OPSIS_SP (REA2_SP of the first name still read).
 import { existsSync, rmSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
 const ROOT = new URL('../../src/', import.meta.url).href;
-const SP = (process.env.REA2_SP ?? '.');
+const SP = (process.env.OPSIS_SP ?? process.env.REA2_SP ?? '.');
 // Isolated configuration folder (policy, settings, caches): never the user's
-process.env.REVELIX_HOME = join(SP, 'home');
+process.env.OPSIS_HOME = join(SP, 'home');
 const { createRegistry, createSession } = await import(ROOT + 'app.ts');
 const reg = createRegistry(), session = createSession({ db: ':memory:', cwd: SP });
 const only = process.argv[2];
 const R = (p) => { if (isAbsolute(p) || /^[A-Za-z]:/.test(p)) return p; for (const base of [join(SP, 'samples'), SP]) { const q = join(base, p); if (existsSync(q)) return q; } return join(SP, 'samples', p); };
-const tests = JSON.parse(readFileSync(process.env.REA2_E2E ?? new URL('./e2e.json', import.meta.url), 'utf8'));
+const tests = JSON.parse(readFileSync(process.env.OPSIS_E2E ?? process.env.REA2_E2E ?? new URL('./e2e.json', import.meta.url), 'utf8'));
 let ok = 0, refused = 0, bad = 0;
 for (const [group, file, calls] of tests) {
   if (only && !group.includes(only)) continue;
@@ -26,7 +26,7 @@ for (const [group, file, calls] of tests) {
       if (reg.get(name).input.target) a.target = path;
       if (name === 'open') a.path = path;
       if (a.out) { a.out = join(SP, 'out', a.out); rmSync(a.out, { recursive: true, force: true }); mkdirSync(join(SP, 'out'), { recursive: true }); }
-      // Export file (evidence_export…): written under $REA2_SP/out, the old one removed (the tool never overwrites)
+      // Export file (evidence_export…): written under $OPSIS_SP/out, the old one removed (the tool never overwrites)
       if (typeof a.path === 'string' && name !== 'open' && /^out[\\/]/.test(a.path)) { a.path = join(SP, a.path); rmSync(a.path, { force: true }); mkdirSync(join(SP, 'out'), { recursive: true }); }
       // Parameters that designate a file or a folder on disk: resolved if they exist (for unpack, “path” is
       // an entry of the archive and stays as is)

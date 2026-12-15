@@ -5,7 +5,7 @@ body:
   - type: textarea
     id: need
     attributes:
-      label: What would you like Revelix to do?
+      label: What would you like Opsis to do?
       description: The problem you are solving, with an example file or format specification if possible.
     validations:
       required: true

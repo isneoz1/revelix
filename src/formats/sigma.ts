@@ -7,6 +7,7 @@
 // in sigmalogs.ts.
 import { parseYaml } from './yaml.ts';
 import { plural } from '../util/cut.ts';
+import { timeboxed, TimeUp, untrustedRegexMs } from '../util/regexguard.ts';
 
 /**
  * Fields of an event: case-insensitive keys (case-insensitive matching, like the usual Sigma engines), multiple
@@ -570,7 +571,17 @@ export interface SigmaRun {
    *  evaluated), by product.
    */
   noCommonField: Record<string, number>;
+  /**
+   * Rules whose evaluation of an event ran past `budgetMs` (a regular expression of the rule backtracking without end
+   * on a long field): each such event counted as not matching; after SIGMA_MAX_STOPS, the rule is no longer evaluated
+   * on the rest of the log (`unevaluated` events).
+   */
+  stopped: { rule: SigmaRule; stops: number; unevaluated: number; first: string }[];
+  /** Time one evaluation of a rule on one event could take (the regex_ms setting), in milliseconds. */
+  budgetMs: number;
 }
+/** Stops after which a rule is no longer evaluated on the rest of a log. */
+export const SIGMA_MAX_STOPS = 3;
 /**
  * Applies the rules to the events: matches, rules not applicable or not supported, sources and
  *  fields missing from the log (counted and stated, so that a rule never really put to the test does not pass for “silent”).
@@ -588,7 +599,7 @@ export function runRules(rules: SigmaRule[], events: Iterable<SigmaEvent>, log: 
  *  or stop; “done” returns the summary of the events received.
  */
 export function sigmaRunner(rules: SigmaRule[], log: LogKind, keep = 5): { feed: (e: SigmaEvent) => void; done: () => SigmaRun } {
-  interface Active { r: SigmaRule; hit: SigmaHit; keys: string[] | null; evaluated: number }
+  interface Active { r: SigmaRule; hit: SigmaHit; keys: string[] | null; evaluated: number; stops: number; unevaluated: number; first: string }
   interface Group { label: string; pre: (e: SigmaEvent) => boolean; rules: Active[]; events: number; seen: Set<string>; shapes: Set<string>; alias: boolean }
   const gate = (log.kind === 'json' || log.kind === 'kv') && !log.product;
   const groups = new Map<string, Group>(), notApplicable: SigmaRun['notApplicable'] = [], unsupported: SigmaRule[] = [];
@@ -599,10 +610,42 @@ export function sigmaRunner(rules: SigmaRule[], log: LogKind, keep = 5): { feed:
     const ls = r.logsource, key = `${ls.product ?? ''}|${ls.category ?? ''}|${ls.service ?? ''}`.toLowerCase();
     let g = groups.get(key);
     if (!g) groups.set(key, (g = { label: [ls.product, ls.category, ls.service && `service ${ls.service}`].filter(Boolean).join(' / ') || '(no product, category or service)', pre: prefilter(r, log), rules: [], events: 0, seen: new Set(), shapes: new Set(), alias: log.kind === 'windows' && /^process_(creation|termination)$/.test(ls.category ?? '') }));
-    g.rules.push({ r, hit: { rule: r, events: [], count: 0 }, keys: gate && r.fields.length ? [...new Set(r.fields.map(fieldKey))] : null, evaluated: 0 });
+    g.rules.push({ r, hit: { rule: r, events: [], count: 0 }, keys: gate && r.fields.length ? [...new Set(r.fields.map(fieldKey))] : null, evaluated: 0, stops: 0, unevaluated: 0, first: '' });
   }
   const gl = [...groups.values()];
   let scanned = 0;
+  // Evaluations queued, then run by batches under one time budget (a timer per batch costs nothing, one per
+  // evaluation would): pair i is rule qa[i] on event qx[i] (as the rule sees it; qe[i] as read). The batch only
+  // computes; the results are recorded afterwards, so that an evaluation stopped halfway can be run again.
+  let qa: Active[] = [], qx: SigmaEvent[] = [], qe: SigmaEvent[] = [];
+  const budget = untrustedRegexMs();
+  const flush = () => {
+    const n = qa.length;
+    if (!n) return;
+    const res = new Uint8Array(n); // 0: no match, 1: match, 2: rule switched off before this evaluation
+    let i = 0;
+    while (i < n) {
+      try {
+        timeboxed(() => { for (; i < n; i++) { const a = qa[i]; res[i] = a.stops >= SIGMA_MAX_STOPS ? 2 : a.r.match!(qx[i]) ? 1 : 0; } }, budget);
+      } catch (x) {
+        if (!(x instanceof TimeUp)) throw x;
+        // The evaluation under way when the batch ran out of time: alone, under its own budget
+        const a = qa[i], e = qx[i];
+        try { res[i] = timeboxed(() => (a.r.match!(e) ? 1 : 0), budget); } catch (y) {
+          if (!(y instanceof TimeUp)) throw y;
+          res[i] = 0;
+          if (!a.stops++) a.first = qe[i].ref;
+        }
+        i++;
+      }
+    }
+    for (let j = 0; j < n; j++) {
+      const a = qa[j];
+      if (res[j] === 2) a.unevaluated++;
+      else if (res[j] === 1) { a.hit.count++; if (a.hit.events.length < keep) a.hit.events.push(qe[j]); }
+    }
+    qa = []; qx = []; qe = [];
+  };
   const feed = (e0: SigmaEvent) => {
     scanned++;
     let fp: string | undefined;
@@ -621,11 +664,14 @@ export function sigmaRunner(rules: SigmaRule[], log: LogKind, keep = 5): { feed:
       for (const a of g.rules) {
         if (a.keys && !a.keys.some((k) => e.fields.has(k))) continue;
         a.evaluated++;
-        if (a.r.match!(e)) { a.hit.count++; if (a.hit.events.length < keep) a.hit.events.push(e0); }
+        if (a.stops >= SIGMA_MAX_STOPS) { a.unevaluated++; continue; }
+        qa.push(a); qx.push(e); qe.push(e0);
       }
     }
+    if (qa.length >= 32_768) flush();
   };
   const done = (): SigmaRun => {
+    flush();
     const missingFields: Record<string, number> = {}, emptySources: SigmaRun['emptySources'] = [], noCommonField: Record<string, number> = {};
     for (const g of gl) {
       if (!g.events) { emptySources.push({ source: g.label, rules: g.rules.length }); continue; }
@@ -635,7 +681,8 @@ export function sigmaRunner(rules: SigmaRule[], log: LogKind, keep = 5): { feed:
       }
     }
     const byCount = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).sort((a, b) => b[1] - a[1]));
-    return { hits: gl.flatMap((g) => g.rules.map((a) => a.hit)).filter((h) => h.count), notApplicable, unsupported, scanned, emptySources: emptySources.sort((a, b) => b.rules - a.rules), missingFields: byCount(missingFields), noCommonField: byCount(noCommonField) };
+    const stopped = gl.flatMap((g) => g.rules).filter((a) => a.stops).map((a) => ({ rule: a.r, stops: a.stops, unevaluated: a.unevaluated, first: a.first }));
+    return { hits: gl.flatMap((g) => g.rules.map((a) => a.hit)).filter((h) => h.count), notApplicable, unsupported, scanned, emptySources: emptySources.sort((a, b) => b.rules - a.rules), missingFields: byCount(missingFields), noCommonField: byCount(noCommonField), stopped, budgetMs: budget };
   };
   return { feed, done };
 }

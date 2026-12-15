@@ -5,7 +5,9 @@ import { escapeRegExp } from '../util/bin.ts';
 
 interface Ex { e: string; p: number; t: string; imp: boolean; reads: Set<string>; nw?: number; cmp?: [Ex, Ex]; str?: boolean }
 const short = (n: string) => n.replace(/\//g, '.').replace(/^.*\.(?=[^.]+$)/, '').replace(/\$/g, '.');
-const tn = (d: string) => { const t = javaType(d), m = t.match(/^(.*?)((\[\])*)$/)!; return short(m[1]) + m[2]; };
+/** A type and its array brackets: “int[][]” gives ["int", "[][]"] (counted from the end). */
+const dims = (t: string): [string, string] => { let e = t.length; while (e >= 2 && t[e - 1] === ']' && t[e - 2] === '[') e -= 2; return [t.slice(0, e), t.slice(e)]; };
+const tn = (d: string) => { const [base, br] = dims(javaType(d)); return short(base) + br; };
 const BIN: Record<string, [string, number]> = { add: ['+', 12], sub: ['-', 12], mul: ['*', 13], div: ['/', 13], rem: ['%', 13], and: ['&', 8], or: ['|', 6], xor: ['^', 7], shl: ['<<', 11], shr: ['>>', 11], ushr: ['>>>', 11] };
 const CT: Record<string, string> = { i: 'int', l: 'long', f: 'float', d: 'double' };
 const JSTR = (s: string) => JSON.stringify(s);
@@ -124,8 +126,8 @@ export function fallbackMethod(c: JavaClass, m: JMember, ind = '    '): string {
       }
       else if (op === 'new') push({ ...atom(`new ${short(x.ref!.cls)}`, short(x.ref!.cls)), nw: nnew++ });
       else if (op === 'newarray') { const n = pop(); push(mix(`new ${x.args}[${n.e}]`, 19, `${x.args}[]`, [n], true)); }
-      else if (op === 'anewarray') { const n = pop(), t = x.ref!.cls, ty = t[0] === '[' ? tn(t) : short(t), mm = ty.match(/^(.*?)((\[\])*)$/)!; push(mix(`new ${mm[1]}[${n.e}]${mm[2]}`, 19, `${ty}[]`, [n], true)); }
-      else if (op === 'multianewarray') { const n = Number(x.args.split(', ').pop()), a = popn(n), ty = tn(x.ref!.cls), base = ty.replace(/(\[\])+$/, ''), dims = (ty.match(/\[\]/g) ?? []).length; push(mix(`new ${base}${a.map((y) => `[${y.e}]`).join('')}${'[]'.repeat(Math.max(0, dims - n))}`, 19, ty, a, true)); }
+      else if (op === 'anewarray') { const n = pop(), t = x.ref!.cls, ty = t[0] === '[' ? tn(t) : short(t), mm = dims(ty); push(mix(`new ${mm[0]}[${n.e}]${mm[1]}`, 19, `${ty}[]`, [n], true)); }
+      else if (op === 'multianewarray') { const n = Number(x.args.split(', ').pop()), a = popn(n), ty = tn(x.ref!.cls), base = ty.replace(/(?<!\[\])(\[\])+$/, ''), dims = (ty.match(/\[\]/g) ?? []).length; push(mix(`new ${base}${a.map((y) => `[${y.e}]`).join('')}${'[]'.repeat(Math.max(0, dims - n))}`, 19, ty, a, true)); }
       else if (op === 'arraylength') { const a = pop(); push(mix(`${W(a, 18)}.length`, 18, 'int', [a])); }
       else if (op === 'checkcast') { const v = pop(), t = x.ref!.cls, ty = t[0] === '[' ? tn(t) : short(t); push(mix(`(${ty})${W(v, 15)}`, 15, ty, [v])); }
       else if (op === 'instanceof') { const v = pop(), t = x.ref!.cls; push(mix(`${W(v, 10)} instanceof ${t[0] === '[' ? tn(t) : short(t)}`, 10, 'boolean', [v])); }
@@ -146,11 +148,10 @@ export function fallbackMethod(c: JavaClass, m: JMember, ind = '    '): string {
   const text = body.join('\n'), used = (n: string) => new RegExp(`(?<![\\w.$])${escapeRegExp(n)}(?![\\w$])`).test(text);
   const pn = new Set([...names.values()]);
   const decl = [...types].filter(([n]) => !pn.has(n) && used(n)).map(([n, t]) => `${t} ${n};`).concat([...temps].filter(([n]) => used(n)).map(([n, t]) => `${t} ${n};`));
-  const fl = c.decl(m).split(/ (?=\S+\()/)[0];
-  const head = m.name === '<clinit>' ? 'static' : `${fl.replace(/\b(bridge|synthetic|varargs|strictfp)\b ?/g, '').replace(/[^\s]+$/, (z) => (m.name === '<init>' ? z : ''))}`.trim();
+
   const nm = m.name === '<init>' ? short(c.name).split('.').pop()! : m.name;
   const mods = ['public', 'private', 'protected', 'static', 'final', 'synchronized', 'native', 'abstract'].filter((z) => new RegExp(`\\b${z}\\b`).test(c.decl(m).split('(')[0])).join(' ');
-  void head;
+
   const sig = m.name === '<clinit>' ? 'static' : `${mods}${mods ? ' ' : ''}${m.name === '<init>' ? '' : tn(d.ret) + ' '}${nm}(${params.join(', ')})${m.exceptions?.length ? ` throws ${m.exceptions.map(short).join(', ')}` : ''}`;
   return [`${ind}${sig} {`, ...decl.map((l) => `${ind}    ${l}`), ...body.map((l) => (/^L\d+:/.test(l) ? `${ind}${l}` : `${ind}    ${l}`)), `${ind}}`].join('\n');
 }

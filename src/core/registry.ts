@@ -31,7 +31,7 @@ function readable(e: any, tool: Tool): any {
   if (e instanceof InputError) return e;
   if (e?.code === 'ERR_OUT_OF_RANGE' || e?.code === 'ERR_BUFFER_OUT_OF_BOUNDS' || (e instanceof RangeError && /offset|bounds|out of range|Invalid (?:array|typed array|string|DataView) length|Array buffer allocation/i.test(e.message))) return new InputError(`Truncated or damaged data: “${tool.title}” could not read this target to the end.`, { cause: e });
   if (e instanceof RangeError && /call stack/i.test(e.message)) return new InputError(`Structure nested too deeply for “${tool.title}” (booby-trapped or damaged data).`, { cause: e });
-  if (e instanceof TypeError) return new InputError(`Unexpected structure in “${tool.title}”: ${e.message}. The target may be damaged; REVELIX_DEBUG=1 gives the details.`, { cause: e });
+  if (e instanceof TypeError) return new InputError(`Unexpected structure in “${tool.title}”: ${e.message}. The target may be damaged; OPSIS_DEBUG=1 gives the details.`, { cause: e });
   return e;
 }
 
@@ -63,7 +63,7 @@ export class Registry {
     return { tool, out, ms, evidence, target };
   }
   /** Text formatting of a result. */
-  format(r: Result, maxTokens = Number(process.env.REVELIX_MAX_TOKENS) || 12_000): { text: string; truncated: boolean } {
+  format(r: Result, maxTokens = Number(process.env.OPSIS_MAX_TOKENS) || 12_000): { text: string; truncated: boolean } {
     const body = r.out.text ?? render(r.out.data);
     const b = budget(body, maxTokens);
     const tail: string[] = [];

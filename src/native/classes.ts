@@ -15,7 +15,7 @@ function reverse(p: Program): Map<number, number[]> {
 const vtable = (p: Program, a: number, stop: Set<number>): number[] => { const out: number[] = []; for (let i = 0; i < 2000; i++) { const x = a + i * p.psize; if (i && stop.has(x)) break; const t = p.ptr(x), im = p.importAt.get(x); if (im) { out.push(x); continue; } const c = p.arch.cpu === 'arm' ? t - (t % 2) : t; if (!p.isExec(c)) { if (t === 0 && i && p.isExec(p.ptr(x + p.psize)) && out.length) { out.push(0); continue; } break; } out.push(c); } while (out.length && out[out.length - 1] === 0) out.pop(); return out; };
 
 /** “.?AVbad_alloc@std@@” → “std::bad_alloc”. */
-export function tdName(n: string): string { const d = demangle(`??_R0${n.slice(1)}@8`) ?? ''; const m = d.match(/\((?:class |struct |union |enum )?([\s\S]*)\)$/); return (m ? m[1] : d.replace(/\s*`RTTI Type Descriptor'\s*/, '').replace(/^(class|struct|union|enum) /, '')) || n; }
+export function tdName(n: string): string { const d = demangle(`??_R0${n.slice(1)}@8`) ?? ''; const i = d.indexOf('('), m = i >= 0 && d.endsWith(')') ? d.slice(i + 1, -1).replace(/^(?:class |struct |union |enum )/, '') : undefined; return (m !== undefined ? m : d.replace(/(?<!\s)\s*`RTTI Type Descriptor'\s*/, '').replace(/^(class|struct|union|enum) /, '')) || n; }
 export function msvcClasses(p: Program): CppClass[] {
   const ps = p.psize, base = p.imageBase, x64 = ps === 8, td = new Map<number, string>();
   for (const s of p.segs) {

@@ -26,7 +26,7 @@ export function clients(cwd = process.cwd()): Client[] {
     { id: 'lmstudio', name: 'LM Studio', file: join(H, '.lmstudio', 'mcp.json'), key: 'mcpServers', kind: 'json' },
   ];
 }
-export const entry = (): Entry => ({ command: process.execPath, args: [join(packageRoot(), 'bin', 'revelix.mjs'), 'mcp'] });
+export const entry = (): Entry => ({ command: process.execPath, args: [join(packageRoot(), 'bin', 'opsis.mjs'), 'mcp'] });
 /** Lenient JSON: comments and trailing commas (VS Code, Zed). */
 function lenient(s: string): any {
   try { return JSON.parse(s); } catch { /* with comments */ }
@@ -41,21 +41,21 @@ function lenient(s: string): any {
 export function merged(c: Client, e: Entry): { before: string; after: string; commented: boolean } {
   const before = existsSync(c.file) ? readFileSync(c.file, 'utf8') : '';
   if (c.kind === 'toml') {
-    const block = `[mcp_servers.revelix]\ncommand = ${JSON.stringify(e.command)}\nargs = ${JSON.stringify(e.args)}\n`;
-    // The entry with the old name (rea2) is replaced, not duplicated
-    const rest = before.replace(/(^|\n)\[mcp_servers\.(?:revelix|rea2)\][^\n]*\n(?:(?!\[)[^\n]*\n?)*/g, '$1').trimEnd();
+    const block = `[mcp_servers.opsis]\ncommand = ${JSON.stringify(e.command)}\nargs = ${JSON.stringify(e.args)}\n`;
+    // The entries with the previous names (revelix, rea2) are replaced, not duplicated
+    const rest = before.replace(/(^|\n)\[mcp_servers\.(?:opsis|revelix|rea2)\][^\n]*\n(?:(?!\[)[^\n]*\n?)*/g, '$1').trimEnd();
     return { before, after: (rest ? rest + '\n\n' : '') + block, commented: false };
   }
   const commented = (() => { try { JSON.parse(before || '{}'); return false; } catch { return true; } })();
   const j = before.trim() ? lenient(before) : {};
-  const { rea2: _old, ...others } = (j[c.key] ?? {}) as Record<string, unknown>;
-  j[c.key] = { ...others, revelix: c.shape ? c.shape(e) : e };
+  const { rea2: _old, revelix: _prev, ...others } = (j[c.key] ?? {}) as Record<string, unknown>;
+  j[c.key] = { ...others, opsis: c.shape ? c.shape(e) : e };
   return { before, after: JSON.stringify(j, null, 2) + '\n', commented };
 }
 export async function setup(rest: string[]): Promise<number> {
   const write = rest.includes('--write'), ids = rest.filter((x) => !x.startsWith('-')), all = clients();
   if (!ids.length) {
-    console.log(`Supported clients:\n${all.map((c) => `  ${c.id.padEnd(16)} ${c.name.padEnd(28)} ${existsSync(c.file) ? 'present' : '—'}  ${c.file}`).join('\n')}\n\nPreview: revelix setup <client>      Write: revelix setup <client> --write\n\nGeneric configuration:\n${JSON.stringify({ mcpServers: { revelix: entry() } }, null, 2)}`);
+    console.log(`Supported clients:\n${all.map((c) => `  ${c.id.padEnd(16)} ${c.name.padEnd(28)} ${existsSync(c.file) ? 'present' : '—'}  ${c.file}`).join('\n')}\n\nPreview: opsis setup <client>      Write: opsis setup <client> --write\n\nGeneric configuration:\n${JSON.stringify({ mcpServers: { opsis: entry() } }, null, 2)}`);
     return 0;
   }
   for (const id of ids) {
@@ -64,13 +64,13 @@ export async function setup(rest: string[]): Promise<number> {
     const m = merged(c, entry());
     if (m.before === m.after) { console.log(`${c.name}: already configured (${c.file})`); continue; }
     if (!write) {
-      const block = c.kind === 'toml' ? m.after.slice(m.after.lastIndexOf('[mcp_servers.revelix]')) : JSON.stringify({ [c.key]: { revelix: c.shape ? c.shape(entry()) : entry() } }, null, 2);
+      const block = c.kind === 'toml' ? m.after.slice(m.after.lastIndexOf('[mcp_servers.opsis]')) : JSON.stringify({ [c.key]: { opsis: c.shape ? c.shape(entry()) : entry() } }, null, 2);
       console.log(`${c.name} — ${c.file}\nWill be added:\n${block}\n(nothing was written; run again with --write)`);
       continue;
     }
-    if (m.commented) { console.log(`${c.name}: ${c.file} contains JSON comments; add the entry yourself so they are not lost:\n${JSON.stringify({ [c.key]: { revelix: c.shape ? c.shape(entry()) : entry() } }, null, 2)}`); continue; }
+    if (m.commented) { console.log(`${c.name}: ${c.file} contains JSON comments; add the entry yourself so they are not lost:\n${JSON.stringify({ [c.key]: { opsis: c.shape ? c.shape(entry()) : entry() } }, null, 2)}`); continue; }
     mkdirSync(dirname(c.file), { recursive: true });
-    if (m.before) { const bak = `${c.file}.revelix-${new Date().toISOString().replace(/[:.]/g, '-')}.bak`; copyFileSync(c.file, bak); console.log(`backup copy: ${bak}`); }
+    if (m.before) { const bak = `${c.file}.opsis-${new Date().toISOString().replace(/[:.]/g, '-')}.bak`; copyFileSync(c.file, bak); console.log(`backup copy: ${bak}`); }
     writeFileSync(c.file, m.after);
     console.log(`${c.name}: configured (${c.file}). Restart the client.`);
   }

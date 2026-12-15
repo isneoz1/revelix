@@ -361,9 +361,9 @@ export function convertCode(x: Dex, c: DClass, m: DMethod, code: DCode, w: Class
         const el = t?.slice(1) ?? ({ 1: 'B', 2: 'S', 4: 'I', 8: 'J' } as any)[a.width];
         const st = ({ Z: OP.bastore, B: OP.bastore, C: OP.castore, S: OP.sastore, I: OP.iastore, F: OP.fastore, J: OP.lastore, D: OP.dastore } as any)[el] ?? OP.iastore;
         if (a.n > 1500) {
-          // Pseudo-call revelix.DexArray.fill(array, byteOffset, "hex"): one call per 30,000 bytes (constant strings are limited to 65,535 bytes), so no byte is dropped.
+          // Pseudo-call opsis.DexArray.fill(array, byteOffset, "hex"): one call per 30,000 bytes (constant strings are limited to 65,535 bytes), so no byte is dropped.
           maxStack = Math.max(maxStack, 3); const h = a.data.toString('hex');
-          for (let off = 0; off < h.length; off += 60000) push([...operands([{ v: vs[0], kind: 'A' }]).items, ...constItems('I', BigInt(off / 2)), B(OP.ldc_w, ...u2(w.str(h.slice(off, off + 60000)))), B(OP.invokestatic, ...u2(w.method('revelix/DexArray', 'fill', '(Ljava/lang/Object;ILjava/lang/String;)V', false)))]);
+          for (let off = 0; off < h.length; off += 60000) push([...operands([{ v: vs[0], kind: 'A' }]).items, ...constItems('I', BigInt(off / 2)), B(OP.ldc_w, ...u2(w.str(h.slice(off, off + 60000)))), B(OP.invokestatic, ...u2(w.method('opsis/DexArray', 'fill', '(Ljava/lang/Object;ILjava/lang/String;)V', false)))]);
           continue;
         }
         maxStack = Math.max(maxStack, 6);
@@ -587,7 +587,7 @@ export function dexToClass(c: DClass, env: Env, variants?: Map<DMethod, number>)
       let r: MethodCode;
       try { r = convertCode(x, c, m, code, w, env, VARIANTS[variants?.get(m) ?? 0]); } catch (e: any) {
         failed.push({ m, why: e.message });
-        const cw = new Out().u1(OP.new).u2(w.cls('java/lang/UnsupportedOperationException')).u1(OP.dup).u1(OP.ldc_w).u2(w.str(`Revelix: method not converted (${e.message}); see the smali`)).u1(OP.invokespecial).u2(w.method('java/lang/UnsupportedOperationException', '<init>', '(Ljava/lang/String;)V', false)).u1(OP.athrow);
+        const cw = new Out().u1(OP.new).u2(w.cls('java/lang/UnsupportedOperationException')).u1(OP.dup).u1(OP.ldc_w).u2(w.str(`Opsis: method not converted (${e.message}); see the smali`)).u1(OP.invokespecial).u2(w.method('java/lang/UnsupportedOperationException', '<init>', '(Ljava/lang/String;)V', false)).u1(OP.athrow);
         let ps = m.flags & 8 ? 0 : 1; for (const p of m.params) ps += p === 'J' || p === 'D' ? 2 : 1;
         r = { code: Buffer.from(cw.buf), maxStack: 3, maxLocals: Math.max(1, ps), ex: [], lines: [], locals: [], warnings: [] };
       }

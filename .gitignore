@@ -9,7 +9,7 @@ dist/
 /title.txt
 
 # Local data and test outputs
-.revelix/
+.opsis/
 home/
 out/
 *.log

@@ -1,6 +1,25 @@
 // PDB files (MSF 7.0): identity, types (TPI), modules, functions, variables, lines.
 import { Bin } from '../util/bin.ts';
 import { plural } from '../util/cut.ts';
+import { matchAt } from '../util/scan.ts';
+
+/**
+ * What n.match(/^(.*) (\[[^\]]*\](?: \[[^\]]*\])*)$/) gives, in linear time: the last space, before the first line
+ * break, after which come only bracket groups joined by single spaces up to the end.
+ */
+export function arraySuffix(n: string): RegExpMatchArray | null {
+  const len = n.length;
+  if (n[len - 1] !== ']') return null;
+  // ok[e]: from the "]" at e, the text ends, or goes on with " [" and a group whose own "]" is ok
+  const ok = new Uint8Array(len);
+  for (let e = len - 1, next = -1; e >= 0; e--) if (n[e] === ']') { ok[e] = e === len - 1 || (n[e + 1] === ' ' && n[e + 2] === '[' && next >= 0 && ok[next] === 1) ? 1 : 0; next = e; }
+  const lb = n.search(/(?!.)[\s\S]/), stop = lb < 0 ? len : lb;
+  for (let s = len - 2, close = -1; s >= 0; s--) {
+    if (n[s + 2] === ']') close = s + 2;
+    if (s < stop && n[s] === ' ' && n[s + 1] === '[' && close >= 0 && ok[close] === 1) return matchAt(n, 0, n, n.slice(0, s), n.slice(s + 1));
+  }
+  return null;
+}
 
 const BASIC: Record<number, [string, number]> = { 0x00: ['void', 0], 0x03: ['void', 0], 0x08: ['HRESULT', 4], 0x10: ['char', 1], 0x20: ['unsigned char', 1], 0x68: ['signed char', 1], 0x69: ['unsigned char', 1], 0x70: ['char', 1], 0x71: ['wchar_t', 2], 0x7a: ['char16_t', 2], 0x7b: ['char32_t', 4], 0x7c: ['char', 1], 0x11: ['short', 2], 0x21: ['unsigned short', 2], 0x72: ['short', 2], 0x73: ['unsigned short', 2], 0x12: ['long', 4], 0x22: ['unsigned long', 4], 0x74: ['int', 4], 0x75: ['unsigned int', 4], 0x13: ['long long', 8], 0x23: ['unsigned long long', 8], 0x76: ['long long', 8], 0x77: ['unsigned long long', 8], 0x14: ['__int128', 16], 0x24: ['unsigned __int128', 16], 0x40: ['float', 4], 0x41: ['double', 8], 0x42: ['long double', 10], 0x46: ['half', 2], 0x30: ['bool', 1], 0x31: ['short', 2], 0x32: ['int', 4], 0x33: ['long long', 8] };
 
@@ -138,7 +157,7 @@ export class Pdb {
     if (![0x1504, 0x1505, 0x1506, 0x1519].includes(k)) return this.typeName(id);
     this.#fields(t.u32(o + 4), f);
     const kw = k === 0x1506 ? 'union' : k === 0x1504 ? 'class' : 'struct';
-    const decl = (m: Member) => { const n = this.typeName(m.type), a = n.match(/^(.*) (\[[^\]]*\](?: \[[^\]]*\])*)$/); return a ? `${a[1]} ${m.name}${a[2].replace(/ /g, '')}` : /\(\*\)/.test(n) ? n.replace('(*)', `(*${m.name})`) : `${n} ${m.name}${m.bit ? ` : ${m.bit[1]}` : ''}`; };
+    const decl = (m: Member) => { const n = this.typeName(m.type), a = arraySuffix(n); return a ? `${a[1]} ${m.name}${a[2].replace(/ /g, '')}` : /\(\*\)/.test(n) ? n.replace('(*)', `(*${m.name})`) : `${n} ${m.name}${m.bit ? ` : ${m.bit[1]}` : ''}`; };
     return `${kw} ${this.typeName(id)}${f.bases.length ? ` : ${f.bases.join(', ')}` : ''} { // ${plural(this.size(id), 'byte')}\n${f.members.sort((x, y) => x.off - y.off).map((m) => `    /* +0x${m.off.toString(16).padStart(3, '0')} */ ${decl(m)};${m.bit ? ` // bit ${m.bit[0]}` : ''}`).join('\n')}${f.statics.length ? '\n' + f.statics.map((s) => `    ${s};`).join('\n') : ''}${f.methods.length ? '\n' + f.methods.slice(0, 200).map((s) => `    ${s};`).join('\n') + (f.methods.length > 200 ? `\n    // … ${f.methods.length - 200} more methods` : '') : ''}\n};`;
   }
 

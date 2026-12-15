@@ -2,7 +2,7 @@
 // of aeskeyfind), RSA / EC / Ed25519 private keys in DER or PEM, X.509 certificates, OpenSSH and PuTTY keys,
 // Bitcoin keys in WIF format. Each finding is validated (ASN.1 structure read back by OpenSSL, checksum…).
 import { createHash, createPrivateKey, createPublicKey } from 'node:crypto';
-import { certInfo } from '../formats/asn1.ts';
+import { certInfo, pemBlocks } from '../formats/asn1.ts';
 import { fromBase58 } from './transforms.ts';
 import { plural } from '../util/cut.ts';
 
@@ -145,14 +145,15 @@ export function findDer(b: Uint8Array, max = 50_000): KeyHit[] & { capped?: bool
 /** Keys as text: PEM (validated), OpenSSH, PuTTY; Bitcoin WIF keys (checksum). */
 export function findText(b: Uint8Array, max = 2000): KeyHit[] {
   const s = Buffer.from(b.buffer, b.byteOffset, b.byteLength).toString('latin1'), out: KeyHit[] = [];
-  for (const m of s.matchAll(/-----BEGIN ((?:RSA |EC |DSA |ENCRYPTED |OPENSSH )?PRIVATE KEY)-----[\s\S]{20,20000}?-----END \1-----/g)) {
+  // PEM blocks found in one pass (a bounded lazy expression still read 20,000 characters for every key left open)
+  for (const m of pemBlocks(s, /-----BEGIN ((?:RSA |EC |DSA |ENCRYPTED |OPENSSH )?PRIVATE KEY)-----/g, 20, 20000)) {
     if (out.length >= max) break;
-    const pem = m[0], kind = m[1];
+    const pem = m.whole, kind = m.type;
     let detail: Record<string, any> = { format: `PEM ${kind}` };
     if (kind === 'ENCRYPTED PRIVATE KEY') detail.encrypted = 'yes (passphrase needed)';
     else if (kind === 'OPENSSH PRIVATE KEY') { const body = Buffer.from(pem.replace(/-----[^-]+-----|\s+/g, ''), 'base64'); const cipher = body.length > 40 ? body.toString('latin1', 19, 19 + body.readUInt32BE(15)) : '?'; detail = { ...detail, encryption: cipher === 'none' ? 'none (plaintext key)' : cipher }; }
     else { try { const k = createPrivateKey(pem), d: any = k.asymmetricKeyDetails ?? {}; detail = { ...detail, algorithm: k.asymmetricKeyType, ...(d.modulusLength ? { bits: d.modulusLength } : {}), ...(d.namedCurve ? { curve: d.namedCurve } : {}) }; } catch { detail.validation = 'unreadable structure'; } }
-    out.push({ type: 'PEM private key', off: m.index!, size: pem.length, detail, pem });
+    out.push({ type: 'PEM private key', off: m.at, size: pem.length, detail, pem });
   }
   for (const m of s.matchAll(/PuTTY-User-Key-File-(\d): ([\w-]+)\r?\nEncryption: ([\w-]+)\r?\nComment: ([^\r\n]*)/g)) if (out.length < max) out.push({ type: 'PuTTY private key', off: m.index!, size: m[0].length, detail: { version: m[1], algorithm: m[2], encryption: m[3] === 'none' ? 'none (plaintext key)' : m[3], comment: m[4] } });
   for (let i = s.indexOf('openssh-key-v1\0'); i >= 0 && out.length < max; i = s.indexOf('openssh-key-v1\0', i + 1)) { if (s.slice(Math.max(0, i - 40), i).includes('BEGIN')) continue; out.push({ type: 'OpenSSH private key (binary)', off: i, size: 15, detail: { format: 'openssh-key-v1' } }); }

@@ -1,6 +1,33 @@
 // Demangling: Itanium C++, MSVC C++, Rust (legacy and v0), D, and partial reading of Swift.
 
+import { followedBy } from '../util/scan.ts';
+
 const cache = new Map<string, string | null>();
+
+/** What /(^|::)~?(\w+)(<.*>)?::~?\2$/ tests (a constructor or destructor: the last name repeats the one before it), in linear time. */
+export function isCtorName(s: string): boolean {
+  const k = s.lastIndexOf('::');
+  if (k < 0) return false;
+  const y = s.slice(k + 2).replace(/^~/, '');
+  if (!/^\w+$/.test(y)) return false;
+  const p = s.slice(0, k), tpl = p.endsWith('>'), line = tpl ? /(?<!.).*$/.exec(p)!.index : 0;
+  const fits = (i: number): boolean => {
+    if (p[i] === '~') i++;
+    if (!p.startsWith(y, i)) return false;
+    const e = i + y.length;
+    return e === p.length || (tpl && p[e] === '<' && e >= line);
+  };
+  if (fits(0)) return true;
+  for (let c = p.indexOf('::'); c >= 0; c = p.indexOf('::', c + 1)) if (fits(c + 2)) return true;
+  return false;
+}
+
+/** Where / (\[[^\]]*\])$/ matches, in linear time: the first " [" after the last "]" but the final one (-1: none). */
+const lastGroupAt = (t: string): number => {
+  if (!t.endsWith(']')) return -1;
+  const i = t.indexOf(' [', t.lastIndexOf(']', t.length - 2) + 1);
+  return i >= 0 && i + 2 < t.length ? i : -1;
+};
 /** Readable name, or undefined if the name is not mangled. */
 export function demangle(n: string): string | undefined {
   if (n.length < 3) return undefined;
@@ -166,7 +193,7 @@ class Itanium {
     const { name, tpl, cv, conv } = this.name();
     if (this.p >= this.s.length || this.c() === 'E' || this.c() === '.') return name;
     let ret = '';
-    if (tpl && !conv && !/(^|::)~?(\w+)(<.*>)?::~?\2$/.test(name.replace(/<[^<>]*>$/, ''))) ret = this.type() + ' ';
+    if (tpl && !conv && !isCtorName(name.replace(/<[^<>]*>$/, ''))) ret = this.type() + ' ';
     const args: string[] = [];
     while (this.p < this.s.length && this.c() !== 'E' && this.c() !== '.') args.push(this.type());
     const a = args.length === 1 && args[0] === 'void' ? '' : args.filter(Boolean).join(', ');
@@ -335,7 +362,7 @@ class Itanium {
       let r: string;
       switch (ch) {
         case 'r': case 'V': case 'K': { let q = ''; while ('rVK'.includes(this.c() ?? '#')) { const x = this.s[this.p++]; q += x === 'K' ? ' const' : x === 'V' ? ' volatile' : ' restrict'; } r = this.type() + q; break; }
-        case 'P': case 'R': case 'O': { this.p++; const t = this.type(), sfx = ch === 'P' ? '*' : ch === 'R' ? '&' : '&&'; r = /\(\*?\)|\(\S*\*\)\(|^[^(]* \(\)\(/.test(t) ? t.replace(/\((\*?)\)/, `($1${sfx})`) : / \[[^\]]*\]$/.test(t) ? t.replace(/ (\[[^\]]*\])$/, ` (${sfx}) $1`) : t + sfx; break; }
+        case 'P': case 'R': case 'O': { this.p++; const t = this.type(), sfx = ch === 'P' ? '*' : ch === 'R' ? '&' : '&&'; const g = lastGroupAt(t); r = /\(\*?\)|^[^(]* \(\)\(/.test(t) || followedBy(t, /\(/g, /\*\)\(/g, /\S*/y) ? t.replace(/\((\*?)\)/, `($1${sfx})`) : g >= 0 ? `${t.slice(0, g)} (${sfx}) ${t.slice(g + 1)}` : t + sfx; break; }
         case 'F': { this.p++; this.eat('Y'); const ret = this.type(), a: string[] = []; while (!this.eat('E')) { if (this.p >= this.s.length) throw new Error(); if (this.eat('R') && this.c() === 'E') continue; a.push(this.type()); } r = `${ret} ()(${a.length === 1 && a[0] === 'void' ? '' : a.join(', ')})`; break; }
         case 'A': { this.p++; let n = ''; if (this.c() !== '_') n = /\d/.test(this.c()) ? String(this.num()) : this.expr(); this.eat('_'); r = `${this.type()} [${n}]`; break; }
         case 'M': { this.p++; const c = this.type(), m = this.type(); r = m.includes('()(') ? m.replace('()', `(${c}::*)`) : `${m} ${c}::*`; break; }
@@ -456,7 +483,10 @@ class Msvc {
     const q = this.cv();
     if (m) { const cl = this.qscope(); return `${this.type()}${q} ${cl}::${sfx}${self}`; }
     const t = this.type();
-    return t.endsWith(']') ? `${t.replace(/(\[.*)$/, '')} (${sfx})${t.match(/(\[.*)$/)![1]}` : `${t}${q} ${sfx}${self}`;
+    // Array type: the declarator goes before the dimensions, from the first "[" of the last line (what /(\[.*)$/
+    // finds, without rescanning from each "["); without one, the type is written as it is
+    const dims = t.endsWith(']') ? t.indexOf('[', /(?<!.).*$/.exec(t)!.index) : -1;
+    return dims >= 0 ? `${t.slice(0, dims)} (${sfx})${t.slice(dims)}` : `${t}${q} ${sfx}${self}`;
   }
   tplArg(): string { return this.type(); }
   /** Full qualified name, operators included. */

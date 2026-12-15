@@ -1,5 +1,6 @@
 // SPIR-V → readable GLSL-like source: interface declarations, functions, loops and conditions restored.
 import { Bin } from '../util/bin.ts';
+import { cutTail } from '../util/scan.ts';
 
 interface Ins { op: number; a: number[]; res: number; ty: number; arg: number[]; str?: string }
 interface Blk { id: number; phis: Ins[]; ins: Ins[]; term: Ins | null; merge?: { loop: boolean; m: number; c: number } }
@@ -54,7 +55,7 @@ function source(d: Uint8Array, opts: { entry?: string }): string {
   }
   // ---------- Types ----------
   const T = (t: number) => types.get(t), used = new Map<string, number>(), safe = new Map<number, string>();
-  const ident = (id: number, pre = '_'): string => { let s = safe.get(id); if (s) return s; const raw = (names.get(id) ?? '').replace(/\(.*$/, '').replace(/[^\w]/g, '_').replace(/^(\d)/, '_$1').replace(/__+/g, '_'); s = raw && raw !== '_' ? raw : `${pre}${id}`; const k = used.get(s); used.set(s, (k ?? 0) + 1); if (k) s = `${s}_${id}`; safe.set(id, s); return s; };
+  const ident = (id: number, pre = '_'): string => { let s = safe.get(id); if (s) return s; const raw = cutTail(names.get(id) ?? '', '(').replace(/[^\w]/g, '_').replace(/^(\d)/, '_$1').replace(/__+/g, '_'); s = raw && raw !== '_' ? raw : `${pre}${id}`; const k = used.get(s); used.set(s, (k ?? 0) + 1); if (k) s = `${s}_${id}`; safe.set(id, s); return s; };
   const scalar = (t: Ins): string => (t.op === 20 ? 'bool' : t.op === 21 ? `${t.arg[0] === 32 ? '' : t.arg[0] + '_t '}`.replace(/^(\d+)_t $/, (_m, x) => `${t.arg[1] ? 'int' : 'uint'}${x}_t`) || (t.arg[1] ? 'int' : 'uint') : t.op === 22 ? (t.arg[0] === 32 ? 'float' : t.arg[0] === 64 ? 'double' : `float${t.arg[0]}_t`) : '?');
   const vpre = (t: Ins): string => (t.op === 20 ? 'b' : t.op === 21 ? (t.arg[0] === 32 ? (t.arg[1] ? 'i' : 'u') : `${t.arg[1] ? 'i' : 'u'}${t.arg[0]}`) : t.op === 22 ? (t.arg[0] === 64 ? 'd' : t.arg[0] === 16 ? 'f16' : '') : '');
   const cval = (id: number): number => { const c = consts.get(id); return c?.op === 43 || c?.op === 50 ? c.arg[0] : 0; };

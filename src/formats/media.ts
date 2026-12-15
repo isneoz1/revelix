@@ -6,7 +6,7 @@ import { cutList, cutText, plural } from '../util/cut.ts';
 
 const L = (b: Buffer, o: number, n: number) => b.toString('latin1', o, Math.min(b.length, o + n));
 const txt8 = (d: Buffer) => { const s = d.toString('utf8'); return s.includes('\ufffd') ? d.toString('latin1') : s; };
-const clean = (s: string) => s.replace(/\0+$/, '').replace(/[\x00-\x08\x0b-\x1f]/g, ' ').trim();
+const clean = (s: string) => s.replace(/(?<!\0)\0+$/, '').replace(/[\x00-\x08\x0b-\x1f]/g, ' ').trim();
 
 // ---------- EXIF / TIFF ----------
 const TAG: Record<number, string> = {
@@ -123,7 +123,7 @@ function psd(b: Buffer): any {
   while (q + 12 <= re && L(b, q, 4) === '8BIM') { const id = b.readUInt16BE(q + 4), nl = b[q + 6], nn = q + 6 + ((nl + 2) & ~1), sz = b.readUInt32BE(nn), d = b.subarray(nn + 4, nn + 4 + sz); ids.push(id); if (id === 0x422) { try { out.exif = tiffTags(Buffer.from(d)); } catch { /* unreadable */ } } if (id === 0x424) out.xmp = cutText(clean(d.toString('utf8')), 20000); q = nn + 4 + ((sz + 1) & ~1); }
   out.resources = ids.length;
   p = re; const ll = big ? Number(b.readBigUInt64BE(p)) : b.readUInt32BE(p); p += big ? 8 : 4;
-  if (ll) { let s = p + (big ? 8 : 4); const n = Math.abs(b.readInt16BE(s)); s += 2; const layers: string[] = []; for (let i = 0; i < Math.min(n, 2000) && s + 18 < b.length; i++) { const top = b.readInt32BE(s), left = b.readInt32BE(s + 4), bot = b.readInt32BE(s + 8), right = b.readInt32BE(s + 12), ch = b.readUInt16BE(s + 16); s += 18 + ch * (big ? 10 : 6) + 12; const ex = b.readUInt32BE(s), e = s + 4 + ex; let z = s + 4; z += 4 + b.readUInt32BE(z); z += 4 + b.readUInt32BE(z); let nm = L(b, z + 1, b[z]); z += (b[z] + 4) & ~3; while (z + 12 <= e) { const k = L(b, z + 4, 4), sz = b.readUInt32BE(z + 8); if (k === 'luni') { const c = b.readUInt32BE(z + 12), w = Buffer.from(b.subarray(z + 16, z + 16 + c * 2)); w.swap16(); nm = w.toString('utf16le').replace(/\0+$/, ''); } z += 12 + ((sz + 1) & ~1); } layers.push(`${nm} (${right - left}×${bot - top})`); s = e; } out.layers = layers; }
+  if (ll) { let s = p + (big ? 8 : 4); const n = Math.abs(b.readInt16BE(s)); s += 2; const layers: string[] = []; for (let i = 0; i < Math.min(n, 2000) && s + 18 < b.length; i++) { const top = b.readInt32BE(s), left = b.readInt32BE(s + 4), bot = b.readInt32BE(s + 8), right = b.readInt32BE(s + 12), ch = b.readUInt16BE(s + 16); s += 18 + ch * (big ? 10 : 6) + 12; const ex = b.readUInt32BE(s), e = s + 4 + ex; let z = s + 4; z += 4 + b.readUInt32BE(z); z += 4 + b.readUInt32BE(z); let nm = L(b, z + 1, b[z]); z += (b[z] + 4) & ~3; while (z + 12 <= e) { const k = L(b, z + 4, 4), sz = b.readUInt32BE(z + 8); if (k === 'luni') { const c = b.readUInt32BE(z + 12), w = Buffer.from(b.subarray(z + 16, z + 16 + c * 2)); w.swap16(); nm = w.toString('utf16le').replace(/(?<!\0)\0+$/, ''); } z += 12 + ((sz + 1) & ~1); } layers.push(`${nm} (${right - left}×${bot - top})`); s = e; } out.layers = layers; }
   return out;
 }
 const DXGI: Record<number, string> = { 2: 'R32G32B32A32_FLOAT', 10: 'R16G16B16A16_FLOAT', 28: 'R8G8B8A8_UNORM', 29: 'R8G8B8A8_UNORM_SRGB', 61: 'R8_UNORM', 71: 'BC1_UNORM', 72: 'BC1_SRGB', 74: 'BC2_UNORM', 77: 'BC3_UNORM', 78: 'BC3_SRGB', 80: 'BC4_UNORM', 83: 'BC5_UNORM', 87: 'B8G8R8A8_UNORM', 95: 'BC6H_UF16', 98: 'BC7_UNORM', 99: 'BC7_SRGB' };

@@ -10,9 +10,9 @@ const typ = (p) => (p.enum ? p.enum.map((v) => `\`${v}\``).join(' · ') : p.type
 const out = [
   '# Tool reference',
   '',
-  `The ${all.length} tools of Revelix, group by group. Each one is called the same way from an AI (MCP), the command line (\`revelix <tool> <file> --parameter value\`) and the web interface. Document produced by \`npm run docs\` from the registry: it always follows the code.`,
+  `The ${all.length} tools of Opsis, group by group. Each one is called the same way from an AI (MCP), the command line (\`opsis <tool> <file> --parameter value\`) and the web interface. Document produced by \`npm run docs\` from the registry: it always follows the code.`,
   '',
-  '**Legend** — ⭐ in the default MCP profile (the others stay reachable through `find_tools` then `call_tool`, or with `--profile full`) · ⏳ long (progress, cancellable) · ✍️ writes a file or the local database · 🔒 requires a permission (`revelix policy allow …`).',
+  '**Legend** — ⭐ in the default MCP profile (the others stay reachable through `find_tools` then `call_tool`, or with `--profile full`) · ⏳ long (progress, cancellable) · ✍️ writes a file or the local database · 🔒 requires a permission (`opsis policy allow …`).',
   '',
   '## Contents',
   '',
@@ -33,12 +33,12 @@ for (const [g, n] of Object.entries(GROUPS)) {
       out.push('');
     }
     const ex = props.filter(([k]) => k !== 'target').slice(0, 2).map(([k, p]) => (p.enum ? `--${k} ${p.default ?? p.enum[0]}` : req.has(k) ? `--${k} …` : '')).filter(Boolean).join(' ');
-    out.push('```sh', `revelix ${t.name}${props.some(([k]) => k === 'target') ? ' target' : ''}${ex ? ' ' + ex : ''}`, '```', '');
+    out.push('```sh', `opsis ${t.name}${props.some(([k]) => k === 'target') ? ' target' : ''}${ex ? ' ' + ex : ''}`, '```', '');
   }
 }
 writeFileSync(new URL('docs/REFERENCE.md', ROOT), out.join('\n'));
 // Short catalog: one line per tool
-const cat = ['# Tool catalog', '', 'List produced by `revelix tools`. Detailed help: `revelix help <tool>`; parameters of each tool: [REFERENCE.md](REFERENCE.md).'.replace('rea2', 'revelix'), ''];
+const cat = ['# Tool catalog', '', 'List produced by `opsis tools`. Detailed help: `opsis help <tool>`; parameters of each tool: [REFERENCE.md](REFERENCE.md).', ''];
 for (const [g, n] of Object.entries(GROUPS)) { const l = all.filter((t) => t.group === g); if (l.length) cat.push(`## ${n} (${g})`, ...l.map((t) => `- **${t.name}** — ${t.desc}`), ''); }
 writeFileSync(new URL('docs/TOOLS.md', ROOT), cat.join('\n'));
 console.log(`docs/REFERENCE.md and docs/TOOLS.md: ${all.length} tools`);

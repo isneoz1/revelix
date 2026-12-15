@@ -3,6 +3,18 @@ import { Bin, Cursor, hex, sha1 } from '../util/bin.ts';
 import type { Ppdb } from './ppdb.ts';
 import { parsePe, type Pe } from '../formats/pe.ts';
 import { structure, type SBlock, type Term, type TryRegion } from './structure.ts';
+import { cutTail, splitLines } from '../util/scan.ts';
+
+/**
+ * What t.replace(/<.*|\[.*|\?.*|.*\./g, '') gives, in linear time: per line, the text after its last dot, cut at its
+ * first "<", "[" or "?" (a line starting with one of them goes entirely).
+ */
+export const typeTail = (t: string): string => splitLines(t).map((l, i) => {
+  if (i % 2 || !l) return l;
+  if (/^[<[?]/.test(l)) return '';
+  const r = l.slice(l.lastIndexOf('.') + 1), k = r.search(/[<[?]/);
+  return k < 0 ? r : r.slice(0, k);
+}).join('');
 
 type Row = any[];
 const CODED: Record<string, [number, number[]]> = {
@@ -378,7 +390,7 @@ class CilDecompiler {
   constructor(n: DotNet, m: NetMethod, b: Body) {
     this.n = n; this.m = m; this.b = b;
     const cnt: Record<string, number> = {};
-    this.names = b.locals.map((t) => { const k = t.replace(/<.*|\[.*|\?.*|.*\./g, '').replace(/^ref /, '').toLowerCase().replace(/[^a-z]/g, '') || 'v'; const base = ({ int: 'num', string: 'text', bool: 'flag', object: 'obj', long: 'num', uint: 'num', byte: 'b', char: 'c', double: 'num', float: 'num', short: 'num', ushort: 'num', sbyte: 'num', ulong: 'num', decimal: 'num', nint: 'ptr', nuint: 'ptr' } as any)[k] ?? (KEYWORDS.has(k) ? k + 'Value' : k.length > 14 ? k.slice(0, 14) : k); cnt[base] = (cnt[base] ?? 0) + 1; return cnt[base] === 1 ? base : `${base}${cnt[base]}`; });
+    this.names = b.locals.map((t) => { const k = typeTail(t).replace(/^ref /, '').toLowerCase().replace(/[^a-z]/g, '') || 'v'; const base = ({ int: 'num', string: 'text', bool: 'flag', object: 'obj', long: 'num', uint: 'num', byte: 'b', char: 'c', double: 'num', float: 'num', short: 'num', ushort: 'num', sbyte: 'num', ulong: 'num', decimal: 'num', nint: 'ptr', nuint: 'ptr' } as any)[k] ?? (KEYWORDS.has(k) ? k + 'Value' : k.length > 14 ? k.slice(0, 14) : k); cnt[base] = (cnt[base] ?? 0) + 1; return cnt[base] === 1 ? base : `${base}${cnt[base]}`; });
     this.args = [...(m.hasThis ? ['this'] : []), ...m.params.map((p) => p.name)];
     const dbg = n.debugInfo?.localNames(m.token & 0xffffff);
     if (dbg?.size) { const used = new Set(this.args); this.names = this.names.map((nm, i) => { const d = dbg.get(i)?.replace(/[^\w]/g, '_'); let k = d && /^[A-Za-z_]/.test(d) ? d : nm; while (used.has(k)) k += '_'; used.add(k); return k; }); }
@@ -545,7 +557,7 @@ class CilDecompiler {
       else if (op === 'ldsfld' || op === 'ldsflda') { const f = n.tokenInfo(a); const ex = `${op === 'ldsflda' ? 'ref ' : ''}${f.text}`; if (f.ftype) this.ety.set(ex, f.ftype); st.push(ex); } else if (op === 'stsfld') { const v = pop(), f = n.tokenInfo(a); spill(); out.push(`${f.text} = ${f.ftype === 'bool' && /^[01]$/.test(v) ? (v === '1' ? 'true' : 'false') : v};`); }
       else if (op === 'newarr') st.push(`new ${n.token(a)}[${pop()}]`); else if (op === 'ldlen') st.push(`${P(pop())}.Length`);
       else if (/^ldelem/.test(op)) { const k = pop(), x = pop(); st.push(`${op === 'ldelema' ? 'ref ' : ''}${P(x)}[${k}]`); } else if (/^stelem/.test(op)) { const v = pop(), k = pop(), x = pop(); spill(); out.push(`${P(x)}[${k}] = ${v};`); }
-      else if (op === 'ldtoken') st.push(`typeof(${n.token(a)})`); else if (op === 'ldftn') st.push(n.tokenInfo(a).text.replace(/\(.*$/, '')); else if (op === 'ldvirtftn') { const o = pop(); st.push(`${o}.${n.tokenInfo(a).name}`); }
+      else if (op === 'ldtoken') st.push(`typeof(${n.token(a)})`); else if (op === 'ldftn') st.push(cutTail(n.tokenInfo(a).text, '(')); else if (op === 'ldvirtftn') { const o = pop(); st.push(`${o}.${n.tokenInfo(a).name}`); }
       else if (op === 'initobj') { const p = pop(); spill(); out.push(`${p.replace(/^ref /, '')} = default;`); } else if (op === 'sizeof') st.push(`sizeof(${n.token(a)})`); else if (op === 'localloc') st.push(`stackalloc byte[${pop()}]`);
       else if (op === 'cpblk') { const s = pop(), f = pop(), t = pop(); out.push(`Buffer.MemoryCopy(${f}, ${t}, ${s});`); } else if (op === 'initblk') { const s = pop(), v = pop(), t = pop(); out.push(`memset(${t}, ${v}, ${s});`); }
       else if (op === 'arglist') st.push('__arglist'); else if (op === 'jmp') { out.push(`return ${n.token(a)};`); term = { k: 'end' }; }

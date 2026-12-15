@@ -7,6 +7,24 @@ import type { Decompiled } from '../native/decompile.ts';
 import { TARGET } from './def-session.ts';
 import { plural } from '../util/cut.ts';
 
+/**
+ * Calls in decompiled code, as matchAll(/\b([A-Za-z_][\w:~]*)\s*\(/g) finds them, in linear time: in a run of [\w:~]
+ * the name starts at the first letter or "_" on a word boundary and spans the rest of the run, so that all the starts
+ * of a run share one outcome. `open` is the position of the parenthesis.
+ */
+export function* callSites(code: string): Generator<{ name: string; index: number; open: number }> {
+  const RUN = /[\w:~]+/g, PAREN = /\s*\(/y;
+  for (let m: RegExpExecArray | null; (m = RUN.exec(code)); ) {
+    const e = m.index + m[0].length;
+    let p = m.index;
+    while (p < e && !(/[A-Za-z_]/.test(code[p]) && (p === 0 || !/\w/.test(code[p - 1])))) p++;
+    if (p >= e) continue;
+    PAREN.lastIndex = e;
+    const q = PAREN.exec(code);
+    if (q) yield { name: code.slice(p, e), index: p, open: e + q[0].length - 1 };
+  }
+}
+
 interface Access { off: number; size: number; type: string; write: boolean; array: boolean; func: string; vtable?: boolean }
 /** Size of a decompiler (Ghidra) type; 0 if unknown. */
 function sizeOf(ty: string, ptr: number, longSize: number): number {
@@ -57,7 +75,7 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Accesses to the pointer `v` in a pseudo-C. `shift` offsets (sub-structure passed to a called function). */
 function scan(code: string, v: string, decl: string, shift: number, func: string, ptr: number, longSize: number): { acc: Access[]; calls: { name: string; arg: number; shift: number }[] } {
   const acc: Access[] = [], calls: { name: string; arg: number; shift: number }[] = [];
-  const declStar = /\*\s*$/.test(decl.trim()), elem = declStar ? decl.trim().replace(/\s*\*$/, '') : '', elemSize = declStar ? sizeOf(elem, ptr, longSize) || 1 : 1;
+  const declStar = /\*\s*$/.test(decl.trim()), elem = declStar ? decl.trim().replace(/(?<!\s)\s*\*$/, '') : '', elemSize = declStar ? sizeOf(elem, ptr, longSize) || 1 : 1;
   const vre = new RegExp(`^${esc(v)}$`);
   /** Offset in bytes of an address expression based on v, or null. */
   // A cast to an integer counts in bytes; to a typed pointer, at the element's scale; without a cast, at
@@ -98,10 +116,10 @@ function scan(code: string, v: string, decl: string, shift: number, func: string
     for (const m of code.matchAll(new RegExp(`(?<![\\w)\\]])\\*${esc(v)}\\b(?!\\s*\\[)`, 'g'))) { const rest = code.slice(m.index! + m[0].length, m.index! + m[0].length + 4); acc.push({ off: shift, size: elemSize, type: elem, write: /^\s*(?:=[^=]|\+=|-=|\|=|&=)/.test(rest), array: false, func }); }
   }
   // 3. calls that receive v or v + n
-  for (const m of code.matchAll(/\b([A-Za-z_][\w:~]*)\s*\(/g)) {
-    const name = m[1];
+  for (const m of callSites(code)) {
+    const name = m.name;
     if (/^(?:if|while|for|switch|return|sizeof|CONCAT\d+|SUB\d+|ZEXT\d+|SEXT\d+)$/.test(name)) continue;
-    const open = m.index! + m[0].length - 1, close = balanced(code, open);
+    const open = m.open, close = balanced(code, open);
     if (close < 0) continue;
     const inner = code.slice(open + 1, close), args: string[] = [];
     let d = 0, cur = '';
@@ -184,7 +202,7 @@ export const structTools: Tool[] = [
         const db = p.types;
         try { db.parse(def); } catch (e: any) { throw new InputError(`Definition refused by the type parser: ${e.message}`); }
         c.session.db.setNote(x.sha256, 'type', 0, sname, def);
-        const params = top.params.map((q, i) => (i === pi ? `struct ${sname} *${q.name}` : `${q.type} ${q.name}`.replace(/\s+\*/g, ' *')));
+        const params = top.params.map((q, i) => (i === pi ? `struct ${sname} *${q.name}` : `${q.type} ${q.name}`.replace(/(?<!\s)\s+\*/g, ' *')));
         const proto = `${top.returnType} ${top.name}(${params.join(', ')})`;
         try { db.parseProto(proto); } catch (e: any) { throw new InputError(`Prototype refused: ${proto} (${e.message})`); }
         c.session.db.setNote(x.sha256, 'proto', f.addr, '', proto);

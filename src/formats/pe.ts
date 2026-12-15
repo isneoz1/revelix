@@ -327,7 +327,7 @@ export function peVersion(data: Uint8Array, pe: Pe): Record<string, string> {
       if (depth === 0 && key === 'VS_VERSION_INFO' && vlen >= 52 && b.has(vs, 52)) {
         const v = (o: number) => `${b.u16(vs + o + 2)}.${b.u16(vs + o)}.${b.u16(vs + o + 6)}.${b.u16(vs + o + 4)}`;
         out['#FileVersion'] = v(8); out['#ProductVersion'] = v(16);
-      } else if (type === 1 && vlen && depth >= 3) out[key] = b.utf16(vs, vlen).replace(/\0+$/, '');
+      } else if (type === 1 && vlen && depth >= 3) out[key] = b.utf16(vs, vlen).replace(/(?<!\0)\0+$/, '');
       const kids = depth === 0 ? al(vs + vlen) : vs + (type === 1 ? (depth >= 3 ? vlen * 2 : 0) : vlen);
       if (depth < 4 && kids < p + len) walk(al(kids), p + len, depth + 1);
       p = al(p + len);

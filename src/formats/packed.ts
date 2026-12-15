@@ -208,7 +208,7 @@ export function bunGraph(b: Buffer): Packed | null {
 function bunPacked(b: Buffer, r: BunRead, names: string[], ver: string | undefined, label: string, anomalies: string[]): Packed {
   const { s, byteCount, mods, flags, L } = r, end = s + byteCount, n = mods.length;
   const at = (x: BunPtr) => s + x.off, slice = (x: BunPtr) => b.subarray(at(x), at(x) + x.len);
-  const str = (x: BunPtr) => b.toString('utf8', at(x), at(x) + x.len).replace(/\0+$/, '');
+  const str = (x: BunPtr) => b.toString('utf8', at(x), at(x) + x.len).replace(/(?<!\0)\0+$/, '');
   const rel = (name: string) => safe(name.replace(/^([A-Za-z]:)?[\\/](~BUN|\$bunfs)[\\/](root[\\/])?/, ''));
   const files: PackedFile[] = [], extra: Record<string, unknown> = {};
   // Tables that follow the module table, in the order of the flags (Bun 1.4.1 and later)
@@ -299,7 +299,7 @@ export function pkgVfs(b: Buffer): Packed | null {
   const text = b.toString('utf8', p0, z), stop = text.lastIndexOf('\n})');
   if (stop < 0) return null;
   const prelude = text.slice(0, stop + 3), preludeBytes = Buffer.byteLength(prelude);
-  const argNames = prelude.match(/return \(function \(([A-Z_, ]+)\)/)?.[1].split(/\s*,\s*/) ?? [];
+  const argNames = prelude.match(/return \(function \(([A-Z_, ]+)\)/)?.[1].split(',').map((x, k, a) => { if (k > 0) x = x.trimStart(); return k < a.length - 1 ? x.trimEnd() : x; }) ?? []; // what split(/\s*,\s*/) gives
   const vi = argNames.indexOf('VIRTUAL_FILESYSTEM');
   if (vi < 0) return null;
   const tail = argNames.slice(vi), lines = prelude.slice(0, stop).split('\n');
@@ -435,7 +435,7 @@ export function ahkScript(b: Buffer, pe: Pe): Packed | null {
   if (!cand || !d) return null;
   const text = d.toString('utf8').replace(/^\ufeff/, ''), compiler = text.match(/^; <COMPILER: v([\d.]+)>/)?.[1];
   // Generation: the script's #Requires directive, otherwise the version of the base executable (the AutoHotkey that carries the script)
-  const req = text.match(/^\s*#Requires\s+AutoHotkey\s+v?(\d+(?:\.\d+)*)/im)?.[1], ver = peVersion(b, pe), base = /^AutoHotkey/i.test(ver.FileDescription ?? ver.ProductName ?? '') ? (ver.FileVersion ?? ver.ProductVersion) : undefined;
+  const req = text.match(/^(?:(?=.)\s)*#Requires\s+AutoHotkey\s+v?(\d+(?:\.\d+)*)/im)?.[1], ver = peVersion(b, pe), base = /^AutoHotkey/i.test(ver.FileDescription ?? ver.ProductName ?? '') ? (ver.FileVersion ?? ver.ProductVersion) : undefined;
   const files: PackedFile[] = [{ path: 'script.ahk', size: d.length, read: () => d }];
   const others = rd.filter((r) => r !== cand && !/^#\d+$/.test(r.name));
   for (const r of others) { const x = res(b, r); if (x) files.push({ path: `files/${safe(r.name)}`, size: x.length, method: 'FileInstall or AddResource', read: () => x }); }
@@ -444,8 +444,8 @@ export function ahkScript(b: Buffer, pe: Pe): Packed | null {
   const info = {
     format: 'compiled AutoHotkey script (Ahk2Exe)', resource: cand.name, ...(compiler ? { compiler: `Ahk2Exe run under AutoHotkey v${compiler}` } : {}),
     // Without a directive or a recognized base: the command syntax “Name, arg, …” only exists in v1 (a hint, stated as such)
-    generation: req ? `AutoHotkey v${req} (#Requires directive)` : base ? `AutoHotkey v${base.split('.')[0]} (version of the base executable, ${base})` : (text.match(/^\s*[A-Z][A-Za-z]+,\s*\S/gm)?.length ?? 0) >= 3 ? 'probably AutoHotkey v1 (“Name, arguments” command syntax)' : 'unknown', ...(base ? { base } : {}),
-    lines: text.split(/\r?\n/).length, directives: [...new Set(text.match(/^\s*#\w+/gm)?.map((x) => x.trim()) ?? [])], notable_commands: calls, ...(urls.length ? { addresses: urls } : {}),
+    generation: req ? `AutoHotkey v${req} (#Requires directive)` : base ? `AutoHotkey v${base.split('.')[0]} (version of the base executable, ${base})` : (text.match(/^(?:(?=.)\s)*[A-Z][A-Za-z]+,\s*\S/gm)?.length ?? 0) >= 3 ? 'probably AutoHotkey v1 (“Name, arguments” command syntax)' : 'unknown', ...(base ? { base } : {}),
+    lines: text.split(/\r?\n/).length, directives: [...new Set(text.match(/^(?:(?=.)\s)*#\w+/gm)?.map((x) => x.trim()) ?? [])], notable_commands: calls, ...(urls.length ? { addresses: urls } : {}),
     attached_files: others.map((r) => ({ name: r.name, size: r.size })), script_start: text.slice(0, 400),
   };
   return { kind: 'AutoHotkey', info: { ...info, anomalies: [] }, files, anomalies: [] };

@@ -32,7 +32,7 @@ function program(extra = Buffer.alloc(0)): Buffer {
   main.copy(code, 0);
   hex('488b4708 c7471001000000 48034718 c6472000 c3').copy(code, 0x40);
   extra.copy(code, 0x60);
-  const strs = Buffer.from('http://c2.example.top/gate.php\0'.padEnd(0x40, '\0') + 'Global\\RevelixTestMutex\0unique-marker-string-for-yara-test\0another-distinctive-config-value-9F3A\0', 'latin1');
+  const strs = Buffer.from('http://c2.example.top/gate.php\0'.padEnd(0x40, '\0') + 'Global\\OpsisTestMutex\0unique-marker-string-for-yara-test\0another-distinctive-config-value-9F3A\0', 'latin1');
   return elf64(62, code, { base: BASE, syms: { main: 0, helper: 0x40 }, data: strs });
 }
 
@@ -107,8 +107,8 @@ test('transform (tool): range of a target, opening the result as a new target, l
   assert.equal(o.new_target.type.split(' ')[0], 'elf');
   const l = await data('transform', { ops: 'list' });
   assert.ok(l.length > 50 && l.some((r: any) => r.operation === 'salsa20'));
-  const t = await data('transform', { data: 'SGVsbG8gUmV2ZWxpeA==', ops: 'base64' });
-  assert.equal(t.content, 'Hello Revelix');
+  const t = await data('transform', { data: 'SGVsbG8gT3BzaXM=', ops: 'base64' });
+  assert.equal(t.content, 'Hello Opsis');
 });
 
 test('hashes: hashes, identifiers, comparison and grouping of a folder', async () => {
@@ -168,11 +168,11 @@ test('signature: shortest unique signature, search, other version', async () => 
 test('yara_gen: rule compiled by YARA-X, recognizes the target, leaves out what appears in the clean files', async () => {
   const f = put('yara/sample', program());
   const r = await call('yara_gen', { target: f, code: 2 });
-  assert.match(r.data.text, /rule Revelix_sample/);
+  assert.match(r.data.text, /rule Opsis_sample/);
   assert.match(r.data.text, /unique-marker-string-for-yara-test/);
   assert.match(r.data.verification.target, /recognized/);
   const hit = await data('yara', { target: f, rules: r.data.text });
-  assert.ok(Array.isArray(hit) ? hit.length : hit.results?.length ?? JSON.stringify(hit).includes('Revelix_sample'));
+  assert.ok(Array.isArray(hit) ? hit.length : hit.results?.length ?? JSON.stringify(hit).includes('Opsis_sample'));
   const good = join(home, 'f', 'clean'); mkdirSync(good, { recursive: true });
   writeFileSync(join(good, 'ok.txt'), 'clean text containing unique-marker-string-for-yara-test by chance');
   const r2 = await data('yara_gen', { target: f, exclude: good });
@@ -267,7 +267,7 @@ test('find_keys: AES tables (FIPS and reversed words), RSA/EC/Ed25519, PEM, cert
   assert.equal(w(expandKey(hex('2b7e151628aed2a6abf7158809cf4f3c')), 43), 'b6630ca6');
   assert.equal(w(expandKey(hex('8e73b0f7da0e6452c810f32b809079e562f8ead2522c6b7b')), 51), '01002202');
   assert.equal(w(expandKey(hex('603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4')), 59), '706c631e');
-  const cert = Buffer.from('MIIBnTCCAUOgAwIBAgIUJpmJdteKzZLdgWZYmDLhDn04osMwCgYIKoZIzj0EAwIwIzEhMB8GA1UEAwwYUmV2ZWxpeCBUZXN0IENlcnRpZmljYXRlMCAXDTI2MTEyNzEyNDQ0NVoYDzIxMjYxMTAzMTI0NDQ1WjAjMSEwHwYDVQQDDBhSZXZlbGl4IFRlc3QgQ2VydGlmaWNhdGUwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQmPYEgO+InGZFo7Z3p1rJq1f0kzHrOwqmwP3Tw4eYdLdkLNfB37zLbgbQZqIv8KsyYx8fnkIcbfB7BdoEJ/4vNo1MwUTAdBgNVHQ4EFgQUQO1jm/Ee/VDobo/dGlbIwHwXKKIwHwYDVR0jBBgwFoAUQO1jm/Ee/VDobo/dGlbIwHwXKKIwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNIADBFAiASI/wW1e4R8zpN7hLx7qvLf4NFnRHTUixN8dZkMWdbQwIhAOQYlSYup2x7u5Di6aopO0y7TH1JoPwWq+c59ccaUix7', 'base64');
+  const cert = Buffer.from('MIIBmjCCAT+gAwIBAgIUMnkeaINE1i2gNgrE8bJDJatg7VQwCgYIKoZIzj0EAwIwITEfMB0GA1UEAwwWT3BzaXMgVGVzdCBDZXJ0aWZpY2F0ZTAgFw0yNjEyMTUxMDU0MTJaGA8yMTI2MTEyMTEwNTQxMlowITEfMB0GA1UEAwwWT3BzaXMgVGVzdCBDZXJ0aWZpY2F0ZTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABKm5j6wLgb78murJ4ehCGNLqMatJbt/x73jkoCceNzuqOb+N5F2hd8VbwcAfEKn9Qp2LZ01Loaw0ddPMwsZzgmujUzBRMB0GA1UdDgQWBBR7ZcMyOIygEmoy3DkCNsFMou2sCzAfBgNVHSMEGDAWgBR7ZcMyOIygEmoy3DkCNsFMou2sCzAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0kAMEYCIQDb4a9thYXM4KChldcwIiVbXuxmN2THDfT+f4f7f8WDZgIhALT2DQnZFo/ifpAKtDz/XjRc9qAZjaKmYkhjHq6dwC0D', 'base64');
   const sw = (e: Uint8Array) => { const o = Buffer.from(e); for (let i = 0; i < o.length; i += 4) o.subarray(i, i + 4).reverse(); return o; };
   const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 }), ec = generateKeyPairSync('ec', { namedCurve: 'P-256' }), ed = generateKeyPairSync('ed25519');
   const dump = randomBytes(1 << 19), at = (o: number, b: Uint8Array) => Buffer.from(b).copy(dump, o);
@@ -286,7 +286,7 @@ test('find_keys: AES tables (FIPS and reversed words), RSA/EC/Ed25519, PEM, cert
   assert.equal(types.filter((q: string) => q === 'Bitcoin private key (WIF)').length, 1, 'wrong checksum left out');
   assert.equal(d.keys.find((q: any) => q.type === 'AES-128').key, '2b7e151628aed2a6abf7158809cf4f3c');
   assert.match(d.keys.find((q: any) => q.type === 'AES-256').order, /reversed/);
-  assert.match(d.keys.find((q: any) => q.type === 'X.509 certificate').subject, /Revelix Test Certificate/);
+  assert.match(d.keys.find((q: any) => q.type === 'X.509 certificate').subject, /Opsis Test Certificate/);
   const masked = await data('find_keys', { target: f, aes: true });
   assert.ok(!JSON.stringify(masked).includes('2b7e151628aed2a6abf7158809cf4f3c'), 'masked without reveal');
 });

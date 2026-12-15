@@ -1,8 +1,8 @@
 # Tool reference
 
-The 136 tools of Revelix, group by group. Each one is called the same way from an AI (MCP), the command line (`revelix <tool> <file> --parameter value`) and the web interface. Document produced by `npm run docs` from the registry: it always follows the code.
+The 136 tools of Opsis, group by group. Each one is called the same way from an AI (MCP), the command line (`opsis <tool> <file> --parameter value`) and the web interface. Document produced by `npm run docs` from the registry: it always follows the code.
 
-**Legend** — ⭐ in the default MCP profile (the others stay reachable through `find_tools` then `call_tool`, or with `--profile full`) · ⏳ long (progress, cancellable) · ✍️ writes a file or the local database · 🔒 requires a permission (`revelix policy allow …`).
+**Legend** — ⭐ in the default MCP profile (the others stay reachable through `find_tools` then `call_tool`, or with `--profile full`) · ⏳ long (progress, cancellable) · ✍️ writes a file or the local database · 🔒 requires a permission (`opsis policy allow …`).
 
 ## Contents
 
@@ -44,7 +44,7 @@ Opens a file (any format): identity, hashes, architecture and recommended steps.
 | `entry` | integer |  | entry point of a raw binary |
 
 ```sh
-revelix open --path …
+opsis open --path …
 ```
 
 <a id="targets"></a>
@@ -57,7 +57,7 @@ Lists the open targets and those already seen.
 | `known` | boolean | `false` | include the targets of past sessions |
 
 ```sh
-revelix targets
+opsis targets
 ```
 
 <a id="close"></a>
@@ -70,16 +70,16 @@ Closes a target and frees its memory (annotations and evidence kept).
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 
 ```sh
-revelix close target
+opsis close target
 ```
 
 <a id="status"></a>
 ### `status` — Status
 
-Revelix status: targets, knowledge base, engines, policy.
+Opsis status: targets, knowledge base, engines, policy.
 
 ```sh
-revelix status
+opsis status
 ```
 
 <a id="languages"></a>
@@ -92,13 +92,13 @@ Supported processors (SLEIGH languages), to open a raw binary.
 | `filter` | string |  | regex |
 
 ```sh
-revelix languages
+opsis languages
 ```
 
 <a id="settings"></a>
 ### `settings` — Settings
 
-Persistent settings: parallel processes, result length, analysis time, memory, MCP profile, symbol servers. Permissions (execution, network, device, writing) only change through “revelix policy”.
+Persistent settings: parallel processes, result length, analysis time, memory, MCP profile, symbol servers. Permissions (execution, network, device, writing) only change through “opsis policy”.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -107,7 +107,7 @@ Persistent settings: parallel processes, result length, analysis time, memory, M
 | `value` | string |  | value (set) |
 
 ```sh
-revelix settings --action list
+opsis settings --action list
 ```
 
 <a id="tools"></a>
@@ -120,7 +120,7 @@ Lists every tool by group.
 | `group` | string |  | group |
 
 ```sh
-revelix tools
+opsis tools
 ```
 
 ## Native code
@@ -139,7 +139,7 @@ Structures of a PE/ELF/Mach-O/COFF by view: sections, imports, exports, resource
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix inspect target --view overview
+opsis inspect target --view overview
 ```
 
 <a id="functions"></a>
@@ -158,7 +158,7 @@ Discovered functions, with filter, sort and metrics.
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix functions target --sort address
+opsis functions target --sort address
 ```
 
 <a id="function"></a>
@@ -173,7 +173,7 @@ Everything about a function: pseudo-C, callers, callees, strings, metrics.
 | `code` | boolean | `true` | include the pseudo-C |
 
 ```sh
-revelix function target --func …
+opsis function target --func …
 ```
 
 <a id="decompile"></a>
@@ -189,7 +189,7 @@ Pseudo-C (embedded Ghidra engine, 180 processors) of one or more native function
 | `timeout` | integer | `60` | seconds per function |
 
 ```sh
-revelix decompile target --func …
+opsis decompile target --func …
 ```
 
 <a id="decompile_all"></a>
@@ -205,7 +205,7 @@ Decompiles every function in parallel and writes C files into a new folder.
 | `max` | integer | `20000` | maximum number of functions |
 
 ```sh
-revelix decompile_all target --out …
+opsis decompile_all target --out …
 ```
 
 <a id="disassemble"></a>
@@ -222,7 +222,7 @@ Assembly of a function or an address (180 processors), with names, strings and y
 | `syntax` | `intel` · `nasm` · `masm` · `gas` | `"intel"` | x86 syntax |
 
 ```sh
-revelix disassemble target --at …
+opsis disassemble target --at …
 ```
 
 <a id="pcode"></a>
@@ -237,7 +237,7 @@ SLEIGH intermediate representation (p-code) of a range, for any processor.
 | `count` | integer | `40` | instructions (max 2000) |
 
 ```sh
-revelix pcode target --at …
+opsis pcode target --at …
 ```
 
 <a id="instruction"></a>
@@ -251,7 +251,7 @@ One instruction in detail: bytes, operands read and written, flags, required ins
 | `at` *(required)* | string |  | address |
 
 ```sh
-revelix instruction target --at …
+opsis instruction target --at …
 ```
 
 <a id="go"></a>
@@ -269,7 +269,7 @@ Go binary: version, modules and versions, build options, functions by package wi
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix go target --view overview
+opsis go target --view overview
 ```
 
 <a id="signature"></a>
@@ -288,7 +288,7 @@ Shortest byte signature that designates a function or an address uniquely, with 
 | `limit` | integer | `20` | results of a search (min 1, max 1000) |
 
 ```sh
-revelix signature target
+opsis signature target
 ```
 
 ## Flow and graphs
@@ -307,7 +307,7 @@ Who uses an address, a function, an import or a string (or what a function uses)
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix xrefs target --at … --direction to
+opsis xrefs target --at … --direction to
 ```
 
 <a id="callgraph"></a>
@@ -325,7 +325,7 @@ Callers/callees over several levels, or paths between two functions.
 | `max` | integer | `200` | nodes |
 
 ```sh
-revelix callgraph target --func …
+opsis callgraph target --func …
 ```
 
 <a id="cfg"></a>
@@ -340,7 +340,7 @@ Basic blocks and edges of a function (text, DOT or Mermaid).
 | `format` | `text` · `dot` · `mermaid` | `"text"` | format |
 
 ```sh
-revelix cfg target --func … --format text
+opsis cfg target --func … --format text
 ```
 
 <a id="call_args"></a>
@@ -358,7 +358,7 @@ Values passed to each call of a function or an import (strings, constants, names
 | `timeout` | integer | `120` | seconds per function (min 5, max 900) |
 
 ```sh
-revelix call_args target --func …
+opsis call_args target --func …
 ```
 
 <a id="calls"></a>
@@ -373,7 +373,7 @@ All the calls of a function: direct target, import, computed through a register;
 | `candidates` | integer | `8` | candidates per indirect call |
 
 ```sh
-revelix calls target --func …
+opsis calls target --func …
 ```
 
 <a id="trace"></a>
@@ -389,7 +389,7 @@ Starts from a word (displayed text, name, import, constant) and walks back: matc
 | `limit` | integer | `20` | maximum number of functions |
 
 ```sh
-revelix trace target --query …
+opsis trace target --query …
 ```
 
 <a id="slice"></a>
@@ -405,7 +405,7 @@ Follows a variable or a parameter in a function's pseudo-C: where its value come
 | `direction` | `backward` · `forward` | `"backward"` | direction |
 
 ```sh
-revelix slice target --func …
+opsis slice target --func …
 ```
 
 ## Data and search
@@ -424,7 +424,7 @@ Reads memory or the file: hexadecimal, integers, strings, pointers; or applies a
 | `type` | string |  | C type applied at the address (struct, union, array, pointer, enumeration…); types defined with “types” or known ones (Win32, libc, JNI) |
 
 ```sh
-revelix read target --at …
+opsis read target --at …
 ```
 
 <a id="search_bytes"></a>
@@ -441,7 +441,7 @@ Looks for a hexadecimal pattern (?? = any), an ASCII/UTF-16 text or an integer i
 | `limit` | integer | `50` | results |
 
 ```sh
-revelix search_bytes target
+opsis search_bytes target
 ```
 
 <a id="strings"></a>
@@ -460,7 +460,7 @@ Strings of the target (any format), classified (url, path, key, format…), with
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix strings target
+opsis strings target
 ```
 
 <a id="search_code"></a>
@@ -477,7 +477,7 @@ Regex over function names, imports, strings, over the instructions of every func
 | `limit` | integer | `60` | results |
 
 ```sh
-revelix search_code target --query … --where all
+opsis search_code target --query … --where all
 ```
 
 <a id="demangle"></a>
@@ -490,7 +490,7 @@ Demangles C++ (Itanium/MSVC), Rust, D and Swift names.
 | `names` *(required)* | list of string |  | names |
 
 ```sh
-revelix demangle --names …
+opsis demangle --names …
 ```
 
 <a id="address"></a>
@@ -505,7 +505,7 @@ Everything about one or more addresses: VA, RVA, position in the file, segment, 
 | `step` | integer | `0` | moves forward (+n) or back (-n) by n analyzed objects (functions, names, strings) |
 
 ```sh
-revelix address target
+opsis address target
 ```
 
 <a id="deps"></a>
@@ -520,7 +520,7 @@ Library tree of a PE, ELF or Mach-O, resolved as the loader would (folder, RUNPA
 | `roots` | list of string |  | extra folders to search (root of a system, Frameworks…) |
 
 ```sh
-revelix deps target
+opsis deps target
 ```
 
 <a id="stack_strings"></a>
@@ -537,7 +537,7 @@ Strings written byte by byte into the stack frame (mov [rsp+n], imm; register lo
 | `limit` | integer | `200` | results (min 1, max 20000) |
 
 ```sh
-revelix stack_strings target
+opsis stack_strings target
 ```
 
 <a id="xor_search"></a>
@@ -553,7 +553,7 @@ Text masked by a one-byte XOR or addition (addresses, URLs, APIs, paths, PE head
 | `limit` | integer | `100` | results (min 1, max 5000) |
 
 ```sh
-revelix xor_search target
+opsis xor_search target
 ```
 
 <a id="transform"></a>
@@ -574,7 +574,7 @@ Decodes, decrypts and decompresses in a chain, CyberChef style: Base64 (any alph
 | `open` | boolean | `false` | open the result as a new target |
 
 ```sh
-revelix transform target --ops …
+opsis transform target --ops …
 ```
 
 ## Types and annotations
@@ -601,7 +601,7 @@ Renames, comments, types or prototypes: persistent, applied again when decompili
 | `batch` | list of object |  | several annotations at once |
 
 ```sh
-revelix annotate target
+opsis annotate target
 ```
 
 <a id="types"></a>
@@ -618,7 +618,7 @@ Defines C types (struct, enum, typedef), shows them, or looks up an API/constant
 | `constant` | string |  | value of a WM_/ERROR_/STATUS_/HRESULT code to name |
 
 ```sh
-revelix types target
+opsis types target
 ```
 
 <a id="symbols"></a>
@@ -633,7 +633,7 @@ Attached debug information (PDB, DWARF, dSYM, Go, mini-symbols); load loads a se
 | `path` | string |  | PDB, .debug, DWARF or .map file (load) |
 
 ```sh
-revelix symbols target --action status
+opsis symbols target --action status
 ```
 
 <a id="pdb"></a>
@@ -651,7 +651,7 @@ Content of a Windows PDB (.pdb target, or PDB attached to a PE): functions with 
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix pdb target --view overview
+opsis pdb target --view overview
 ```
 
 <a id="dwarf"></a>
@@ -669,7 +669,7 @@ DWARF 2 to 5 information: units, functions with prototypes, types, global variab
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix dwarf target --view overview
+opsis dwarf target --view overview
 ```
 
 <a id="classes"></a>
@@ -689,7 +689,7 @@ Classes recovered from native code: C++ (MSVC and Itanium RTTI: inheritance, vir
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix classes target --view list --lang all
+opsis classes target --view list --lang all
 ```
 
 <a id="export_names"></a>
@@ -706,7 +706,7 @@ Names, comments and prototypes (analysis and annotations) as a ready-to-load scr
 | `path` | string |  | output file (otherwise: rendered text) |
 
 ```sh
-revelix export_names target --format idapython --source all
+opsis export_names target --format idapython --source all
 ```
 
 <a id="infer_struct"></a>
@@ -724,7 +724,7 @@ Reconstructs the C structure pointed to by a function parameter from its accesse
 | `apply` | boolean | `false` | define the structure and type the parameter |
 
 ```sh
-revelix infer_struct target --func …
+opsis infer_struct target --func …
 ```
 
 ## Binary protections
@@ -739,7 +739,7 @@ Protections compiled into a binary: ASLR/PIE, DEP/NX, RELRO, CFG, CET, canary, s
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 
 ```sh
-revelix hardening target
+opsis hardening target
 ```
 
 <a id="exposure"></a>
@@ -754,7 +754,7 @@ What a shipped file or folder reveals and should better be removed before releas
 | `max` | integer | `2000` | maximum number of files |
 
 ```sh
-revelix exposure target
+opsis exposure target
 ```
 
 <a id="verify_signature"></a>
@@ -770,7 +770,7 @@ Verifies a code signature: Authenticode of Windows executables (file hash recomp
 | `catalogs` | string |  | folder of .cat catalogs (default: the Windows one, CatRoot) |
 
 ```sh
-revelix verify_signature target
+opsis verify_signature target
 ```
 
 <a id="sbom"></a>
@@ -789,7 +789,7 @@ Inventory of components, with their versions: Rust crates (cargo-auditable inclu
 | `max` | integer | `200000` | maximum number of files (folder) (min 1, max 5000000) |
 
 ```sh
-revelix sbom target --format table
+opsis sbom target --format table
 ```
 
 <a id="secrets"></a>
@@ -804,7 +804,7 @@ Looks for secrets left in a file (private keys, tokens, passwords) so they can b
 | `max` | integer | `3000` | maximum number of files |
 
 ```sh
-revelix secrets target
+opsis secrets target
 ```
 
 ## Triage and identification
@@ -821,7 +821,7 @@ Identifies a file or a whole folder: format, hashes, entropy.
 | `limit` | integer | `200` | maximum number of files |
 
 ```sh
-revelix identify target
+opsis identify target
 ```
 
 <a id="cpu_guess"></a>
@@ -837,7 +837,7 @@ Raw code (firmware, memory dump, headerless code): most likely processor and end
 | `top` | integer | `5` | candidates (min 1, max 30) |
 
 ```sh
-revelix cpu_guess target
+opsis cpu_guess target
 ```
 
 <a id="hashes"></a>
@@ -855,7 +855,7 @@ All the hashes of a file: MD5, SHA-1, SHA-256, SHA-512, CRC32, ssdeep and TLSH (
 | `max` | integer | `500` | maximum number of files (folder) (min 1, max 20000) |
 
 ```sh
-revelix hashes target
+opsis hashes target
 ```
 
 <a id="yara_gen"></a>
@@ -878,7 +878,7 @@ Writes a YARA rule for the target: the most characteristic strings (no API names
 | `out` | string |  | .yar file to write |
 
 ```sh
-revelix yara_gen target
+opsis yara_gen target
 ```
 
 <a id="deobfuscate"></a>
@@ -896,7 +896,7 @@ Deobfuscates, without running anything, a PowerShell, VBScript/VBA (macros of an
 | `out` | string |  | file where to write the result (script and layers) |
 
 ```sh
-revelix deobfuscate target --lang auto
+opsis deobfuscate target --lang auto
 ```
 
 <a id="iocs"></a>
@@ -919,7 +919,7 @@ Indicators drawn from the target or a folder: URLs, domains, IPv4/IPv6, emails, 
 | `out` | string |  | export file (csv, json, stix or suricata) |
 
 ```sh
-revelix iocs target
+opsis iocs target
 ```
 
 <a id="find_keys"></a>
@@ -938,7 +938,7 @@ Keys present in a file or a memory dump: expanded AES-128/192/256 key schedules 
 | `limit` | integer | `500` | results (min 1, max 100000) |
 
 ```sh
-revelix find_keys target --align 4
+opsis find_keys target --align 4
 ```
 
 <a id="api_hashes"></a>
@@ -954,7 +954,7 @@ Recognizes Windows APIs resolved by hash, a technique of injection code and of m
 | `limit` | integer | `300` | results (min 1, max 100000) |
 
 ```sh
-revelix api_hashes target
+opsis api_hashes target
 ```
 
 <a id="syscalls"></a>
@@ -969,7 +969,7 @@ Direct system calls of the code (without going through a library): Linux x86, x8
 | `limit` | integer | `300` | rows (min 1, max 100000) |
 
 ```sh
-revelix syscalls target
+opsis syscalls target
 ```
 
 <a id="yara"></a>
@@ -987,7 +987,7 @@ Scan with YARA rules (embedded YARA-X engine): rules as text, file or folder; on
 | `timeout` | integer | `60` | seconds per file |
 
 ```sh
-revelix yara target
+opsis yara target
 ```
 
 <a id="sigma"></a>
@@ -1006,7 +1006,7 @@ Offline hunting with Sigma rules (YAML: text, file or folder, for example the Si
 | `max` | integer | `50000` | maximum number of rule files |
 
 ```sh
-revelix sigma target
+opsis sigma target
 ```
 
 <a id="crypto"></a>
@@ -1019,7 +1019,7 @@ Encryption, hash, checksum, encoding and compression constants, with the functio
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 
 ```sh
-revelix crypto target
+opsis crypto target
 ```
 
 <a id="triage"></a>
@@ -1033,7 +1033,7 @@ First look at a binary: compiler, packer, capabilities (network, files, processe
 | `family` | string |  | capability family |
 
 ```sh
-revelix triage target
+opsis triage target
 ```
 
 ## Emulation
@@ -1051,7 +1051,7 @@ Imports a trace (drcov from DynamoRIO/Frida/Lighthouse, or a list of addresses) 
 | `limit` | integer | `60` | functions |
 
 ```sh
-revelix coverage target --path …
+opsis coverage target --path …
 ```
 
 <a id="hooks"></a>
@@ -1068,7 +1068,7 @@ Writes a ready-to-run script to observe functions during execution, arguments an
 | `out` | string |  | script file (otherwise shown) |
 
 ```sh
-revelix hooks target --format frida
+opsis hooks target --format frida
 ```
 
 <a id="emulate"></a>
@@ -1089,7 +1089,7 @@ Runs a function in an isolated emulator (any processor, without launching the bi
 | `trace` | integer | `0` | traced instructions (max 20000) |
 
 ```sh
-revelix emulate target --func …
+opsis emulate target --func …
 ```
 
 <a id="solve"></a>
@@ -1107,7 +1107,7 @@ Embedded Z3 solver: proves that two C expressions are equivalent (MBA, opaque pr
 | `timeout` | integer | `30` | seconds (max 600) |
 
 ```sh
-revelix solve
+opsis solve
 ```
 
 ## Modification
@@ -1125,7 +1125,7 @@ Translates assembly into bytes (x86, x86-64, ARM64) and checks the result by dis
 | `arch` | `auto` · `x64` · `x86` · `arm64` | `"auto"` | processor |
 
 ```sh
-revelix assemble target --code …
+opsis assemble target --code …
 ```
 
 <a id="patch"></a>
@@ -1140,7 +1140,7 @@ Writes a patched COPY of the file (the original stays intact): bytes, assembly, 
 | `edits` *(required)* | list of object |  | modifications |
 
 ```sh
-revelix patch target --out … --edits …
+opsis patch target --out … --edits …
 ```
 
 ## Comparison
@@ -1158,7 +1158,7 @@ Compares two PNG screenshots pixel by pixel: changed proportion, areas, and diff
 | `out` | string |  | PNG file to write (must not exist) |
 
 ```sh
-revelix image_diff target --other …
+opsis image_diff target --other …
 ```
 
 <a id="har_diff"></a>
@@ -1173,7 +1173,7 @@ Compares two HAR captures: added and removed requests, statuses, sizes and chang
 | `limit` | integer | `100` | count |
 
 ```sh
-revelix har_diff target --other …
+opsis har_diff target --other …
 ```
 
 <a id="diff"></a>
@@ -1193,7 +1193,7 @@ Compares two targets of the same kind: matched native functions (identical, modi
 | `limit` | integer | `60` | rows per list (max 2000) |
 
 ```sh
-revelix diff target
+opsis diff target
 ```
 
 <a id="diff_function"></a>
@@ -1210,7 +1210,7 @@ Differences in a function's pseudo-C between two versions (the matching function
 | `raw` | boolean | `false` | do not mask the addresses |
 
 ```sh
-revelix diff_function target --func … --other …
+opsis diff_function target --func … --other …
 ```
 
 <a id="similar"></a>
@@ -1225,7 +1225,7 @@ Looks for a function across every target already analyzed (identical code or sam
 | `limit` | integer | `40` | results |
 
 ```sh
-revelix similar target --func …
+opsis similar target --func …
 ```
 
 <a id="port_names"></a>
@@ -1242,7 +1242,7 @@ Carries the function names of a target (with symbols or already annotated) over 
 | `limit` | integer | `100` | rows |
 
 ```sh
-revelix port_names target --from …
+opsis port_names target --from …
 ```
 
 ## Formats and containers
@@ -1258,7 +1258,7 @@ Application folder (Windows, macOS, Linux) or ASAR archive: technologies (Electr
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 
 ```sh
-revelix app target
+opsis app target
 ```
 
 <a id="package"></a>
@@ -1273,13 +1273,13 @@ Metadata of a package (npm, NuGet, wheel/sdist, crate, gem, Alpine apk, JAR/Mave
 | `env_values` | boolean | `true` | show the values of an image's environment variables (otherwise only the names) |
 
 ```sh
-revelix package target
+opsis package target
 ```
 
 <a id="unpack"></a>
 ### `unpack` — Archives and containers ⭐
 
-ZIP, 7z, RAR, TAR, LHA, ARJ, XAR, RPM, DEB, CAB, ISO, WIM, DMG (HFS+, APFS), virtual disks (QCOW2, VMDK, VDI, VHD, EnCase), SquashFS, EROFS, ext, XFS, F2FS, FAT, exFAT, NTFS, Android OTA, NSIS, CHM, Unity, ASAR, OLE/MSI, PDF, UEFI, Android images, firmware, ar (thin archives and .lib included), Unity packages (original names), Mega Drive/N64/DS ROMs, GLB/KTX/DDS/Bink/XMA, LabVIEW, deno compile, bundled applications (Bun --compile, pkg, nexe, Node.js SEA, .NET single-file, AutoIt and .a3x, AutoHotkey, PS2EXE), WiX Burn installers (content under the real names) and Inno Setup (texts, [Code] script), Delphi forms, .NET resources, files embedded in OneNote… (passwords and volumes included): list, read, open an entry as a target, extract.
+ZIP, 7z, RAR, TAR, LHA, ARJ, XAR, RPM, DEB, CAB, ISO, WIM, DMG (HFS+, APFS), virtual disks (QCOW2, VMDK, VDI, VHD, EnCase), SquashFS, EROFS, ext, XFS, F2FS, FAT, exFAT, NTFS, Android OTA, NSIS, CHM, Unity, ASAR, OLE/MSI, e-mails (EML, mbox, Outlook MSG, winmail.dat: bodies and attachments under their names), PDF, UEFI, Android images, firmware, ar (thin archives and .lib included), Unity packages (original names), Mega Drive/N64/DS ROMs, GLB/KTX/DDS/Bink/XMA, LabVIEW, deno compile, bundled applications (Bun --compile, pkg, nexe, Node.js SEA, .NET single-file, AutoIt and .a3x, AutoHotkey, PS2EXE), WiX Burn installers (content under the real names) and Inno Setup (texts, [Code] script), Delphi forms, .NET resources, files embedded in OneNote… (passwords and volumes included): list, read, open an entry as a target, extract.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -1294,13 +1294,13 @@ ZIP, 7z, RAR, TAR, LHA, ARJ, XAR, RPM, DEB, CAB, ISO, WIM, DMG (HFS+, APFS), vir
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix unpack target --action list
+opsis unpack target --action list
 ```
 
 <a id="decode"></a>
 ### `decode` — Decode data ⭐
 
-Any data format: plist (NSKeyedArchiver), schemaless protobuf, MessagePack, CBOR, BSON, bencode, ASN.1/PEM/X.509, XML, device tree, JSON; Parquet, Avro, ORC, Arrow, HDF5, NumPy, LevelDB, ESE database (name=table); images, sounds, videos, fonts (EXIF, GPS, codecs); DICOM, emails, RTF, Kindle; keys and encrypted volumes (headers); Java heap, Prefetch, EVT/ASL/BSM/systemd logs, auditd audit logs (commands, logins, failures, SELinux) and Kubernetes audit logs (exec, secrets, privileged pods, RBAC; native, AKS, GKE), Bluetooth HCI, vbmeta; cartridges (Mega Drive and SMD copies, Nintendo 64 with CIC and recomputed CRC, Nintendo DS) and game packages; DDS, KTX, KTX2, GLB textures and models, Bink 1 and 2 videos, XMA/XMA2 and Opus audio, Vulkan pipeline caches (header facts, extractable regions, size cross-checks); LabVIEW containers (VI, .llb, built executables); deno compile executables; applications bundled in an executable (Bun 1.0 to 1.4, pkg, nexe, Node.js SEA, .NET single-file, decompiled AutoIt, AutoHotkey, PS2EXE, WiX Burn, Inno Setup and its [Code] script, Delphi, .NET resources); OneNote sections; EMF and WMF metafiles; OCaml bytecode (sections, primitives, disassembly, limit=instructions).
+Any data format: plist (NSKeyedArchiver), schemaless protobuf, MessagePack, CBOR, BSON, bencode, ASN.1/PEM/X.509, XML, device tree, JSON; Parquet, Avro, ORC, Arrow, HDF5, NumPy, LevelDB, ESE database (name=table); images, sounds, videos, fonts (EXIF, GPS, codecs); DICOM, e-mails (EML, mbox, Outlook MSG, TNEF winmail.dat: sender, route, authentication, attachments, attached messages, links, concerns), RTF, Kindle; keys and encrypted volumes (headers); Java heap, Prefetch, EVT/ASL/BSM/systemd logs, auditd audit logs (commands, logins, failures, SELinux) and Kubernetes audit logs (exec, secrets, privileged pods, RBAC; native, AKS, GKE), Bluetooth HCI, vbmeta; cartridges (Mega Drive and SMD copies, Nintendo 64 with CIC and recomputed CRC, Nintendo DS) and game packages; DDS, KTX, KTX2, GLB textures and models, Bink 1 and 2 videos, XMA/XMA2 and Opus audio, Vulkan pipeline caches (header facts, extractable regions, size cross-checks); LabVIEW containers (VI, .llb, built executables); deno compile executables; applications bundled in an executable (Bun 1.0 to 1.4, pkg, nexe, Node.js SEA, .NET single-file, decompiled AutoIt, AutoHotkey, PS2EXE, WiX Burn, Inno Setup and its [Code] script, Delphi, .NET resources); OneNote sections; EMF and WMF metafiles; OCaml bytecode (sections, primitives, disassembly, limit=instructions).
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -1313,7 +1313,7 @@ Any data format: plist (NSKeyedArchiver), schemaless protobuf, MessagePack, CBOR
 | `limit` | integer | `20` | rows or items shown (min 0, max 100000) |
 
 ```sh
-revelix decode target --as auto
+opsis decode target --as auto
 ```
 
 <a id="sqlite"></a>
@@ -1329,7 +1329,7 @@ Read-only SQLite database: schema, tables, row counts, SELECT query.
 | `limit` | integer | `100` | rows (max 5000) |
 
 ```sh
-revelix sqlite target
+opsis sqlite target
 ```
 
 <a id="pdf"></a>
@@ -1347,13 +1347,13 @@ Structure of a PDF: objects, scripts, actions, attached files, links, text, deco
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix pdf target --view overview
+opsis pdf target --view overview
 ```
 
 <a id="ole"></a>
 ### `ole` — Office / OLE2
 
-Office documents (97-2003 and OOXML), MSI: streams, properties, VBA macros with points of attention, embedded objects.
+Office documents (97-2003 and OOXML), MSI: streams, document properties (OLE property sets or OOXML docProps: author, dates, editing time, company, custom properties; those of embedded objects apart), VBA macros with points of attention, embedded objects.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -1361,26 +1361,27 @@ Office documents (97-2003 and OOXML), MSI: streams, properties, VBA macros with 
 | `view` | `overview` · `macros` · `streams` | `"overview"` | view |
 
 ```sh
-revelix ole target --view overview
+opsis ole target --view overview
 ```
 
 <a id="windows_artifact"></a>
 ### `windows_artifact` — System artifacts
 
-LNK shortcut, registry hive, EVTX log, minidump, USN journal; ELF memory dump (core): signal, registers, modules, stack; Apple crash reports (.ips, .crash).
+LNK shortcut (target times, ID list with long names, times and NTFS references, Unicode local or network path, every extra block: tracker with machine and MAC address, property store…), registry hive, EVTX log, minidump, USN journal; forensic artifacts: NTFS $MFT (full paths, deleted records, $SI and $FN times, timestamp tampering hints, data streams), Recycle Bin ($I, INFO2), jump lists (DestList joined to its shortcuts, property store), ShimCache (SYSTEM hive), Amcache, SRUM; ELF memory dump (core): signal, registers, modules, stack; Apple crash reports (.ips, .crash). Windows times keep their 100-ns fraction.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
-| `as` | `auto` · `lnk` · `registry` · `evtx` · `minidump` · `core` · `usn` · `ips` | `"auto"` | format |
+| `as` | `auto` · `lnk` · `registry` · `evtx` · `minidump` · `core` · `usn` · `ips` · `mft` · `recycle` · `jumplist` · `shimcache` · `amcache` · `srum` | `"auto"` | format |
 | `key` | string |  | registry key, or EVTX event identifier (whole XML) |
 | `value` | string |  | name of a value of the key: whole data |
+| `view` | string |  | Amcache: files (default), applications, shortcuts, drivers, driver_packages, devices; SRUM: apps (default), network, connectivity, energy, energy_lt, push, estimator, timeline, or a table name |
 | `filter` | string |  | regex |
 | `offset` | integer | `0` | offset (min 0) |
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix windows_artifact target --as auto
+opsis windows_artifact target --as auto
 ```
 
 <a id="model"></a>
@@ -1397,7 +1398,7 @@ GGUF, safetensors, ONNX: architecture, metadata, tensors, operators.
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix model target --view overview
+opsis model target --view overview
 ```
 
 <a id="gpu"></a>
@@ -1413,7 +1414,7 @@ SPIR-V (disassembly, reconstructed GLSL, entry points, resources), DXBC/DXIL (SM
 | `at` | integer |  | offset of embedded content |
 
 ```sh
-revelix gpu target --view overview
+opsis gpu target --view overview
 ```
 
 ## Managed languages
@@ -1434,7 +1435,7 @@ revelix gpu target --view overview
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix dotnet target --view overview
+opsis dotnet target --view overview
 ```
 
 <a id="java"></a>
@@ -1455,7 +1456,7 @@ Class, JAR, WAR, DEX or APK: Java source (embedded Vineflower + fallback decompi
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix java target --view overview
+opsis java target --view overview
 ```
 
 <a id="python"></a>
@@ -1472,7 +1473,7 @@ Python bytecode (.pyc 2.7 to 3.14): reconstructed source, disassembly, constants
 | `out` | string |  | folder (PyInstaller extraction) |
 
 ```sh
-revelix python target --view source
+opsis python target --view source
 ```
 
 <a id="wasm"></a>
@@ -1492,7 +1493,7 @@ WebAssembly module (MVP, SIMD, threads, GC, exceptions): sections, imports, expo
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix wasm target --view overview
+opsis wasm target --view overview
 ```
 
 <a id="evm"></a>
@@ -1509,7 +1510,7 @@ Ethereum contract (binary, hexadecimal or JSON bytecode): functions, arguments, 
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix evm target --view overview
+opsis evm target --view overview
 ```
 
 <a id="lua"></a>
@@ -1523,7 +1524,7 @@ Lua 5.1 to 5.4 and LuaJIT bytecode: pseudo-source, disassembly, constants.
 | `view` | `source` · `disassemble` · `overview` | `"source"` | view |
 
 ```sh
-revelix lua target --view source
+opsis lua target --view source
 ```
 
 <a id="hermes"></a>
@@ -1542,7 +1543,7 @@ Hermes bytecode (bundle or APK): functions, pseudo-JavaScript, disassembly, stri
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix hermes target --view overview
+opsis hermes target --view overview
 ```
 
 <a id="beam"></a>
@@ -1559,7 +1560,7 @@ BEAM module: exports, imports, code, pseudo-Erlang, kept abstract code, literals
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix beam target --view overview
+opsis beam target --view overview
 ```
 
 <a id="il2cpp"></a>
@@ -1579,7 +1580,7 @@ global-metadata.dat: classes, methods, fields, strings; with the native binary, 
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix il2cpp target --view overview
+opsis il2cpp target --view overview
 ```
 
 <a id="dart"></a>
@@ -1592,7 +1593,7 @@ Dart snapshot in libapp.so / App.framework: version hash, options, symbols.
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 
 ```sh
-revelix dart target
+opsis dart target
 ```
 
 <a id="v8cache"></a>
@@ -1605,7 +1606,7 @@ Header of a V8 code cache (.jsc, .cache): version, options, size.
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 
 ```sh
-revelix v8cache target
+opsis v8cache target
 ```
 
 <a id="swf"></a>
@@ -1624,7 +1625,7 @@ Flash SWF or ABC bytecode: tags, symbols, decompiled ActionScript 3 classes, dis
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix swf target --view overview
+opsis swf target --view overview
 ```
 
 <a id="llvm"></a>
@@ -1644,7 +1645,7 @@ LLVM bitcode (.bc, .llvmbc section of an object or of a Rust rlib, DXIL, Metal A
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix llvm target --view overview
+opsis llvm target --view overview
 ```
 
 ## Rust
@@ -1662,7 +1663,7 @@ Rust binary: rustc version, crates and versions, cited source files, file:line:c
 | `limit` | integer | `100` | count |
 
 ```sh
-revelix rust_info target
+opsis rust_info target
 ```
 
 <a id="rust_decompile"></a>
@@ -1677,7 +1678,7 @@ Translates native functions into Rust: panic!/assert! with file:line, &str liter
 | `timeout` | integer | `60` | seconds per function |
 
 ```sh
-revelix rust_decompile target --func …
+opsis rust_decompile target --func …
 ```
 
 <a id="rust_functions"></a>
@@ -1694,7 +1695,7 @@ Functions grouped by origin (project, dependency, std), with path and source.
 | `limit` | integer | `100` | count |
 
 ```sh
-revelix rust_functions target --origin project
+opsis rust_functions target --origin project
 ```
 
 <a id="rust_project"></a>
@@ -1710,7 +1711,7 @@ Decompiles all the project's code into Rust in a new folder: recovered source tr
 | `max` | integer | `20000` | maximum number of functions |
 
 ```sh
-revelix rust_project target --out …
+opsis rust_project target --out …
 ```
 
 ## Mobile
@@ -1732,7 +1733,7 @@ APK, DEX, AXML, ARSC: manifest, permissions, components, verified signatures (v1
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix android target --view overview
+opsis android target --view overview
 ```
 
 <a id="ios"></a>
@@ -1750,7 +1751,7 @@ iOS or macOS application (IPA, zipped .app): identity, entitlements, provisionin
 | `limit` | integer | `200` | count (min 1, max 200000) |
 
 ```sh
-revelix ios target --view overview
+opsis ios target --view overview
 ```
 
 <a id="apple_resources"></a>
@@ -1767,7 +1768,7 @@ Compiled NIB (view tree, texts, connections, classes) and Assets.car catalog (im
 | `limit` | integer | `200` | count (min 1, max 200000) |
 
 ```sh
-revelix apple_resources target --view overview
+opsis apple_resources target --view overview
 ```
 
 <a id="harmony"></a>
@@ -1785,7 +1786,7 @@ HAP/HSP package (module, abilities, permissions, libraries) and Ark .abc bytecod
 | `limit` | integer | `200` | count (min 1, max 200000) |
 
 ```sh
-revelix harmony target --view overview
+opsis harmony target --view overview
 ```
 
 ## Web and JavaScript
@@ -1803,7 +1804,7 @@ HAR, mitmproxy, Fiddler (SAZ), qlog (QUIC/HTTP3), OpenAPI/Swagger, AsyncAPI, Pos
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix har target
+opsis har target
 ```
 
 <a id="js"></a>
@@ -1823,7 +1824,7 @@ Analysis (APIs, URLs, imports, obfuscation), formatting, unbundling (webpack, Me
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix js target --view analyze
+opsis js target --view analyze
 ```
 
 ## Network and protocols
@@ -1841,7 +1842,7 @@ Addresses, hosts and API paths found in the target (any format, archives include
 | `limit` | integer | `200` | count |
 
 ```sh
-revelix endpoints target
+opsis endpoints target
 ```
 
 <a id="pcap"></a>
@@ -1862,7 +1863,7 @@ pcap/pcapng: conversations, packets, DNS, TLS (SNI, ALPN, negotiated version, JA
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix pcap target --view overview
+opsis pcap target --view overview
 ```
 
 <a id="signal"></a>
@@ -1907,7 +1908,7 @@ Logic analyzer capture (sigrok .sr, VCD, CSV, raw): channels, rates, and decodin
 | `limit` | integer | `200` | count (min 1, max 200000) |
 
 ```sh
-revelix signal target --decoder none
+opsis signal target --decoder none
 ```
 
 <a id="protobuf_schemas"></a>
@@ -1922,7 +1923,7 @@ Recovers the original .proto files (FileDescriptorProto) from any binary, APK, J
 | `filter` | string |  | regex on the name |
 
 ```sh
-revelix protobuf_schemas target
+opsis protobuf_schemas target
 ```
 
 ## Firmware
@@ -1943,7 +1944,7 @@ Firmware-specific structures, recognized automatically: ARM M-profile vector tab
 | `slots` | integer | `64` | RISC-V slots read at most (min 1, max 4096) |
 
 ```sh
-revelix firmware target --view auto
+opsis firmware target --view auto
 ```
 
 <a id="scan_embedded"></a>
@@ -1956,27 +1957,28 @@ Looks for files and file systems hidden in a binary or a firmware (binwalk style
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 | `entropy` | boolean | `false` | entropy map |
 | `nested` | boolean | `false` | also search inside the content found |
+| `max` | integer | `2000` | maximum number of contents found (min 1) |
 | `offset` | integer | `0` | offset (min 0) |
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix scan_embedded target
+opsis scan_embedded target
 ```
 
 <a id="extract_firmware"></a>
 ### `extract_firmware` — Extract a firmware ⭐ ⏳ ✍️
 
-Recursive extraction of a firmware, a disk image or an archive: file systems, partitions, embedded content.
+Recursive extraction of a firmware, a disk image or an archive: file systems, partitions, embedded content, each nested content opened in turn (documents, application packages and media are extracted as files, not opened); everything left out is counted.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 | `out` *(required)* | string |  | output folder (must not exist) |
 | `password` | string |  | password of encrypted archives |
-| `max` | integer | `400` | maximum number of extractions |
+| `max` | integer | `400` | maximum number of extractions (min 1) |
 
 ```sh
-revelix extract_firmware target --out …
+opsis extract_firmware target --out …
 ```
 
 <a id="uefi"></a>
@@ -1994,7 +1996,7 @@ UEFI firmware: volumes, PEI/DXE/SMM modules, dependencies, NVRAM variables; open
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-revelix uefi target --view overview
+opsis uefi target --view overview
 ```
 
 <a id="linux_kernel"></a>
@@ -2008,7 +2010,7 @@ Embedded configuration (IKCONFIG) of a kernel, information of a .ko module.
 | `filter` | string |  | regex |
 
 ```sh
-revelix linux_kernel target
+opsis linux_kernel target
 ```
 
 ## Execution and devices
@@ -2030,7 +2032,7 @@ Persistent session with a debugger or a command-line tool (gdb, lldb, cdb, rizin
 | `wait` | integer | `1500` | wait in ms after the last output |
 
 ```sh
-revelix console target --action list
+opsis console target --action list
 ```
 
 <a id="browser"></a>
@@ -2055,7 +2057,7 @@ Observes or drives a running Chrome, Edge, Electron or Node.js (DevTools protoco
 | `full` | boolean | `false` | whole page (screenshot) |
 
 ```sh
-revelix browser --action pages
+opsis browser --action pages
 ```
 
 <a id="device"></a>
@@ -2083,7 +2085,7 @@ Android device through adb: list, identity, properties, applications, components
 | `keep` | boolean | `false` | keep the data (uninstall) |
 
 ```sh
-revelix device --action list
+opsis device --action list
 ```
 
 <a id="process"></a>
@@ -2110,7 +2112,7 @@ Local processes: list, loaded modules; windows, ui and ui_action observe or driv
 | `other` | string |  | second record (compare); the first one is “out” |
 
 ```sh
-revelix process target --action list
+opsis process target --action list
 ```
 
 ## External tools
@@ -2127,7 +2129,7 @@ Catalog of 84 reverse engineering programs (Ghidra, IDA, rizin, x64dbg, Frida, j
 | `tool` | string |  | details of one program |
 
 ```sh
-revelix external
+opsis external
 ```
 
 <a id="external_install"></a>
@@ -2141,7 +2143,7 @@ Installs a catalog program through the package manager. Without confirm=true, on
 | `confirm` | boolean | `false` | really run the installation |
 
 ```sh
-revelix external_install --tool …
+opsis external_install --tool …
 ```
 
 <a id="external_run"></a>
@@ -2160,7 +2162,7 @@ Runs a catalog program on the target, with a ready template (preset) or argument
 | `timeout` | integer | `300` | seconds |
 
 ```sh
-revelix external_run target --tool …
+opsis external_run target --tool …
 ```
 
 <a id="federate"></a>
@@ -2182,7 +2184,7 @@ Mounts other MCP servers (original REA, IDA, Chrome DevTools, Playwright…): pr
 | `timeout` | integer | `300` | seconds |
 
 ```sh
-revelix federate --action list
+opsis federate --action list
 ```
 
 ## Automation
@@ -2198,7 +2200,7 @@ Overview as a Mermaid graph: Android components and JNI libraries, iOS extension
 | `limit` | integer | `80` | nodes |
 
 ```sh
-revelix appgraph target
+opsis appgraph target
 ```
 
 <a id="report"></a>
@@ -2214,7 +2216,7 @@ Complete automatic analysis: identity, structure, protections, compiler, symbols
 | `sections` | list of string |  | sections to keep |
 
 ```sh
-revelix report target --format text
+opsis report target --format text
 ```
 
 <a id="batch"></a>
@@ -2232,7 +2234,7 @@ Applies a tool to every file of a folder (optional filter) and gathers the resul
 | `chars` | integer | `600` | characters kept per file |
 
 ```sh
-revelix batch --path … --tool …
+opsis batch --path … --tool …
 ```
 
 <a id="job"></a>
@@ -2249,7 +2251,7 @@ Runs a long tool in the background (start), follows its progress (status), reads
 | `wait` | integer | `0` | seconds to wait (status, result) (max 300) |
 
 ```sh
-revelix job --action list
+opsis job --action list
 ```
 
 <a id="explain"></a>
@@ -2262,7 +2264,7 @@ Explains a file in plain language, for a non-specialist: what it is, who signed 
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 
 ```sh
-revelix explain target
+opsis explain target
 ```
 
 <a id="guide"></a>
@@ -2275,7 +2277,7 @@ What to do with this target: the recommended sequence of tools for its type.
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 
 ```sh
-revelix guide target
+opsis guide target
 ```
 
 <a id="check"></a>
@@ -2290,7 +2292,7 @@ Checks a list of expectations: each runs a tool (or reads back a piece of eviden
 | `path` | string |  | JSON file containing this list |
 
 ```sh
-revelix check target
+opsis check target
 ```
 
 ## Knowledge
@@ -2310,7 +2312,7 @@ Reads back a piece of evidence (ev_…) in chunks, or lists the target's evidenc
 | `limit` | integer | `40` | count |
 
 ```sh
-revelix evidence target
+opsis evidence target
 ```
 
 <a id="evidence_export"></a>
@@ -2324,7 +2326,7 @@ Writes a JSON export of all the evidence, annotations and questions of the targe
 | `path` *(required)* | string |  | output file |
 
 ```sh
-revelix evidence_export target --path …
+opsis evidence_export target --path …
 ```
 
 <a id="unknown"></a>
@@ -2342,7 +2344,7 @@ Register of unresolved questions: add, resolve, list.
 | `evidence` | string |  | ev_… evidence |
 
 ```sh
-revelix unknown target
+opsis unknown target
 ```
 
 <a id="progress"></a>
@@ -2356,7 +2358,7 @@ Where the analysis of the target stands: functions named, commented, typed, evid
 | `limit` | integer | `15` | functions suggested |
 
 ```sh
-revelix progress target
+opsis progress target
 ```
 
 <a id="evidence_import"></a>
@@ -2370,7 +2372,7 @@ Reads back a JSON export produced by evidence_export (same target, recognized by
 | `path` *(required)* | string |  | JSON file |
 
 ```sh
-revelix evidence_import target --path …
+opsis evidence_import target --path …
 ```
 
 <a id="forget"></a>
@@ -2381,13 +2383,13 @@ Erases from the local database the evidence, annotations, questions, signatures 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
-| `what` | `evidence` · `notes` · `unknowns` · `signatures` · `journal` · `cache` · `all` | `"evidence"` | what to erase |
+| `what` | `evidence` · `notes` · `unknowns` · `signatures` · `cache` · `all` | `"evidence"` | what to erase |
 | `everything` | boolean | `false` | all targets |
 | `older_days` | integer |  | only what is older than n days (evidence, cache, questions, annotations) |
 | `confirm` | boolean | `false` | erase for good |
 
 ```sh
-revelix forget target --what evidence
+opsis forget target --what evidence
 ```
 
 <a id="evidence_compare"></a>
@@ -2402,5 +2404,5 @@ Compares two exports written by evidence_export: common evidence, added, removed
 | `limit` | integer | `100` | count |
 
 ```sh
-revelix evidence_compare --first … --second …
+opsis evidence_compare --first … --second …
 ```

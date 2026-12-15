@@ -67,13 +67,36 @@ function instruction(x: Target, at: number): any {
 }
 
 /** Variables and their definitions, line by line, in the pseudo-C. */
+/**
+ * The addresses of a trace text, as matchAll(/(?:[\w.-]+[+!])?(0x[0-9a-f]+|\b[0-9a-f]{6,16}\b)/gi) finds them (group
+ * 1), in linear time: from any position of a run of [\w.-] the run ends at the same place, so whether a module name
+ * ("name+" or "name!") comes before an address is decided once per run.
+ */
+export function* traceAddresses(s: string): Generator<string> {
+  const ADDR = /0x[0-9a-f]+|\b[0-9a-f]{6,16}\b/iy, RUN = /[\w.-]*/y;
+  let runEnd = -1, named: RegExpExecArray | null = null;
+  for (let p = 0; p < s.length; ) {
+    if (p >= runEnd) {
+      RUN.lastIndex = p;
+      runEnd = p + RUN.exec(s)![0].length;
+      named = null;
+      if (runEnd > p && (s[runEnd] === '+' || s[runEnd] === '!')) { ADDR.lastIndex = runEnd + 1; named = ADDR.exec(s); }
+    }
+    if (runEnd > p && named) { yield named[0]; p = named.index + named[0].length; continue; }
+    ADDR.lastIndex = p;
+    const a = ADDR.exec(s);
+    if (a) { yield a[0]; p += a[0].length; continue; }
+    p++;
+  }
+}
+
 function dataflow(lines: string[], vars: Set<string>, start: string, forward: boolean): { line: number; text: string; why: string }[] {
   const ID = /[A-Za-z_]\w*/g, info = lines.map((s) => {
     const code = s.replace(/"(?:\\.|[^"\\])*"/g, '""').replace(/\/\*.*?\*\//g, ''), def = new Set<string>(), use = new Set<string>();
-    const m = code.match(/^\s*(\*+\s*)?\(?\*?\s*([A-Za-z_]\w*)((?:\s*\[[^\]]*\]|->\w+|\.\w+)*)\)?\s*(?:[-+*/%&|^]|<<|>>)?=(?!=)/);
+    const m = code.match(/^\s*(?!\s)(\*+\s*(?!\s))?\(?\*?\s*([A-Za-z_]\w*)((?:\s*\[[^\]]*\]|->\w+|\.\w+)*)\)?\s*(?:[-+*/%&|^]|<<|>>)?=(?!=)/);
     let rest = code;
     if (m && vars.has(m[2])) { def.add(m[2]); if (m[1] || m[3] || !/[^-+*/%&|^<>]=(?!=)/.test(m[0])) use.add(m[2]); rest = code.slice(m[0].length) + ' ' + (m[3] ?? ''); }
-    for (const q of code.matchAll(/(?:\+\+|--)\s*([A-Za-z_]\w*)|([A-Za-z_]\w*)\s*(?:\+\+|--)/g)) { const v = q[1] ?? q[2]; if (vars.has(v)) { def.add(v); use.add(v); } }
+    for (const q of code.matchAll(/(?:\+\+|--)\s*([A-Za-z_]\w*)|(?<!\w)\d*([A-Za-z_]\w*)\s*(?:\+\+|--)/g)) { const v = q[1] ?? q[2]; if (vars.has(v)) { def.add(v); use.add(v); } }
     for (const q of code.matchAll(/&([A-Za-z_]\w*)/g)) if (vars.has(q[1]) && /\w\(/.test(code)) def.add(q[1]);
     for (const q of rest.matchAll(ID)) if (vars.has(q[0])) use.add(q[0]);
     return { def, use, decl: /^\s*[A-Za-z_][\w *]*\s\**[A-Za-z_]\w*(?:\s*\[[^\]]*\])?;\s*$/.test(code) };
@@ -93,7 +116,7 @@ function dataflow(lines: string[], vars: Set<string>, start: string, forward: bo
 function readCoverage(x: Target, buf: Buffer): { addrs: [number, number][]; module: string } {
   const p = x.program, head = buf.toString('latin1', 0, 64);
   if (/^DRCOV VERSION/.test(head)) {
-    const txt = buf.toString('latin1'), i = txt.indexOf('BB Table:'), n = Number(txt.slice(i).match(/BB Table:\s*(\d+)/)?.[1] ?? 0), nl = txt.indexOf('\n', i) + 1, mods = [...txt.slice(0, i).matchAll(/^\s*(\d+),(.*)$/gm)].map((m) => ({ id: Number(m[1]), path: m[2].split(',').pop()!.trim(), cols: m[2].split(',').map((s) => s.trim()) }));
+    const txt = buf.toString('latin1'), i = txt.indexOf('BB Table:'), n = Number(txt.slice(i).match(/BB Table:\s*(\d+)/)?.[1] ?? 0), nl = txt.indexOf('\n', i) + 1, mods = [...txt.slice(0, i).matchAll(/^(?:(?=.)\s)*(\d+),(.*)$/gm)].map((m) => ({ id: Number(m[1]), path: m[2].split(',').pop()!.trim(), cols: m[2].split(',').map((s) => s.trim()) }));
     const want = x.name.toLowerCase(), mine = mods.filter((m) => m.path.toLowerCase().split(/[\\/]/).pop() === want);
     if (!mine.length) throw new InputError(`The trace does not contain “${x.name}”. Modules: ${mods.map((m) => m.path.split(/[\\/]/).pop()).slice(0, 20).join(', ')}${mods.length > 20 ? `, and ${mods.length - 20} more` : ''}`);
     const ids = new Set(mine.map((m) => m.id)), addrs: [number, number][] = [];
@@ -101,7 +124,7 @@ function readCoverage(x: Target, buf: Buffer): { addrs: [number, number][]; modu
     return { addrs, module: mine[0].path };
   }
   const addrs: [number, number][] = [];
-  for (const m of buf.toString('utf8').matchAll(/(?:[\w.-]+[+!])?(0x[0-9a-f]+|\b[0-9a-f]{6,16}\b)/gi)) { const raw = BigInt(m[1].startsWith('0x') ? m[1] : '0x' + m[1]); let a = p.toOff(raw); if (!p.mapped(a) && p.mapped(p.imageBase + Number(raw))) a = p.imageBase + Number(raw); if (p.mapped(a)) addrs.push([a, 1]); }
+  for (const v of traceAddresses(buf.toString('utf8'))) { const raw = BigInt(/^0x/i.test(v) ? v : '0x' + v); let a = p.toOff(raw); if (!p.mapped(a) && p.mapped(p.imageBase + Number(raw))) a = p.imageBase + Number(raw); if (p.mapped(a)) addrs.push([a, 1]); }
   return { addrs, module: 'list of addresses' };
 }
 

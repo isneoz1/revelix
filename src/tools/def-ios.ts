@@ -39,7 +39,7 @@ export const iosTools: Tool[] = [
     name: 'ios', group: 'mobile', title: 'iOS / macOS', core: true, desc: 'iOS or macOS application (IPA, zipped .app): identity, entitlements, provisioning profile, privacy, URL schemes, network security, libraries, extensions, opening a binary as a target.',
     input: { target: TARGET, view: t.oneOf(['overview', 'plist', 'entitlements', 'provision', 'privacy', 'urls', 'frameworks', 'extensions', 'files', 'file', 'classes', 'open'] as const, 'view', { def: 'overview' }), name: t.str('file, library or extension'), filter: t.str('regex'), ...PAGE },
     run: (a, c) => {
-      const x = c.target(), p = app(x), f = rx(a.filter), I = p.info, z = p.z, fw = z.entries.filter((e) => /\.framework\/[^/]+$|\.dylib$/.test(e.path) && !/\/(Info\.plist|_CodeSignature)/.test(e.path)).filter((e) => { const m = e.path.match(/([^/]+)\.framework\/([^/]+)$/); return e.path.endsWith('.dylib') || (m && m[1] === m[2]); });
+      const x = c.target(), p = app(x), f = rx(a.filter), I = p.info, z = p.z, fw = z.entries.filter((e) => /\.framework\/[^/]+$|\.dylib$/.test(e.path) && !/\/(Info\.plist|_CodeSignature)/.test(e.path)).filter((e) => { const m = e.path.match(/(?<![^/])([^/]+)\.framework\/([^/]+)$/); return e.path.endsWith('.dylib') || (m && m[1] === m[2]); });
       const find = () => { if (!a.name) throw new InputError('Give name.'); const e = z.entries.find((q) => q.path === a.name) ?? z.entries.find((q) => q.path === p.root + a.name) ?? z.entries.find((q) => q.path.toLowerCase().endsWith('/' + a.name.toLowerCase())); if (!e) throw new InputError(`File not found: ${a.name}`); return e; };
       switch (a.view) {
         case 'plist': return { data: a.name ? plain(parsePlist(find().read())) : I };

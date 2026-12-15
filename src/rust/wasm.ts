@@ -3,6 +3,7 @@ import { Wasm, Decomp, uses, term, type Node, type WFunc } from '../managed/wasm
 import { demangle } from '../native/demangle.ts';
 import { escapeRegExp } from '../util/bin.ts';
 import { plural } from '../util/cut.ts';
+import { replaceDelimited } from '../util/scan.ts';
 
 export interface WasmLoc { addr: number; file: string; line: number; col: number }
 export interface WasmRust { isRust: boolean; rustc?: string; commit?: string; crates: { name: string; version: string }[]; files: string[]; locs: Map<number, WasmLoc>; confidence: string[] }
@@ -91,7 +92,7 @@ class Emit {
     d.names.forEach((n, i) => this.types.set(n, d.types[i]));
     for (const s of d.temps) { const k = s.lastIndexOf(' '); this.types.set(s.slice(k + 1), s.slice(0, k)); }
   }
-  path(i: number): string { const f = this.w.funcs[i]; if (!f) return `func${i}`; if (f.import) return `${f.import.module}::${f.import.name}`.replace(/[^\w:]+/g, '_'); const d = demangle(f.rawName ?? f.name) ?? f.name; return d.replace(/::h[0-9a-f]{16}$/, '').replace(/::\{\{closure\}\}/g, '::closure').replace(/<impl ([^>]+)>/g, '$1'); }
+  path(i: number): string { const f = this.w.funcs[i]; if (!f) return `func${i}`; if (f.import) return `${f.import.module}::${f.import.name}`.replace(/[^\w:]+/g, '_'); const d = demangle(f.rawName ?? f.name) ?? f.name; return replaceDelimited(d.replace(/::h[0-9a-f]{16}$/, '').replace(/::\{\{closure\}\}/g, '::closure'), '<impl ', '>', (_m, x) => x); }
   name(i: number): string { const p = this.path(i); return /^[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*$/.test(p) ? p : p.includes('::') ? p : p.replace(/\W+/g, '_') || `func${i}`; }
   wrap(x: R, p: number): string { return x.p < p ? `(${x.t})` : x.t; }
   /** Converts a result to the expected type (wasm booleans are i32). */

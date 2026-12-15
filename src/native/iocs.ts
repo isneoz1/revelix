@@ -5,6 +5,30 @@ import { createHash, randomUUID } from 'node:crypto';
 import { fromBase58 } from './transforms.ts';
 import { cutText, plural } from '../util/cut.ts';
 
+/**
+ * What v.replace(/^((?:.*[\\/])?[^\\/\s]*\.[A-Za-z0-9]{1,8})\s.*$/, '$1') gives, in linear time: a path cut after a
+ * file name (a dot then 1 to 8 letters or digits) that a blank follows, when the text after that blank holds no line
+ * end. The slashes of the first line are tried from the last one, then the start of the text, as the expression
+ * backtracks.
+ */
+function pathHead(v: string): string {
+  const first = /^.*/.exec(v)![0].length, lastBreak = /(?<!.).*$/.exec(v)!.index - 1;
+  const cut = (k: number): number => {
+    let j = k + 1;
+    while (j < v.length && v[j] !== '/' && v[j] !== '\\' && !/\s/.test(v[j])) j++;
+    if (j >= v.length || !/\s/.test(v[j]) || lastBreak > j) return -1;
+    let d = j - 1;
+    while (d > k && d >= j - 9 && v[d] !== '.') d--;
+    return d > k && v[d] === '.' && /^[A-Za-z0-9]{1,8}$/.test(v.slice(d + 1, j)) ? j : -1;
+  };
+  for (let k = first - 1; k >= -1; k--) {
+    if (k >= 0 && v[k] !== '/' && v[k] !== '\\') continue;
+    const j = cut(k);
+    if (j >= 0) return v.slice(0, j);
+  }
+  return v;
+}
+
 export type IocType = 'url' | 'domain' | 'ipv4' | 'ipv6' | 'email' | 'registry' | 'path' | 'named_object' | 'named_pipe' | 'user_agent' | 'bitcoin' | 'ethereum' | 'monero' | 'hash' | 'cve';
 export interface Ioc { type: IocType; value: string; where: string; context: string; count: number; benign?: boolean; note?: string }
 
@@ -87,10 +111,10 @@ const RULES: Rule[] = [
   { type: 'cve', re: /\bCVE-(?:19|20)\d{2}-\d{4,7}\b/gi },
 ];
 const clean = (t: IocType, v: string) => {
-  if (t === 'url') return v.replace(/[.,;:!?)\]}>'"]+$/, '');
-  if (t === 'path') v = v.replace(/^((?:.*[\\/])?[^\\/\s]*\.[A-Za-z0-9]{1,8})\s.*$/, '$1');   // “updater.exe and what follows”
+  if (t === 'url') return v.replace(/(?<![.,;:!?)\]}>'"])[.,;:!?)\]}>'"]+$/, '');
+  if (t === 'path') v = pathHead(v);   // “updater.exe and what follows”
   // Object names (mutexes, events) can contain spaces, never at the end of the name
-  return t === 'path' || t === 'registry' ? v.replace(/[.,;)\]]+$/, '').replace(/\s+$/, '') : t === 'named_object' || t === 'named_pipe' ? v.replace(/\s+$/, '') : v;
+  return t === 'path' || t === 'registry' ? v.replace(/(?<![.,;)\]])[.,;)\]]+$/, '').trimEnd() : t === 'named_object' || t === 'named_pipe' ? v.trimEnd() : v;
 };
 
 /**
@@ -199,7 +223,7 @@ export function toStix(list: Ioc[], source: { name: string; sha256: string }): s
   for (const q of list) {
     const pattern = stixPattern(q);
     if (!pattern) continue;
-    objects.push({ type: 'indicator', spec_version: '2.1', id: `indicator--${randomUUID()}`, created: now, modified: now, name: `${q.type}: ${cutText(q.value, 200)}`, description: `Extracted by Revelix from ${source.name}${source.sha256 && source.sha256 !== '-' ? ` (sha256 ${source.sha256})` : ''} at ${q.where}${q.note ? ` (${q.note})` : ''}. Static extraction: review before blocking.`, indicator_types: ['unknown'], pattern, pattern_type: 'stix', valid_from: now });
+    objects.push({ type: 'indicator', spec_version: '2.1', id: `indicator--${randomUUID()}`, created: now, modified: now, name: `${q.type}: ${cutText(q.value, 200)}`, description: `Extracted by Opsis from ${source.name}${source.sha256 && source.sha256 !== '-' ? ` (sha256 ${source.sha256})` : ''} at ${q.where}${q.note ? ` (${q.note})` : ''}. Static extraction: review before blocking.`, indicator_types: ['unknown'], pattern, pattern_type: 'stix', valid_from: now });
   }
   return JSON.stringify({ type: 'bundle', id: `bundle--${randomUUID()}`, objects }, null, 2) + '\n';
 }
@@ -235,23 +259,23 @@ export function toMisp(list: Ioc[], source: { name: string; md5?: string; sha1?:
   const add = (a: { type: string; category: string; value: string; to_ids: boolean }, comment: string) => { const k = `${a.type}|${a.value}`; if (seen.has(k)) return; seen.add(k); attrs.push({ uuid: randomUUID(), type: a.type, category: a.category, value: a.value, to_ids: a.to_ids, comment, timestamp: ts, distribution: '5', disable_correlation: false }); };
   for (const [t, h] of [['md5', source.md5], ['sha1', source.sha1], ['sha256', source.sha256]] as const) if (h) add({ type: `filename|${t}`, category: 'Payload delivery', value: `${source.name}|${h.toLowerCase()}`, to_ids: true }, 'Analyzed file');
   if (source.imphash) add({ type: 'imphash', category: 'Payload delivery', value: source.imphash, to_ids: false }, 'Import hash of the analyzed file');
-  for (const q of list) { const a = mispAttr(q); if (a) add(a, `Extracted by Revelix at ${q.where}${q.note ? ` (${q.note})` : ''}${q.count > 1 ? `, ${plural(q.count, 'occurrence')}` : ''}${q.benign ? ', known benign infrastructure' : ''}. Static extraction: review before blocking.`); }
-  return JSON.stringify({ Event: { uuid: randomUUID(), info: `Revelix: indicators extracted from ${source.name}`, date: now.toISOString().slice(0, 10), timestamp: ts, published: false, analysis: '0', threat_level_id: '4', distribution: '0', Attribute: attrs } }, null, 2) + '\n';
+  for (const q of list) { const a = mispAttr(q); if (a) add(a, `Extracted by Opsis at ${q.where}${q.note ? ` (${q.note})` : ''}${q.count > 1 ? `, ${plural(q.count, 'occurrence')}` : ''}${q.benign ? ', known benign infrastructure' : ''}. Static extraction: review before blocking.`); }
+  return JSON.stringify({ Event: { uuid: randomUUID(), info: `Opsis: indicators extracted from ${source.name}`, date: now.toISOString().slice(0, 10), timestamp: ts, published: false, analysis: '0', threat_level_id: '4', distribution: '0', Attribute: attrs } }, null, 2) + '\n';
 }
 const surStr = (s: string) => s.replace(/[;"\\|\x00-\x1f\x7f-\uffff]/g, (ch) => `|${[...Buffer.from(ch, 'utf8')].map((b) => b.toString(16).padStart(2, '0')).join(' ')}|`);
 const msg = (s: string) => s.replace(/[^\x20-\x7e]|[;"\\]/g, '_').slice(0, 120);
 /** Suricata rules (7.x): DNS queries, HTTP hosts and paths, IP addresses. To be reviewed before deployment. */
 export function toSuricata(list: Ioc[], sid = 9_100_001): string {
-  const out: string[] = ['# Rules generated by Revelix from static indicators. Review before deployment.'];
+  const out: string[] = ['# Rules generated by Opsis from static indicators. Review before deployment.'];
   for (const q of list) {
     if (q.benign) continue;
-    if (q.type === 'domain' && !SHARED.test(q.value)) out.push(`alert dns $HOME_NET any -> any any (msg:"Revelix IOC domain ${msg(q.value)}"; dns.query; content:"${surStr(q.value.toLowerCase())}"; nocase; endswith; classtype:trojan-activity; sid:${sid++}; rev:1;)`);
-    else if (q.type === 'ipv4') { const ip = q.value.replace(/:\d+$/, ''), port = /:(\d+)$/.exec(q.value)?.[1] ?? 'any'; out.push(`alert ip $HOME_NET any -> ${ip} ${port === 'any' ? 'any' : port} (msg:"Revelix IOC ip ${msg(q.value)}"; classtype:trojan-activity; sid:${sid++}; rev:1;)`); }
+    if (q.type === 'domain' && !SHARED.test(q.value)) out.push(`alert dns $HOME_NET any -> any any (msg:"Opsis IOC domain ${msg(q.value)}"; dns.query; content:"${surStr(q.value.toLowerCase())}"; nocase; endswith; classtype:trojan-activity; sid:${sid++}; rev:1;)`);
+    else if (q.type === 'ipv4') { const ip = q.value.replace(/:\d+$/, ''), port = /:(\d+)$/.exec(q.value)?.[1] ?? 'any'; out.push(`alert ip $HOME_NET any -> ${ip} ${port === 'any' ? 'any' : port} (msg:"Opsis IOC ip ${msg(q.value)}"; classtype:trojan-activity; sid:${sid++}; rev:1;)`); }
     else if (q.type === 'url' && /^https?:\/\//i.test(q.value)) {
       const m = /^https?:\/\/(?:[^@/]*@)?([^/:?#]+)(?::\d+)?([^#]*)/i.exec(q.value);
       if (!m) continue;
       const path = m[2] || '/';
-      out.push(`alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"Revelix IOC url ${msg(m[1] + path)}"; flow:established,to_server; http.host; content:"${surStr(m[1].toLowerCase())}"; nocase; endswith;${path !== '/' ? ` http.uri; content:"${surStr(path)}"; startswith;` : ''} classtype:trojan-activity; sid:${sid++}; rev:1;)`);
+      out.push(`alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"Opsis IOC url ${msg(m[1] + path)}"; flow:established,to_server; http.host; content:"${surStr(m[1].toLowerCase())}"; nocase; endswith;${path !== '/' ? ` http.uri; content:"${surStr(path)}"; startswith;` : ''} classtype:trojan-activity; sid:${sid++}; rev:1;)`);
     }
   }
   return out.join('\n') + '\n';

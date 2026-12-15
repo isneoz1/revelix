@@ -1,13 +1,13 @@
 // End-to-end MCP protocol (stdio): initialization, catalog, calls, cancellation, concurrency, errors.
-// node scripts/dev/mcptest.mjs   (from the repository root; test data in REVELIX_SP or the temporary folder)
+// node scripts/dev/mcptest.mjs   (from the repository root; test data in OPSIS_SP or the temporary folder)
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-const R = process.cwd().replace(/\\\\/g, '/') + '/', SP = (process.env.REVELIX_SP ?? mkdtempSync(join(tmpdir(), 'revelix-mcptest-')));
+const R = process.cwd().replace(/\\\\/g, '/') + '/', SP = (process.env.OPSIS_SP ?? mkdtempSync(join(tmpdir(), 'opsis-mcptest-')));
 const client = (args, env = {}) => {
-  const p = spawn(process.execPath, [R + '/bin/revelix.mjs', 'mcp', ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, REVELIX_HOME: SP + '/home', ...env } });
+  const p = spawn(process.execPath, [R + '/bin/opsis.mjs', 'mcp', ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, OPSIS_HOME: SP + '/home', ...env } });
   const wait = new Map(), notes = [];
   let n = 0, bad = 0;
   createInterface({ input: p.stdout }).on('line', (l) => { let m; try { m = JSON.parse(l); } catch { bad++; console.log('NON-JSON LINE', l.slice(0, 100)); return; } if (m.id !== undefined && wait.has(m.id)) { wait.get(m.id)(m); wait.delete(m.id); } else notes.push(m); });

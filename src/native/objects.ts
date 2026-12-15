@@ -120,7 +120,7 @@ export function archiveObjects(file: Uint8Array): { name: string; data: Uint8Arr
     if (!Number.isFinite(size) || size < 0) break;
     let at = p + 60, n = size;
     if (nm === '//') names = b.toString('latin1', at, at + size);
-    else if (nm.startsWith('#1/')) { const l = Number(nm.slice(3)); nm = b.toString('utf8', at, at + l).replace(/\0+$/, ''); at += l; n -= l; }
+    else if (nm.startsWith('#1/')) { const l = Number(nm.slice(3)); nm = b.toString('utf8', at, at + l).replace(/(?<!\0)\0+$/, ''); at += l; n -= l; }
     else if (/^\/\d+$/.test(nm)) nm = names.slice(Number(nm.slice(1))).split(/\/?\n|\0/)[0];
     const d = file.subarray(at, at + n);
     if (d.length > 20 && (isElf(d) || isMachoObject(d) || isCoffObject(d)) && !isShortImport(d)) out.push({ name: nm.replace(/\/$/, ''), data: d });

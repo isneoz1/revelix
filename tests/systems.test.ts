@@ -180,7 +180,7 @@ test('OSV by distribution: source package and its version, advisories grouped by
   // Export: priority and distribution priority as CycloneDX properties
   const bom = JSON.parse(cyclonedx({ type: 'container', name: 'debian.tar', source: 'analyzed file', where: 'debian.tar' }, comps, [], r.vulns));
   const v = bom.vulnerabilities.find((x: any) => x.id === 'DEBIAN-CVE-2024-0001'), p = Object.fromEntries(v.properties.map((q: any) => [q.name, q.value]));
-  assert.equal(p['cisa:kev'], 'true'); assert.equal(p['cisa:kev:knownRansomwareCampaignUse'], 'Known'); assert.equal(p['first:epss:score'], '0.97'); assert.equal(p['revelix:distroUrgency'], 'low');
+  assert.equal(p['cisa:kev'], 'true'); assert.equal(p['cisa:kev:knownRansomwareCampaignUse'], 'Known'); assert.equal(p['first:epss:score'], '0.97'); assert.equal(p['opsis:distroUrgency'], 'low');
   // Services down: notes, never an error
   const down = (async () => new Response('', { status: 500 })) as typeof fetch;
   const e2 = await exploitInfo(r.vulns, undefined, down);

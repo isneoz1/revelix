@@ -10,11 +10,11 @@ import { ROOT, home, put, reg, session } from './helpers.ts';
 import { McpServer } from '../src/mcp/server.ts';
 import { serveHttp } from '../src/ui/http.ts';
 
-const BIN = join(ROOT, 'bin', 'revelix.mjs'), env = { ...process.env, REVELIX_HOME: home, REVELIX_SRC: '1' };
+const BIN = join(ROOT, 'bin', 'opsis.mjs'), env = { ...process.env, OPSIS_HOME: home, OPSIS_SRC: '1' };
 const cli = (...a: string[]) => { const r = spawnSync(process.execPath, [BIN, ...a], { env, encoding: 'utf8', timeout: 120_000 }); return { code: r.status, out: r.stdout, err: r.stderr }; };
 
 test('CLI: version, help, clean error, JSON output', () => {
-  assert.equal(cli('--version').out.trim(), `Revelix ${JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version}`);
+  assert.equal(cli('--version').out.trim(), `Opsis ${JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version} — created by NeoZ`);
   assert.match(cli('help', 'decompile').out, /--func/);
   const bad = cli('decompil', 'x');
   assert.notEqual(bad.code, 0); assert.match(bad.err, /decompile/);
@@ -76,8 +76,11 @@ test('HTTP: token, host, origin, MCP', async () => {
   assert.ok((await call('/mcp', { method: 'POST', body: init, headers: { ...auth, origin: 'https://pirate.example' } })).status >= 400, 'foreign origin');
   const r = await call('/mcp', { method: 'POST', body: init, headers: auth });
   assert.equal(r.status, 200); assert.deepEqual(JSON.parse(r.body).result, {});
+  // The token header, under its name and those of the previous names (Revelix 2.x, REA V2)
+  for (const h of ['x-opsis-token', 'x-revelix-token', 'x-rea2-token']) assert.equal((await call('/mcp', { method: 'POST', body: init, headers: { 'content-type': 'application/json', accept: 'application/json', [h]: http.token } })).status, 200, h);
+  assert.ok((await call('/mcp', { method: 'POST', body: init, headers: { 'content-type': 'application/json', 'x-opsis-token': 'wrong' } })).status >= 401, 'wrong token in the header');
   const pg = await call('/');
   assert.equal(pg.headers['x-content-type-options'], 'nosniff');
   assert.equal(pg.headers['access-control-allow-origin'], undefined);
-  for (const p of ['/..%2f..%2fpackage.json', '/%2e%2e/%2e%2e/package.json', '/../../package.json']) { const q = await call(p); assert.ok(q.status >= 400 || !q.body.includes('"revelix"'), p); }
+  for (const p of ['/..%2f..%2fpackage.json', '/%2e%2e/%2e%2e/package.json', '/../../package.json']) { const q = await call(p); assert.ok(q.status >= 400 || !q.body.includes('"opsis"'), p); }
 });

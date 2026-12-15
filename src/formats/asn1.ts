@@ -163,3 +163,29 @@ export function asn1Text(n: Asn1, d = 0, max = 2000): string {
   if (out.length > max) out.push('…');
   return out.join('\n');
 }
+
+// ---------- PEM ----------
+/**
+ * “-----BEGIN X-----…-----END X-----” blocks, in one pass: what /-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END \1-----/g
+ * finds (another opening expression can be given, its group 1 being the type). Each block takes the first end of its own
+ * type after it; with `min` and `max`, what a body of {min,max}? characters asks: the first end at least `min`
+ * characters further, none when it is farther than `max`. Every end marker is located first, overlapping ones too (a
+ * lazy expression read the rest of the text again for every block left open); an opening without its end is tried
+ * again one character further, as the expression does.
+ */
+export function pemBlocks(t: string, begin = /-----BEGIN ([A-Z0-9 ]+)-----/g, min = 0, max = Infinity): { type: string; at: number; body: string; whole: string }[] {
+  const ends = new Map<string, number[]>(), next = new Map<string, number>(), out: { type: string; at: number; body: string; whole: string }[] = [], endRe = /-----END ([A-Z0-9 ]+)-----/g;
+  for (let e = endRe.exec(t); e; e = endRe.exec(t)) { endRe.lastIndex = e.index + 1; const l = ends.get(e[1]); if (l) l.push(e.index); else ends.set(e[1], [e.index]); }
+  begin.lastIndex = 0;
+  for (let m = begin.exec(t); m; m = begin.exec(t)) {
+    const type = m[1], from = m.index + m[0].length, l = ends.get(type) ?? [];
+    let k = next.get(type) ?? 0;
+    while (k < l.length && l[k] < from + min) k++;
+    next.set(type, k);
+    if (k >= l.length || l[k] - from > max) { begin.lastIndex = m.index + 1; continue; }
+    const end = l[k] + type.length + 14; // “-----END ” + type + “-----”
+    out.push({ type, at: m.index, body: t.slice(from, l[k]), whole: t.slice(m.index, end) });
+    begin.lastIndex = end;
+  }
+  return out;
+}

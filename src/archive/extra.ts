@@ -1,5 +1,5 @@
 // exFAT, XFS, F2FS file systems; various containers: VDEX, DfuSe, Intel flash, PCI ROM, IMG3, GBL, ZOO, Wwise, FMOD,
-// Bethesda, 3DS, emails, RTF, WOFF fonts, icons, Palm books.
+// Bethesda, 3DS, RTF, WOFF fonts, icons, Palm books.
 import { createHash } from 'node:crypto';
 import * as C from './codecs.ts';
 import { lzwCore } from './lz.ts';
@@ -7,7 +7,8 @@ import { crc16 } from './crc.ts';
 import { cutText, plural } from '../util/cut.ts';
 import type { Archive, Entry } from './archive.ts';
 import { icnsEntries, icoEntries, woffToSfnt } from '../formats/media.ts';
-import { mail, palmRecords, rtf } from '../formats/datafiles.ts';
+import { palmRecords, rtf } from '../formats/datafiles.ts';
+import { WalkGaps } from './walk.ts';
 import { FSB_CODEC } from '../formats/game.ts';
 
 const L = (b: Buffer, o: number, n: number) => b.toString('latin1', o, Math.min(b.length, o + n));
@@ -20,16 +21,20 @@ export function exfat(b: Buffer): Archive {
   const ss = 2 ** b[108], cs = ss * 2 ** b[109], fat = b.readUInt32LE(80) * ss, heap = b.readUInt32LE(88) * ss, count = b.readUInt32LE(92), root = b.readUInt32LE(96), entries: Entry[] = [], notes: string[] = [];
   if (b[108] < 9 || b[108] > 12 || b[109] > 25) throw new C.CodecError('exFAT: inconsistent header');
   const clu = (c: number) => b.subarray(heap + (c - 2) * cs, heap + (c - 1) * cs);
+  // A cluster chain met twice: a file read fails with the reason, a directory is read up to the loop (counted for the
+  // notes); a directory longer than the 256 MiB exFAT allows is read up to that bound
+  let looped = 0, long = 0;
   const chain = (c: number, contiguous: boolean, size: number): Buffer => {
-    const out: Buffer[] = []; let left = size;
+    const out: Buffer[] = [], met = new Set<number>(); let left = size;
     if (contiguous) return b.subarray(heap + (c - 2) * cs, heap + (c - 2) * cs + size);
-    for (let g = 0; c >= 2 && c < count + 2 && left > 0 && g <= count; g++) { const d = clu(c); out.push(left < d.length ? d.subarray(0, left) : d); left -= d.length; c = b.readUInt32LE(fat + c * 4); }
+    for (; c >= 2 && c < count + 2 && left > 0; c = b.readUInt32LE(fat + c * 4)) { if (met.has(c)) throw new C.CodecError(`the cluster chain loops back at cluster ${c} (damaged FAT)`); met.add(c); const d = clu(c); out.push(left < d.length ? d.subarray(0, left) : d); left -= d.length; }
     return Buffer.concat(out);
   };
-  const dirData = (c: number): Buffer => { const out: Buffer[] = []; for (let g = 0; c >= 2 && c < count + 2 && g < 65536; g++) { out.push(clu(c)); c = b.readUInt32LE(fat + c * 4); } return Buffer.concat(out); };
-  const seen = new Set<number>();
+  const dirData = (c: number): Buffer => { const out: Buffer[] = [], met = new Set<number>(); let n = 0; for (; c >= 2 && c < count + 2; c = b.readUInt32LE(fat + c * 4)) { if (met.has(c)) { looped++; break; } if (n >= 256 << 20) { long++; break; } met.add(c); const d = clu(c); out.push(d); n += d.length; } return Buffer.concat(out); };
+  const seen = new Set<number>([root]), wg = new WalkGaps(40);
   const walk = (d: Buffer, path: string, depth: number) => {
-    for (let p = 0; p + 32 <= d.length && depth < 40;) {
+    if (!wg.enter(depth)) return;
+    for (let p = 0; p + 32 <= d.length;) {
       const t = d[p];
       if (!t) break;
       if (t === 0x83 && d[p + 1]) notes.push(`volume “${d.toString('utf16le', p + 2, p + 2 + d[p + 1] * 2)}”`);
@@ -40,14 +45,16 @@ export function exfat(b: Buffer): Archive {
       if (st >= 0) {
         name = name.slice(0, d[st + 3]);
         const fl = d[st + 1], first = d.readUInt32LE(st + 20), size = n64(d, st + 24), full = path ? `${path}/${name}` : name, mtime = Date.UTC(1980 + (ts >>> 25), ((ts >>> 21) & 15) - 1, (ts >>> 16) & 31, (ts >>> 11) & 31, (ts >>> 5) & 63, (ts & 31) * 2) / 1000;
-        if (attr & 16) { entries.push({ path: full, size: 0, dir: true, mtime, read: () => Buffer.alloc(0) }); if (first >= 2 && !seen.has(first)) { seen.add(first); walk(fl & 2 ? chain(first, true, size) : dirData(first), full, depth + 1); } }
+        if (attr & 16) { entries.push({ path: full, size: 0, dir: true, mtime, read: () => Buffer.alloc(0) }); if (first >= 2 && !wg.again(seen, first)) walk(fl & 2 ? chain(first, true, size) : dirData(first), full, depth + 1); }
         else entries.push(file(full, () => (size ? chain(first, !!(fl & 2), size) : Buffer.alloc(0)), size, { mtime }));
       }
       p += (n + 1) * 32;
     }
   };
   walk(dirData(root), '', 0);
-  return { type: 'exfat', entries, notes };
+  if (looped) notes.push(`${plural(looped, 'directory', 'directories')} whose cluster chain loops back (damaged FAT): read up to the loop`);
+  if (long) notes.push(`${plural(long, 'directory', 'directories')} longer than the 256 MiB exFAT allows: read up to that bound`);
+  return { type: 'exfat', entries, notes: [...notes, ...wg.notes()] };
 }
 
 // ---------- XFS ----------
@@ -98,22 +105,24 @@ export function xfs(b: Buffer): Archive {
     }
     return out;
   };
+  const wg = new WalkGaps(60, 500_000);
   const visit = (i: bigint, path: string, depth: number): void => {
-    if (depth > 60 || entries.length > 500_000) return;
+    if (!wg.enter(depth, entries.length)) return;
     const x = inode(i);
     for (const e of list(x)) {
       if (e.name === '.' || e.name === '..' || !e.name) continue;
       const full = path ? `${path}/${e.name}` : e.name;
       let c: Ino; try { c = inode(e.ino); } catch { notes.push(`unreadable inode: ${full}`); continue; }
       const t = c.mode >> 12;
-      if (t === 4) { entries.push({ path: full, size: 0, dir: true, mode: c.mode & 0o7777, mtime: c.mtime, read: () => Buffer.alloc(0) }); if (!seen.has(e.ino)) { seen.add(e.ino); visit(e.ino, full, depth + 1); } }
+      if (t === 4) { entries.push({ path: full, size: 0, dir: true, mode: c.mode & 0o7777, mtime: c.mtime, read: () => Buffer.alloc(0) }); if (!wg.again(seen, e.ino)) visit(e.ino, full, depth + 1); }
       else if (t === 10) { let d = data(c); if (v5 && c.fmt !== 1) { const raw = Buffer.alloc(Math.ceil((c.size + 56) / bs) * bs), o = extents(c)[0]; if (o) { b.copy(raw, 0, fsb(o.blk), fsb(o.blk) + o.n * bs); if (L(raw, 0, 4) === 'XSLM') d = raw.subarray(56, 56 + c.size); } } const link = d.toString('utf8'); entries.push({ path: full, size: link.length, link, mtime: c.mtime, read: () => Buffer.from(link) }); }
       else if (t === 8) entries.push(file(full, () => data(c), c.size, { mode: c.mode & 0o7777, mtime: c.mtime }));
+      else wg.other++;
     }
   };
   seen.add(rootIno);
   visit(rootIno, '', 0);
-  return { type: 'xfs', entries, notes };
+  return { type: 'xfs', entries, notes: [...notes, ...wg.notes()] };
 }
 
 // ---------- F2FS ----------
@@ -155,20 +164,22 @@ export function f2fs(b: Buffer): Archive {
   };
   const dents = (m: Buffer, bmOff: number, n: number, deOff: number, nmOff: number, enc: boolean): { name: string; ino: number; type: number }[] => { const out: { name: string; ino: number; type: number }[] = []; for (let i = 0; i < n;) { if (!((m[bmOff + (i >> 3)] >> (i & 7)) & 1)) { i++; continue; } const o = deOff + i * 11, ino = m.readUInt32LE(o + 4), l = m.readUInt16LE(o + 8); if (!l || l > 255) { i++; continue; } const nm = m.toString('utf8', nmOff + i * 8, nmOff + i * 8 + l); out.push({ name: enc && nm !== '.' && nm !== '..' ? `encrypted_${m.toString('hex', nmOff + i * 8, nmOff + i * 8 + Math.min(l, 48))}` : nm, ino, type: m[o + 10] }); i += Math.ceil(l / 8); } return out; };
   const list = (x: Ino) => { if (x.inl & INL.dentry) { const n = Math.floor((x.inlLen * 8) / (19 * 8 + 1)), bz = (n + 7) >> 3, rs = x.inlLen - (19 * n + bz), m = x.q.subarray(x.inlStart, x.inlStart + x.inlLen); return dents(m, 0, n, bz + rs, bz + rs + n * 11, x.enc); } const out: { name: string; ino: number; type: number }[] = []; for (const v of addrs(x, Math.ceil(x.size / bs))) if (v && v < 0xfffffffe) out.push(...dents(blk(v), 0, 214, 30, 30 + 214 * 11, x.enc)); return out; };
-  const seen = new Set<number>([root]);
+  const seen = new Set<number>([root]), wg = new WalkGaps(60);
   const visit = (nid: number, path: string, depth: number): void => {
-    const x = inode(nid); if (!x || depth > 60) return;
+    if (!wg.enter(depth)) return;
+    const x = inode(nid); if (!x) { notes.push(`unreadable node: ${path || '/'}`); return; }
     for (const e of list(x)) {
       if (e.name === '.' || e.name === '..') continue;
       const full = path ? `${path}/${e.name}` : e.name, k = inode(e.ino); if (!k) { notes.push(`unreadable node: ${full}`); continue; }
       const t = k.mode >> 12;
-      if (t === 4) { entries.push({ path: full, size: 0, dir: true, mode: k.mode & 0o7777, mtime: k.mtime, read: () => Buffer.alloc(0) }); if (!seen.has(e.ino)) { seen.add(e.ino); visit(e.ino, full, depth + 1); } }
-      else if (t === 10) { const link = k.enc ? '(encrypted)' : data(k).toString('utf8').replace(/\0+$/, ''); entries.push({ path: full, size: link.length, link, mtime: k.mtime, read: () => Buffer.from(link) }); }
+      if (t === 4) { entries.push({ path: full, size: 0, dir: true, mode: k.mode & 0o7777, mtime: k.mtime, read: () => Buffer.alloc(0) }); if (!wg.again(seen, e.ino)) visit(e.ino, full, depth + 1); }
+      else if (t === 10) { const link = k.enc ? '(encrypted)' : data(k).toString('utf8').replace(/(?<!\0)\0+$/, ''); entries.push({ path: full, size: link.length, link, mtime: k.mtime, read: () => Buffer.from(link) }); }
       else if (t === 8) entries.push(file(full, () => data(k), k.size, { mode: k.mode & 0o7777, mtime: k.mtime, ...(k.enc ? { encrypted: true, method: 'fscrypt' } : {}) }));
+      else wg.other++;
     }
   };
   visit(root, '', 0);
-  return { type: 'f2fs', entries, notes };
+  return { type: 'f2fs', entries, notes: [...notes, ...wg.notes()] };
 }
 
 // ---------- Android ----------
@@ -285,13 +296,14 @@ export function n3ds(b: Buffer): Archive {
     if (ln) out.push(file(`${pre}plain.txt`, () => b.subarray(lo, lo + ln), ln));
     if (en && clear) for (let i = 0; i < 10; i++) { const h = eo + i * 16, nm = zs(b, h, 8), z = b.readUInt32LE(h + 12), d = eo + 0x200 + b.readUInt32LE(h + 8); if (nm && z) out.push(file(`${pre}exefs/${nm}`, () => b.subarray(d, d + z), z)); } else if (en) out.push(file(`${pre}exefs.bin`, () => b.subarray(eo, eo + en), en, { encrypted: true }));
     if (rn && clear && L(b, ro, 4) === 'IVFC') {
-      const l3 = ro + 0x1000, dirT = l3 + b.readUInt32LE(l3 + 12), fT = l3 + b.readUInt32LE(l3 + 28), fd = l3 + b.readUInt32LE(l3 + 36), w = (d: number, path: string, depth: number): void => {
-        if (depth > 40) return;
+      const wg = new WalkGaps(40), seen = new Set<number>(), l3 = ro + 0x1000, dirT = l3 + b.readUInt32LE(l3 + 12), fT = l3 + b.readUInt32LE(l3 + 28), fd = l3 + b.readUInt32LE(l3 + 36), w = (d: number, path: string, depth: number): void => {
+        if (!wg.enter(depth) || wg.again(seen, d)) return;
         const q = dirT + d; let c = b.readUInt32LE(q + 8), f = b.readUInt32LE(q + 12);
         for (let g = 0; f !== 0xffffffff && g < 100_000; g++) { const r = fT + f, o2 = n64(b, r + 8), z = n64(b, r + 16), nl = b.readUInt32LE(r + 28), nm = b.toString('utf16le', r + 32, r + 32 + nl); out.push(file(`${path}${nm}`, () => b.subarray(fd + o2, fd + o2 + z), z)); f = b.readUInt32LE(r + 4); }
         for (let g = 0; c !== 0xffffffff && g < 100_000; g++) { const r = dirT + c, nl = b.readUInt32LE(r + 20), nm = b.toString('utf16le', r + 24, r + 24 + nl); w(c, `${path}${nm}/`, depth + 1); c = b.readUInt32LE(r + 4); }
       };
       w(0, `${pre}romfs/`, 0);
+      notes.push(...wg.notes().map((n) => `${pre}romfs: ${n}`));
     } else if (rn) out.push(file(`${pre}romfs.bin`, () => b.subarray(ro, ro + rn), rn, { encrypted: !clear || undefined }));
   };
   if (L(b, 0x100, 4) === 'NCSD') { for (let i = 0; i < 8; i++) { const o = b.readUInt32LE(0x120 + i * 8) * 512, z = b.readUInt32LE(0x124 + i * 8) * 512; if (z && o < b.length) nc(o, `partition${i}/`); } } else nc(0, '');
@@ -300,11 +312,6 @@ export function n3ds(b: Buffer): Archive {
 
 // ---------- Documents, fonts, icons ----------
 const safe = (s: string) => s.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 160);
-export function mailArchive(b: Buffer, mbox: boolean): Archive {
-  const out: Entry[] = [], add = (m: Buffer, pre: string) => { const r = mail(m); r.parts.forEach((p, i) => { const ext = p.name ? '' : /html/.test(p.type) ? '.html' : /^text\//.test(p.type) ? '.txt' : '.bin'; out.push(file(`${pre}${p.name ? safe(p.name) : `part${i + 1}${ext}`}`, () => p.data, p.data.length, { method: p.type })); }); };
-  if (mbox) { const s = b.toString('latin1'), at = [...s.matchAll(/^From \S+ .*\d{4}\r?$/gm)].map((m) => m.index!); at.forEach((o, i) => { const e = at[i + 1] ?? s.length, nl = s.indexOf('\n', o) + 1; if (i < 20_000) add(b.subarray(nl, e), `message${String(i + 1).padStart(5, '0')}/`); }); } else add(b, '');
-  return { type: mbox ? 'mbox' : 'eml', entries: out, notes: [] };
-}
 export function rtfArchive(b: Buffer): Archive { const r = rtf(b); return { type: 'rtf', entries: r.objects.map((o) => file(safe(o.name), () => o.data, o.data.length, { method: o.cls })), notes: r.info.concerns }; }
 export function woffArchive(b: Buffer): Archive { const s = b.readUInt32BE(4) === 0x4f54544f ? 'otf' : 'ttf'; return { type: 'woff', entries: [file(`font.${s}`, () => woffToSfnt(b), b.readUInt32BE(16))], notes: [] }; }
 /** Icons: each image becomes a standalone file (.ico or .png). */

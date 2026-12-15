@@ -1,4 +1,4 @@
-/* Standard C, POSIX, CRT and common library prototypes. Written for Revelix (formerly REA V2). */
+/* Standard C, POSIX, CRT and common library prototypes. Written for Opsis (formerly Revelix, and REA V2 before that). */
 typedef struct _FILE FILE; typedef struct __dirstream DIR; typedef int pid_t; typedef uint uid_t; typedef uint gid_t; typedef uint mode_t; typedef uint socklen_t; typedef long time_t; typedef long clock_t; typedef int errno_t; typedef ulong pthread_t; typedef void *va_list; typedef long fpos_t; typedef int wint_t; typedef int sig_atomic_t; typedef ulong ino_t; typedef int clockid_t; typedef void *locale_t;
 struct timeval { long tv_sec; long tv_usec; }; struct timespec { long tv_sec; long tv_nsec; };
 struct tm { int tm_sec; int tm_min; int tm_hour; int tm_mday; int tm_mon; int tm_year; int tm_wday; int tm_yday; int tm_isdst; long tm_gmtoff; char *tm_zone; };

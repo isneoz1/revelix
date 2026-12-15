@@ -1,6 +1,6 @@
 // System artifacts: Windows Prefetch, Internet Explorer history, Safari cookies, Apple logs (ASL, BSM), utmp,
 // mlocate database, systemd journal, time zones.
-import { Bin, hex } from '../util/bin.ts';
+import { Bin, filetime, hex } from '../util/bin.ts';
 import { cutText, plural } from '../util/cut.ts';
 import { xpressHuff } from '../archive/lz.ts';
 import { lz4Block, xz, zstd } from '../archive/codecs.ts';
@@ -8,7 +8,8 @@ import { lz4Block, xz, zstd } from '../archive/codecs.ts';
 const L = (b: Buffer, o: number, n: number) => b.toString('latin1', o, Math.min(b.length, o + n));
 const clean = (s: string) => s.replace(/\0[\s\S]*$/, '');
 const iso = (ms: number) => { try { return new Date(ms).toISOString(); } catch { return String(ms); } };
-const ft = (b: Buffer, o: number) => { const v = Number(b.readBigUInt64LE(o)); return v ? iso(v / 10000 - 11644473600000) : ''; };
+/** FILETIME at `o`, with its 100-ns fraction; '' when not set. */
+const ft = (b: Buffer, o: number) => filetime(b.readBigUInt64LE(o));
 
 /** Windows Prefetch (XP to 11), compressed or not. */
 export function prefetch(b: Buffer): any {
@@ -18,8 +19,8 @@ export function prefetch(b: Buffer): any {
   const W: Record<number, string> = { 17: 'XP / 2003', 23: 'Vista / 7', 26: '8.1', 30: '10', 31: '11' }, exe = clean(b.toString('utf16le', 16, 76)), mo = b.readUInt32LE(84), mn = b.readUInt32LE(88), so = b.readUInt32LE(100), sl = b.readUInt32LE(104), vo = b.readUInt32LE(108), vn = b.readUInt32LE(112);
   const runs = v === 17 ? [ft(b, 120)] : v === 23 ? [ft(b, 128)] : Array.from({ length: 8 }, (_, i) => ft(b, 128 + i * 8)).filter(Boolean), count = v === 17 ? b.readUInt32LE(144) : v === 23 ? b.readUInt32LE(152) : mo === 0x130 ? b.readUInt32LE(208) : b.readUInt32LE(208) || b.readUInt32LE(200);
   const files = b.toString('utf16le', so, so + sl).split('\0').filter(Boolean), vsz = v === 17 ? 40 : v === 23 ? 104 : v === 26 ? 104 : 96;
-  const vols = Array.from({ length: Math.min(vn, 64) }, (_, i) => { const o = vo + i * vsz, po = vo + b.readUInt32LE(o), pl = b.readUInt32LE(o + 4); return { path: b.toString('utf16le', po, po + pl * 2), created: ft(b, o + 8), series: b.readUInt32LE(o + 16).toString(16).toUpperCase() }; });
-  return { format: `Windows Prefetch ${W[v] ?? v}`, program: exe, hash: b.readUInt32LE(76).toString(16).toUpperCase(), run_count: count, last_runs: runs, volumes: vols, loaded_files: files.length, file_metrics: mn, files: files };
+  const fit = Math.max(0, Math.floor((b.length - vo) / vsz)), vols = Array.from({ length: Math.min(vn, fit) }, (_, i) => { const o = vo + i * vsz, po = vo + b.readUInt32LE(o), pl = b.readUInt32LE(o + 4); return { path: b.toString('utf16le', po, po + pl * 2), created: ft(b, o + 8), series: b.readUInt32LE(o + 16).toString(16).toUpperCase() }; });
+  return { format: `Windows Prefetch ${W[v] ?? v}`, program: exe, hash: b.readUInt32LE(76).toString(16).toUpperCase(), run_count: count, last_runs: runs, volumes: vols, ...(vn > vols.length ? { volumes_announced: vn } : {}), loaded_files: files.length, file_metrics: mn, files: files };
 }
 /** Safari cookies (Cookies.binarycookies): values masked. */
 export function binaryCookies(b: Buffer): any {

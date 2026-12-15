@@ -1,5 +1,5 @@
 // Builds the complete tool registry and the session.
-import './util/env.ts'; // first: old REA2_* variables
+import './util/env.ts'; // first: regular-expression guard, old REA2_* variables
 import { Registry } from './core/registry.ts';
 import { Session } from './core/session.ts';
 import { Db } from './core/db.ts';
@@ -29,12 +29,13 @@ import { format2Tools } from './tools/def-format2.ts';
 import { externalTools } from './tools/def-external.ts';
 import { controlTools } from './tools/def-control.ts';
 import { bytecodeTools } from './tools/def-bytecode.ts';
+import { modelTools } from './tools/def-model.ts';
 import { loadSettings } from './core/settings.ts';
 import { autoDebug } from './native/debuginfo.ts';
 
 export function createRegistry(): Registry {
   const reg = new Registry();
-  reg.add(...sessionTools, ...nativeTools, ...navTools, ...appTools, ...symbolTools, ...exportTools, ...cpuTools, ...hiddenTools, ...sigTools, ...transformTools, ...structTools, ...keyTools, ...trustTools, ...behaviorTools, ...firmwareTools, ...dynamicTools, ...rustTools, ...managedTools, ...iosTools, ...formatTools, ...format2Tools, ...bytecodeTools, ...diffTools, ...externalTools);
+  reg.add(...sessionTools, ...nativeTools, ...navTools, ...appTools, ...symbolTools, ...exportTools, ...cpuTools, ...hiddenTools, ...sigTools, ...transformTools, ...structTools, ...keyTools, ...trustTools, ...behaviorTools, ...firmwareTools, ...dynamicTools, ...rustTools, ...managedTools, ...iosTools, ...formatTools, ...format2Tools, ...modelTools, ...bytecodeTools, ...diffTools, ...externalTools);
   reg.add(...triageTools(reg), ...controlTools(reg));
   reg.add(...metaTools(reg));
   return reg;

@@ -1,4 +1,4 @@
-// Screenshots, animation and presentation video of Revelix, on real free software.
+// Screenshots, animation and presentation video of Opsis, on real free software.
 // Drives the real web interface in headless Edge or Chrome (DevTools protocol) and runs the real commands.
 // The video is a real usage session recorded frame by frame: moving cursor, clicks, keyboard
 // typing, scrolling, tools run from the interface, then a terminal where the commands are typed.
@@ -25,6 +25,7 @@ const { openArchive } = await import(new URL('../src/archive/archive.ts', import
 const { loadProgram } = await import(new URL('../src/native/program.ts', import.meta.url).href);
 const { readPng } = await import(new URL('../src/formats/image.ts', import.meta.url).href);
 const { defragment } = await import(new URL('./mp4.ts', import.meta.url).href);
+const { browsers, socialPreview } = await import(new URL('./social.ts', import.meta.url).href);
 
 const arg = (k: string, d = '') => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
 const flag = (k: string) => process.argv.includes('--' + k);
@@ -34,7 +35,7 @@ for (const f of [APK, RUST, GO, ...(IMAGE ? [IMAGE] : []), ...(OVMF ? [OVMF] : [
 const { createRegistry } = await import(new URL('../src/app.ts', import.meta.url).href);
 const TOOLS = createRegistry().list() as { core?: boolean }[], NT = TOOLS.length, NC = TOOLS.filter((t) => t.core).length;
 mkdirSync(OUT, { recursive: true });
-const TMP = mkdtempSync(join(tmpdir(), 'revelix-media-')), HOME = join(TMP, 'home'), WORK = join(TMP, 'demo'), W = 1600, H = 900, VW = 1920, VH = 1080;
+const TMP = mkdtempSync(join(tmpdir(), 'opsis-media-')), HOME = join(TMP, 'home'), WORK = join(TMP, 'demo'), W = 1600, H = 900, VW = 1920, VH = 1080;
 mkdirSync(WORK, { recursive: true });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // Every local path disappears from the images: only the file names remain
@@ -61,7 +62,7 @@ writeFileSync(LIB, ent('lib/x86/libtermux.so'));
   writeFileSync(join(WORK, 'blob.txt'), Buffer.from(deflateSync(Buffer.from('config: c2=https://cdn.example.top/api  key=7f3a9c  interval=600')).map((x) => x ^ 0x5a)).toString('base64'));
 }
 // Sysmon log (wevtutil XML export) and demonstration Sigma rules, written here: harmless content (example
-// domains), rules written for Revelix (MIT), including a correlation rule to show what is not supported.
+// domains), rules written for Opsis (MIT), including a correlation rule to show what is not supported.
 {
   const ev = (rec: number, time: string, d: Record<string, string>) => `<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><Provider Name="Microsoft-Windows-Sysmon" Guid="{5770385f-c22a-43e0-bf4c-06f5698ffbd9}"/><EventID>1</EventID><Version>5</Version><Level>4</Level><Task>1</Task><Opcode>0</Opcode><Keywords>0x8000000000000000</Keywords><TimeCreated SystemTime="${time}"/><EventRecordID>${rec}</EventRecordID><Correlation/><Execution ProcessID="2964" ThreadID="3868"/><Channel>Microsoft-Windows-Sysmon/Operational</Channel><Computer>WKS-042.corp.example</Computer><Security UserID="S-1-5-18"/></System><EventData>${Object.entries(d).map(([k, v]) => `<Data Name="${k}">${v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')}</Data>`).join('')}</EventData></Event>`;
   const p = (image: string, cmd: string, parent: string) => ({ Image: image, CommandLine: cmd, ParentImage: parent, User: 'CORP\\alice', IntegrityLevel: 'Medium' });
@@ -75,18 +76,18 @@ writeFileSync(LIB, ent('lib/x86/libtermux.so'));
     ev(1006, '2026-11-30T09:01:02.015Z', p('C:\\Program Files\\Mozilla Firefox\\firefox.exe', '"C:\\Program Files\\Mozilla Firefox\\firefox.exe"', 'C:\\Windows\\explorer.exe')),
   ].join('\n')}\n</Events>\n`);
   mkdirSync(join(WORK, 'rules'), { recursive: true });
-  const rule = (file: string, title: string, id: string, level: string, tags: string[], detection: string) => writeFileSync(join(WORK, 'rules', file), `title: ${title}\nid: ${id}\nstatus: experimental\ndescription: Demonstration rule written for Revelix.\nauthor: Revelix\nlogsource:\n    category: process_creation\n    product: windows\ndetection:\n${detection}\nlevel: ${level}\ntags:\n${tags.map((t) => `    - ${t}`).join('\n')}\n`);
+  const rule = (file: string, title: string, id: string, level: string, tags: string[], detection: string) => writeFileSync(join(WORK, 'rules', file), `title: ${title}\nid: ${id}\nstatus: experimental\ndescription: Demonstration rule written for Opsis.\nauthor: Opsis\nlogsource:\n    category: process_creation\n    product: windows\ndetection:\n${detection}\nlevel: ${level}\ntags:\n${tags.map((t) => `    - ${t}`).join('\n')}\n`);
   rule('whoami_discovery.yml', 'Account discovery with whoami', 'b2a6d8f0-1c3e-4f5a-9b7c-0d1e2f3a4b5c', 'medium', ['attack.discovery', 'attack.t1033'], "    selection:\n        Image|endswith: '\\whoami.exe'\n    condition: selection");
   rule('certutil_download.yml', 'Certutil downloads a file', 'c3b7e9a1-2d4f-4a6b-8c9d-1e2f3a4b5c6d', 'high', ['attack.command-and-control', 'attack.t1105'], "    selection:\n        Image|endswith: '\\certutil.exe'\n        CommandLine|contains|all:\n            - 'urlcache'\n            - 'http'\n    condition: selection");
   rule('powershell_encoded.yml', 'Hidden PowerShell with an encoded command', 'd4c8fa02-3e5a-4b7c-9dae-2f3a4b5c6d7e', 'high', ['attack.execution', 'attack.t1059.001'], "    selection:\n        Image|endswith: '\\powershell.exe'\n        CommandLine|windash|contains: ' -enc '\n    hidden:\n        CommandLine|windash|contains: ' -w hidden'\n    condition: selection and hidden");
   rule('schtasks_logon.yml', 'Scheduled task started at every logon', 'e5d9ab13-4f6b-4c8d-aebf-3a4b5c6d7e8f', 'medium', ['attack.persistence', 'attack.t1053.005'], "    selection:\n        Image|endswith: '\\schtasks.exe'\n        CommandLine|contains|all:\n            - '/create'\n            - 'onlogon'\n    condition: selection");
   rule('lsass_minidump.yml', 'Credential dumping from LSASS memory', 'f6eabc24-5a7c-4d9e-bfc0-4b5c6d7e8f90', 'critical', ['attack.credential-access', 'attack.t1003.001'], "    selection:\n        CommandLine|contains|all:\n            - 'comsvcs'\n            - 'MiniDump'\n    condition: selection");
-  writeFileSync(join(WORK, 'rules', 'many_failed_logons.yml'), 'title: Many failed logons from one source\nid: 0a1b2c3d-6b8d-4eaf-80d1-5c6d7e8f9a01\nstatus: experimental\ndescription: Demonstration correlation rule written for Revelix.\nauthor: Revelix\ncorrelation:\n    type: event_count\n    rules:\n        - failed_logon\n    group-by:\n        - IpAddress\n    timespan: 5m\n    condition:\n        gte: 10\nlevel: high\n');
+  writeFileSync(join(WORK, 'rules', 'many_failed_logons.yml'), 'title: Many failed logons from one source\nid: 0a1b2c3d-6b8d-4eaf-80d1-5c6d7e8f9a01\nstatus: experimental\ndescription: Demonstration correlation rule written for Opsis.\nauthor: Opsis\ncorrelation:\n    type: event_count\n    rules:\n        - failed_logon\n    group-by:\n        - IpAddress\n    timespan: 5m\n    condition:\n        gte: 10\nlevel: high\n');
 }
 
-// Interface: the real “revelix ui” command, with the demonstration folder as current and home folder
+// Interface: the real “opsis ui” command, with the demonstration folder as current and home folder
 const port = 7300 + Math.floor(Math.random() * 600);
-const ui = spawn(process.execPath, [join(ROOT, 'bin', 'revelix.mjs'), 'ui', '--no-open'], { cwd: WORK, env: { ...process.env, REVELIX_HOME: HOME, REVELIX_PORT: String(port), USERPROFILE: WORK, HOME: WORK }, stdio: ['ignore', 'ignore', 'pipe'] });
+const ui = spawn(process.execPath, [join(ROOT, 'bin', 'opsis.mjs'), 'ui', '--no-open'], { cwd: WORK, env: { ...process.env, OPSIS_HOME: HOME, OPSIS_PORT: String(port), USERPROFILE: WORK, HOME: WORK }, stdio: ['ignore', 'ignore', 'pipe'] });
 let url = '';
 ui.stderr.on('data', (d) => { const m = String(d).match(/https?:\/\/127\.0\.0\.1:\d+\/#\S+/); if (m) url = m[0]; });
 for (let i = 0; i < 80 && !url; i++) await sleep(250);
@@ -111,12 +112,11 @@ const udp = createSocket('udp4');
 udp.on('message', (m, info) => { if (heard.filter((h) => h.proto === 'udp').length < 12) heard.push({ proto: 'udp', sport: info.port, dport: UDPP, data: Buffer.from(m) }); });
 await new Promise<void>((r) => udp.bind(UDPP, '127.0.0.1', () => r()));
 
-// Headless browser (throwaway profile); the *.revelix.test names lead to the local recorder
-const browsers = [process.env.BROWSER, 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/google-chrome', '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean) as string[];
-const exe = browsers.find((b) => existsSync(b));
+// Headless browser (throwaway profile); the *.opsis.test names lead to the local recorder
+const exe = browsers().find((b: string) => existsSync(b));
 if (!exe) throw new Error('Edge or Chrome not found (BROWSER variable)');
 const dport = 9400 + Math.floor(Math.random() * 400);
-const br = spawn(exe, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', `--user-data-dir=${join(TMP, 'browser')}`, `--remote-debugging-port=${dport}`, `--window-size=${VW},${VH}`, '--autoplay-policy=no-user-gesture-required', '--host-resolver-rules=MAP *.revelix.test 127.0.0.1', `--origin-to-force-quic-on=quic.revelix.test:${UDPP}`, 'about:blank'], { stdio: 'ignore' });
+const br = spawn(exe, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', `--user-data-dir=${join(TMP, 'browser')}`, `--remote-debugging-port=${dport}`, `--window-size=${VW},${VH}`, '--autoplay-policy=no-user-gesture-required', '--host-resolver-rules=MAP *.opsis.test 127.0.0.1', `--origin-to-force-quic-on=quic.opsis.test:${UDPP}`, 'about:blank'], { stdio: 'ignore' });
 let page: any;
 for (let i = 0; i < 60 && !page; i++) { await sleep(250); try { page = (await cdpTargets(dport)).find((x: any) => x.type === 'page'); } catch { /* startup */ } }
 const c = await Cdp.open(page.ws);
@@ -127,18 +127,18 @@ await c.send('Page.setBypassCSP', { enabled: true });
 const viewport = (w: number, h: number) => c.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
 await viewport(W, H);
 const ev = async (js: string, ms = 120_000) => { const r = await c.send('Runtime.evaluate', { expression: js, awaitPromise: true, returnByValue: true }, ms); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; };
-const idle = async (extra = 900) => { for (let ok = 0, i = 0; ok < 3 && i < 400; i++) { await sleep(250); ok = (await ev('window.revelix?.idle?.() ?? false')) ? ok + 1 : 0; } await sleep(extra); };
+const idle = async (extra = 900) => { for (let ok = 0, i = 0; ok < 3 && i < 400; i++) { await sleep(250); ok = (await ev('window.opsis?.idle?.() ?? false')) ? ok + 1 : 0; } await sleep(extra); };
 
 // ---------- Demonstration TLS capture: Edge (TCP, then QUIC), curl, Node.js → local recorder ----------
 {
   const visit = async (u: string) => { await c.send('Page.navigate', { url: u }).catch(() => undefined); await sleep(3500); };
-  await visit(`https://edge.revelix.test:${TCPP}/`);
-  await visit(`https://quic.revelix.test:${UDPP}/`);
+  await visit(`https://edge.opsis.test:${TCPP}/`);
+  await visit(`https://quic.opsis.test:${UDPP}/`);
   const curl = ['C:/Windows/System32/curl.exe', '/usr/bin/curl'].find((f) => existsSync(f));
   // The recorder cuts after the ClientHello (TLS alert): no certificate is ever presented, validation
   // therefore stays active and the connections end in error, as expected
-  if (curl) spawnSync(curl, ['-s', '--max-time', '3', '--resolve', `curl.revelix.test:${TCPP}:127.0.0.1`, `https://curl.revelix.test:${TCPP}/`], { stdio: 'ignore' });
-  await new Promise<void>((r) => { const s = tlsConnect({ host: '127.0.0.1', port: TCPP, servername: 'node.revelix.test', ALPNProtocols: ['h2', 'http/1.1'] }); s.on('error', () => r()); s.on('close', () => r()); setTimeout(() => { s.destroy(); r(); }, 3000); });
+  if (curl) spawnSync(curl, ['-s', '--max-time', '3', '--resolve', `curl.opsis.test:${TCPP}:127.0.0.1`, `https://curl.opsis.test:${TCPP}/`], { stdio: 'ignore' });
+  await new Promise<void>((r) => { const s = tlsConnect({ host: '127.0.0.1', port: TCPP, servername: 'node.opsis.test', ALPNProtocols: ['h2', 'http/1.1'] }); s.on('error', () => r()); s.on('close', () => r()); setTimeout(() => { s.destroy(); r(); }, 3000); });
   await sleep(2500);
   recorder.close(); udp.close();
   // pcap: Ethernet, IPv4 127.0.0.1 → 127.0.0.1, TCP (everything a client sent) or UDP (one datagram), around the received bytes
@@ -219,12 +219,12 @@ const shot = async (name: string, caption: string, sub: string) => {
   writeFileSync(join(OUT, `${name}.png`), big); shots.push({ name, png: big, small, caption, sub }); console.log('capture', name);
   await showHelpers();
 };
-const run = (args: string[], env: Record<string, string> = {}) => clean(execFileSync(process.execPath, [join(ROOT, 'bin', 'revelix.mjs'), ...args], { cwd: WORK, env: { ...process.env, REVELIX_HOME: HOME, NO_COLOR: '1', ...env }, encoding: 'utf8', maxBuffer: 64 << 20 }).replace(/\x1b\[[0-9;]*m/g, ''));
+const run = (args: string[], env: Record<string, string> = {}) => clean(execFileSync(process.execPath, [join(ROOT, 'bin', 'opsis.mjs'), ...args], { cwd: WORK, env: { ...process.env, OPSIS_HOME: HOME, NO_COLOR: '1', ...env }, encoding: 'utf8', maxBuffer: 64 << 20 }).replace(/\x1b\[[0-9;]*m/g, ''));
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const termHtml = (title: string) => `<!doctype html><meta charset="utf-8"><style>body{margin:0;background:radial-gradient(1000px 600px at 20% 0,#24123a,transparent 60%),#0b1020;font:16px/1.5 Consolas,'Cascadia Mono',monospace;color:#d6e2ff;display:flex;align-items:center;justify-content:center;height:100vh}.w{width:1380px;background:#121a33;border-radius:12px;box-shadow:0 30px 80px #0008;overflow:hidden;border:1px solid #26335c}.t{background:#1a2445;padding:10px 14px;display:flex;gap:8px;align-items:center;color:#8da2d8;font:13px system-ui}.d{width:12px;height:12px;border-radius:50%}pre{margin:0;padding:18px 22px;white-space:pre-wrap;overflow-wrap:anywhere;height:720px;overflow:hidden}.p{color:#7ee787}.c{color:#ffd580}.k{display:inline-block;width:9px;height:18px;background:#d6e2ff;vertical-align:-3px;animation:b 1s steps(1) infinite}@keyframes b{50%{opacity:0}}</style><div class="w"><div class="t"><span class="d" style="background:#ff5f57"></span><span class="d" style="background:#febc2e"></span><span class="d" style="background:#28c840"></span>&nbsp; ${esc(title)}</div><pre id="o"></pre></div>`;
 const term = async (name: string, cmd: string, out: string, caption: string, sub: string, max = 30) => {
   const lines = out.replace(/\nevidence ev_\w+.*$/m, '').trimEnd().split('\n'), body = lines.slice(0, max).join('\n') + (lines.length > max ? '\n…' : '');
-  await c.send('Page.navigate', { url: 'data:text/html;base64,' + Buffer.from(termHtml('Terminal — revelix')).toString('base64') }); await sleep(700);
+  await c.send('Page.navigate', { url: 'data:text/html;base64,' + Buffer.from(termHtml('Terminal — opsis')).toString('base64') }); await sleep(700);
   await ev(`(() => { document.getElementById('o').innerHTML = ${JSON.stringify(`<span class="p">$</span> <span class="c">${esc(cmd)}</span>\n${esc(body)}`)}; return true; })()`);
   await sleep(200);
   await shot(name, caption, sub);
@@ -234,53 +234,53 @@ const clickRun = async () => { await ev(`(() => { const b = [...document.querySe
 // ---------- Still screenshots ----------
 if (!flag('no-stills')) {
   await c.send('Page.navigate', { url }); await sleep(2500);
-  await ev(`(async () => { if (document.documentElement.dataset.theme !== 'dark') window.revelix.theme(); return true; })()`);
-  await ev(`window.revelix.openPath('termux.apk')`); await idle(1500);
+  await ev(`(async () => { if (document.documentElement.dataset.theme !== 'dark') window.opsis.theme(); return true; })()`);
+  await ev(`window.opsis.openPath('termux.apk')`); await idle(1500);
   await shot('01-android', 'Open anything: Android, iOS, Windows, Linux, macOS, firmware', 'Termux APK: manifest, permissions, components, signatures');
-  const lib = await ev(`(async () => { const r = await window.revelix.call('unpack', { target: window.revelix.state.cur, action: 'open', path: 'lib/x86/libtermux.so' }); return r?.data?.id ?? r?.id ?? (r?.text?.match(/^id: (t\\d+)/m) ?? [])[1] ?? null; })()`);
-  if (lib) { await ev(`window.revelix.openTarget(${JSON.stringify(lib)})`); await idle(); }
-  await ev(`window.revelix.goAny('Java_com_termux_terminal_JNI_createSubprocess', 'c')`); await idle(2500);
+  const lib = await ev(`(async () => { const r = await window.opsis.call('unpack', { target: window.opsis.state.cur, action: 'open', path: 'lib/x86/libtermux.so' }); return r?.data?.id ?? r?.id ?? (r?.text?.match(/^id: (t\\d+)/m) ?? [])[1] ?? null; })()`);
+  if (lib) { await ev(`window.opsis.openTarget(${JSON.stringify(lib)})`); await idle(); }
+  await ev(`window.opsis.goAny('Java_com_termux_terminal_JNI_createSubprocess', 'c')`); await idle(2500);
   await shot('02-pseudo-c', 'Readable C: exact JNI types, real strings, named calls', 'Ghidra decompiler embedded in WebAssembly, 180 processors');
-  await ev(`window.revelix.show('graph')`); await idle(1800);
+  await ev(`window.opsis.show('graph')`); await idle(1800);
   await shot('03-graph', 'Control-flow and call graphs', 'Every function, every path');
-  await ev(`window.revelix.show('strings')`); await idle(1500);
+  await ev(`window.opsis.show('strings')`); await idle(1500);
   await shot('04-strings', 'Strings with the code that uses them', 'URLs, paths, keys, formats, classified');
-  await ev(`window.revelix.toolsView('triage', 'yara_gen')`); await sleep(600); await clickRun();
+  await ev(`window.opsis.toolsView('triage', 'yara_gen')`); await sleep(600); await clickRun();
   await shot('12-yara-gen', 'Generate a YARA rule in one click', 'Distinctive strings + wildcarded code, compiled and checked by YARA-X');
-  await ev(`window.revelix.openPath('rollup.node')`); await idle(2500);
-  const rf = await ev(`(async () => { const r = await window.revelix.call('rust_functions', { target: window.revelix.state.cur, origin: 'project', limit: 2000 }); const l = Array.isArray(r?.data) ? r.data : (r?.data?.functions ?? []); const ok = l.filter((x) => Number(x.size) >= 180 && Number(x.size) <= 700); ok.sort((a, b) => Number(b.size) - Number(a.size)); const row = ok[0] ?? l[0]; return row ? String(row.address) : null; })()`);
-  if (rf) { await ev(`window.revelix.goAny(${JSON.stringify(rf)}, 'rust')`); await idle(3500); }
+  await ev(`window.opsis.openPath('rollup.node')`); await idle(2500);
+  const rf = await ev(`(async () => { const r = await window.opsis.call('rust_functions', { target: window.opsis.state.cur, origin: 'project', limit: 2000 }); const l = Array.isArray(r?.data) ? r.data : (r?.data?.functions ?? []); const ok = l.filter((x) => Number(x.size) >= 180 && Number(x.size) <= 700); ok.sort((a, b) => Number(b.size) - Number(a.size)); const row = ok[0] ?? l[0]; return row ? String(row.address) : null; })()`);
+  if (rf) { await ev(`window.opsis.goAny(${JSON.stringify(rf)}, 'rust')`); await idle(3500); }
   await shot('05-rust', 'Rust decompiler: panics with file:line, &str, match, loops', 'Rollup native module for Windows (Rust, MIT)');
-  await ev(`window.revelix.openPath('esbuild')`); await idle(2500);
-  await ev(`window.revelix.show('t:go')`); await idle(2000);
+  await ev(`window.opsis.openPath('esbuild')`); await idle(2500);
+  await ev(`window.opsis.show('t:go')`); await idle(2000);
   await shot('06-go', 'Go binaries: version, modules, functions by package', 'esbuild (Go, MIT)');
-  await ev(`window.revelix.toolsView('triage', 'iocs')`); await idle(1200);
+  await ev(`window.opsis.toolsView('triage', 'iocs')`); await idle(1200);
   await shot('07-tools', `${NT} tools, one engine`, 'MCP server for AI · command line · web interface');
-  await ev(`window.revelix.openPath('loader.ps1')`); await idle(1200);
-  await ev(`window.revelix.toolsView('triage', 'deobfuscate')`); await sleep(600); await clickRun();
+  await ev(`window.opsis.openPath('loader.ps1')`); await idle(1200);
+  await ev(`window.opsis.toolsView('triage', 'deobfuscate')`); await sleep(600); await clickRun();
   await shot('13-deobfuscate', 'Deobfuscate PowerShell, VBA and batch — nothing runs', 'Layers unwrapped: -EncodedCommand → Deflate stream → final script');
-  await ev(`window.revelix.toolsView('triage', 'iocs')`); await sleep(600); await clickRun();
+  await ev(`window.opsis.toolsView('triage', 'iocs')`); await sleep(600); await clickRun();
   await shot('14-iocs', 'Indicators of compromise, ready to share', 'URLs, domains, IPs, registry, mutexes, wallets → STIX 2.1 · MISP · Suricata · CSV');
 
-  await term('08-cli-open', 'revelix libtermux.so', run(['libtermux.so']), 'One command to start', 'Identity, architecture, protections and the next steps', 34);
-  await term('09-cli-call-args', 'revelix call_args libtermux.so __open_2', run(['call_args', 'libtermux.so', '__open_2']), 'What does each call receive?', 'call_args reads the arguments at every call site');
-  await term('10-cli-cpu-guess', 'revelix cpu_guess dump.bin', run(['cpu_guess', 'dump.bin']), 'Raw firmware? Find the CPU', 'cpu_guess: 25 architectures, statistically checked');
-  await term('11-cli-mcp', 'claude mcp add revelix -- node bin/revelix.mjs mcp', `Added stdio MCP server revelix\n\n> Ask your AI: "Open termux.apk, find the native methods and explain createSubprocess"\n\nrevelix · open → android view=jni → decompile → call_args\n  · ${NT} tools, ${NC} in the default profile + find_tools / call_tool\n  · every result carries an evidence id (ev_…) the AI can re-read\n  · nothing runs, nothing leaves your machine without permission`, 'Built for AI agents (MCP)', 'Claude Code, Cursor, VS Code, Codex, Windsurf…');
-  await term('15-cli-transform', 'revelix transform blob.txt "base64 | xor 0x5a | zlib"', run(['transform', 'blob.txt', 'base64 | xor 0x5a | zlib']), 'CyberChef-style decoding chains', 'Base64, XOR, RC4, AES, ChaCha20, 20 decompressors — or just “auto”');
-  await term('17-cli-verify-signature', 'revelix verify_signature termux.apk', run(['verify_signature', 'termux.apk']), 'Signed — and still intact?', 'Authenticode · Windows catalogs · Apple code signing · APK v1–v3.1 with verity · JAR · kernel modules — verified offline', 30);
-  await term('18-cli-sbom', 'revelix sbom rollup.node', run(['sbom', 'rollup.node']), 'What is inside? A software bill of materials', 'Rust crates, Go modules, Maven, npm, native libraries, whole systems → CycloneDX 1.5 · SPDX 2.3 · OSV.dev · KEV · EPSS', 28);
-  await term('19-cli-explain', 'revelix explain loader.ps1', run(['explain', 'loader.ps1']), 'Explained in plain words', 'What it is, who signed it, what it can do, who it talks to — and how much attention it deserves', 30);
-  await term('20-cli-syscalls', 'revelix syscalls esbuild', run(['syscalls', 'esbuild', '--limit', '18']), 'Direct system calls, named', 'Linux on 9 processors and macOS, from the official kernel tables · ptrace, module loading, fileless execution flagged', 30);
-  await term('21-cli-hooks', 'revelix hooks libtermux.so --at Java_com_termux_terminal_JNI_createSubprocess', run(['hooks', 'libtermux.so', '--at', 'Java_com_termux_terminal_JNI_createSubprocess']), 'Ready-to-run observation scripts', 'Frida (native and Java), GDB and LLDB: arguments and return value at every call', 30);
-  if (IMAGE) await term('22-cli-sbom-system', 'revelix sbom debian-12.1.tar --vulns --limit 3', run(['sbom', 'debian-12.1.tar', '--vulns', 'true', '--limit', '3'], { REVELIX_ALLOW_NETWORK: '1' }), 'A whole system, its exploited flaws first', 'Container images, .deb/.rpm/.apk, folders · OSV by distribution · CISA KEV · FIRST EPSS · nothing counted twice', 30);
-  await term('23-cli-pcap-tls', 'revelix pcap hellos.pcap --view tls --group', run(['pcap', 'hellos.pcap', '--view', 'tls', '--group', 'true']), 'Who is talking? TLS fingerprints', 'JA4 · JA3 · JA3S · QUIC Initial packets decrypted (RFC 9001) — here Edge, curl and Node.js, recorded locally', 30);
-  if (OVMF) await term('24-cli-uefi-secure-boot', 'revelix uefi OVMF_VARS.ms.fd', run(['uefi', 'OVMF_VARS.ms.fd']), 'Secure Boot keys, read from the firmware', 'EDK2 variable stores · PK, KEK, db, dbx with their certificates and revoked hashes — here Debian\'s OVMF', 30);
-  if (PKG) await term('25-cli-macos-pkg', 'revelix package munkitools.pkg', run(['package', 'munkitools.pkg']), 'What will this installer do?', 'macOS .pkg: install scripts and what they do, payload, xar checksum and RSA signature verified — here Munki 7.3', 30);
-  if (AU3) await term('26-cli-autoit', 'revelix decode WhyNotWin11.exe', run(['decode', 'WhyNotWin11.exe']), 'A compiled AutoIt script, decompiled', 'EA05 · EA06 · .a3x: decrypted, decompressed, every token turned back into source; FileInstall files, DLL calls, URLs — here WhyNotWin11', 30);
-  if (BUN) await term('27-cli-bun', 'revelix decode opencode.exe', run(['decode', 'opencode.exe']), 'What does this executable carry?', 'Bun --compile (1.0 → 1.4), pkg, nexe, Node.js SEA, .NET single-file, AutoIt, Inno Setup, Burn… unpacked and checked — here opencode', 30);
-  await term('28-cli-sigma', 'revelix sigma sysmon.xml --file rules --examples 0', run(['sigma', 'sysmon.xml', '--file', 'rules', '--examples', '0']), 'Hunt through logs with Sigma rules', 'SigmaHQ rules and pySigma pipelines, offline: EVTX, Sysmon, auditd, CloudTrail, Okta, Zeek, web and proxy logs… — what cannot be evaluated is said', 30);
-  await term('29-cli-sigma-alert', 'revelix sigma sysmon.xml --file rules/powershell_encoded.yml --examples 1', run(['sigma', 'sysmon.xml', '--file', 'rules/powershell_encoded.yml', '--examples', '1']), 'Every alert with the event behind it', 'The fields the rule reads come first · ATT&CK technique, rule file and record named · windash, base64 and every Sigma modifier evaluated', 30);
-  await term('16-cli-signature', 'revelix signature libtermux.so Java_com_termux_terminal_JNI_createSubprocess', run(['signature', 'libtermux.so', 'Java_com_termux_terminal_JNI_createSubprocess']), 'Unique byte signatures', 'IDA, x64dbg, C and YARA forms — found again in the next version');
+  await term('08-cli-open', 'opsis libtermux.so', run(['libtermux.so']), 'One command to start', 'Identity, architecture, protections and the next steps', 34);
+  await term('09-cli-call-args', 'opsis call_args libtermux.so __open_2', run(['call_args', 'libtermux.so', '__open_2']), 'What does each call receive?', 'call_args reads the arguments at every call site');
+  await term('10-cli-cpu-guess', 'opsis cpu_guess dump.bin', run(['cpu_guess', 'dump.bin']), 'Raw firmware? Find the CPU', 'cpu_guess: 25 architectures, statistically checked');
+  await term('11-cli-mcp', 'claude mcp add opsis -- node bin/opsis.mjs mcp', `Added stdio MCP server opsis\n\n> Ask your AI: "Open termux.apk, find the native methods and explain createSubprocess"\n\nopsis · open → android view=jni → decompile → call_args\n  · ${NT} tools, ${NC} in the default profile + find_tools / call_tool\n  · every result carries an evidence id (ev_…) the AI can re-read\n  · nothing runs, nothing leaves your machine without permission`, 'Built for AI agents (MCP)', 'Claude Code, Cursor, VS Code, Codex, Windsurf…');
+  await term('15-cli-transform', 'opsis transform blob.txt "base64 | xor 0x5a | zlib"', run(['transform', 'blob.txt', 'base64 | xor 0x5a | zlib']), 'CyberChef-style decoding chains', 'Base64, XOR, RC4, AES, ChaCha20, 20 decompressors — or just “auto”');
+  await term('17-cli-verify-signature', 'opsis verify_signature termux.apk', run(['verify_signature', 'termux.apk']), 'Signed — and still intact?', 'Authenticode · Windows catalogs · Apple code signing · APK v1–v3.1 with verity · JAR · kernel modules — verified offline', 30);
+  await term('18-cli-sbom', 'opsis sbom rollup.node', run(['sbom', 'rollup.node']), 'What is inside? A software bill of materials', 'Rust crates, Go modules, Maven, npm, native libraries, whole systems → CycloneDX 1.5 · SPDX 2.3 · OSV.dev · KEV · EPSS', 28);
+  await term('19-cli-explain', 'opsis explain loader.ps1', run(['explain', 'loader.ps1']), 'Explained in plain words', 'What it is, who signed it, what it can do, who it talks to — and how much attention it deserves', 30);
+  await term('20-cli-syscalls', 'opsis syscalls esbuild', run(['syscalls', 'esbuild', '--limit', '18']), 'Direct system calls, named', 'Linux on 9 processors and macOS, from the official kernel tables · ptrace, module loading, fileless execution flagged', 30);
+  await term('21-cli-hooks', 'opsis hooks libtermux.so --at Java_com_termux_terminal_JNI_createSubprocess', run(['hooks', 'libtermux.so', '--at', 'Java_com_termux_terminal_JNI_createSubprocess']), 'Ready-to-run observation scripts', 'Frida (native and Java), GDB and LLDB: arguments and return value at every call', 30);
+  if (IMAGE) await term('22-cli-sbom-system', 'opsis sbom debian-12.1.tar --vulns --limit 3', run(['sbom', 'debian-12.1.tar', '--vulns', 'true', '--limit', '3'], { OPSIS_ALLOW_NETWORK: '1' }), 'A whole system, its exploited flaws first', 'Container images, .deb/.rpm/.apk, folders · OSV by distribution · CISA KEV · FIRST EPSS · nothing counted twice', 30);
+  await term('23-cli-pcap-tls', 'opsis pcap hellos.pcap --view tls --group', run(['pcap', 'hellos.pcap', '--view', 'tls', '--group', 'true']), 'Who is talking? TLS fingerprints', 'JA4 · JA3 · JA3S · QUIC Initial packets decrypted (RFC 9001) — here Edge, curl and Node.js, recorded locally', 30);
+  if (OVMF) await term('24-cli-uefi-secure-boot', 'opsis uefi OVMF_VARS.ms.fd', run(['uefi', 'OVMF_VARS.ms.fd']), 'Secure Boot keys, read from the firmware', 'EDK2 variable stores · PK, KEK, db, dbx with their certificates and revoked hashes — here Debian\'s OVMF', 30);
+  if (PKG) await term('25-cli-macos-pkg', 'opsis package munkitools.pkg', run(['package', 'munkitools.pkg']), 'What will this installer do?', 'macOS .pkg: install scripts and what they do, payload, xar checksum and RSA signature verified — here Munki 7.3', 30);
+  if (AU3) await term('26-cli-autoit', 'opsis decode WhyNotWin11.exe', run(['decode', 'WhyNotWin11.exe']), 'A compiled AutoIt script, decompiled', 'EA05 · EA06 · .a3x: decrypted, decompressed, every token turned back into source; FileInstall files, DLL calls, URLs — here WhyNotWin11', 30);
+  if (BUN) await term('27-cli-bun', 'opsis decode opencode.exe', run(['decode', 'opencode.exe']), 'What does this executable carry?', 'Bun --compile (1.0 → 1.4), pkg, nexe, Node.js SEA, .NET single-file, AutoIt, Inno Setup, Burn… unpacked and checked — here opencode', 30);
+  await term('28-cli-sigma', 'opsis sigma sysmon.xml --file rules --examples 0', run(['sigma', 'sysmon.xml', '--file', 'rules', '--examples', '0']), 'Hunt through logs with Sigma rules', 'SigmaHQ rules and pySigma pipelines, offline: EVTX, Sysmon, auditd, CloudTrail, Okta, Zeek, web and proxy logs… — what cannot be evaluated is said', 30);
+  await term('29-cli-sigma-alert', 'opsis sigma sysmon.xml --file rules/powershell_encoded.yml --examples 1', run(['sigma', 'sysmon.xml', '--file', 'rules/powershell_encoded.yml', '--examples', '1']), 'Every alert with the event behind it', 'The fields the rule reads come first · ATT&CK technique, rule file and record named · windash, base64 and every Sigma modifier evaluated', 30);
+  await term('16-cli-signature', 'opsis signature libtermux.so Java_com_termux_terminal_JNI_createSubprocess', run(['signature', 'libtermux.so', 'Java_com_termux_terminal_JNI_createSubprocess']), 'Unique byte signatures', 'IDA, x64dbg, C and YARA forms — found again in the next version');
 
   // ---------- APNG animation (README) ----------
   function crc32(b: Buffer) { let c2 = ~0; for (const x of b) { c2 ^= x; for (let k = 0; k < 8; k++) c2 = (c2 >>> 1) ^ (0xedb88320 & -(c2 & 1)); } return ~c2 >>> 0; }
@@ -309,7 +309,7 @@ if (!flag('no-stills')) {
 if (!flag('no-video')) {
   await viewport(VW, VH);
   await c.send('Page.navigate', { url: url.replace(/#.*$/, '') + '#' + (url.split('#')[1] ?? '') }); await sleep(2500);
-  await ev(`(async () => { if (document.documentElement.dataset.theme !== 'dark') window.revelix.theme(); return true; })()`); await sleep(400);
+  await ev(`(async () => { if (document.documentElement.dataset.theme !== 'dark') window.opsis.theme(); return true; })()`); await sleep(400);
   const icon = existsSync(join(ROOT, 'src', 'ui', 'web', 'icon.svg')) ? 'data:image/svg+xml;base64,' + readFileSync(join(ROOT, 'src', 'ui', 'web', 'icon.svg')).toString('base64') : '';
   // Screen frames: written to disk as they come (display time of each)
   const FR = join(TMP, 'frames'); mkdirSync(FR, { recursive: true });
@@ -341,7 +341,7 @@ if (!flag('no-video')) {
   await c.send('Page.startScreencast', { format: 'jpeg', quality: 88, maxWidth: VW, maxHeight: VH, everyNthFrame: 1 });
   const t0 = Date.now();
   // 1. Title
-  await ev(`window.__h.card(${JSON.stringify(icon)}, 'Revelix', 'Reverse engineer anything — natively, with AI', '')`); await sleep(3200);
+  await ev(`window.__h.card(${JSON.stringify(icon)}, 'Opsis', 'Reverse engineer anything — natively, with AI', '')`); await sleep(3200);
   await ev('window.__h.uncard()'); await sleep(900);
   // 2. Open an Android application
   await H_.caption('Open any file', 'An Android app here: Termux (open source, GPL-3.0)');
@@ -400,7 +400,7 @@ if (!flag('no-video')) {
   await H_.tap('#btn-open'); await sleep(900);
   await H_.tap('.files button', 'rollup.node'); await idle(2500);
   await H_.caption('Rust, decompiled and verified', 'Rollup\u2019s native module (Rust, MIT)');
-  const rf = await ev(`(async () => { const r = await window.revelix.call('rust_functions', { target: window.revelix.state.cur, origin: 'project', limit: 2000 }); const l = Array.isArray(r?.data) ? r.data : (r?.data?.functions ?? []); const ok = l.filter((x) => Number(x.size) >= 180 && Number(x.size) <= 700); ok.sort((a, b) => Number(b.size) - Number(a.size)); const row = ok[0] ?? l[0]; return row ? [String(row.path ?? row.name ?? ''), String(row.address)] : null; })()`);
+  const rf = await ev(`(async () => { const r = await window.opsis.call('rust_functions', { target: window.opsis.state.cur, origin: 'project', limit: 2000 }); const l = Array.isArray(r?.data) ? r.data : (r?.data?.functions ?? []); const ok = l.filter((x) => Number(x.size) >= 180 && Number(x.size) <= 700); ok.sort((a, b) => Number(b.size) - Number(a.size)); const row = ok[0] ?? l[0]; return row ? [String(row.path ?? row.name ?? ''), String(row.address)] : null; })()`);
   if (rf) {
     const [nm, addr] = rf as string[], part = nm.split('::').filter(Boolean).slice(-2).join('::').slice(0, 40) || addr;
     await H_.key('k', 'KeyK', 75, 2, 'Ctrl + K'); await sleep(500); await H_.type(part); await sleep(800);
@@ -412,7 +412,7 @@ if (!flag('no-video')) {
   }
   // 9. Terminal: the commands typed as by a human
   await H_.caption('');
-  await c.send('Page.navigate', { url: 'data:text/html;base64,' + Buffer.from(termHtml('Terminal — revelix')).toString('base64') }); await sleep(900);
+  await c.send('Page.navigate', { url: 'data:text/html;base64,' + Buffer.from(termHtml('Terminal — opsis')).toString('base64') }); await sleep(900);
   const typeCmd = async (cmd: string, out: string, max = 26) => {
     await ev(`(() => { const o = document.getElementById('o'); o.insertAdjacentHTML('beforeend', '<span class="p">$</span> <span class="c" id="cmd"></span><span class="k" id="kk"></span>'); return true; })()`);
     for (const ch of cmd) { await ev(`(() => { document.getElementById('cmd').textContent += ${JSON.stringify(ch)}; return true; })()`); await sleep(38 + rnd() * 70); }
@@ -423,41 +423,41 @@ if (!flag('no-video')) {
     await ev(`(() => { document.getElementById('o').insertAdjacentText('beforeend', '\\n\\n'); return true; })()`);
   };
   await H_.caption('Same engine on the command line', 'Every tool, every parameter, --json for scripts');
-  await typeCmd('revelix transform blob.txt "base64 | xor 0x5a | zlib"', run(['transform', 'blob.txt', 'base64 | xor 0x5a | zlib']), 12);
+  await typeCmd('opsis transform blob.txt "base64 | xor 0x5a | zlib"', run(['transform', 'blob.txt', 'base64 | xor 0x5a | zlib']), 12);
   await sleep(1800);
   await ev(`(() => { document.getElementById('o').textContent = ''; return true; })()`);
   await H_.caption('Signed — and still intact?', 'Authenticode, Apple, APK v1–v3.1, JAR · SBOM in CycloneDX and SPDX · ATT&CK');
-  await typeCmd('revelix verify_signature termux.apk', run(['verify_signature', 'termux.apk']), 18);
+  await typeCmd('opsis verify_signature termux.apk', run(['verify_signature', 'termux.apk']), 18);
   await sleep(2400);
   await ev(`(() => { document.getElementById('o').textContent = ''; return true; })()`);
   if (IMAGE) {
     await H_.caption('A whole system, its exploited flaws first', 'Debian 12.1 image · OSV by distribution · CISA KEV · FIRST EPSS · nothing counted twice');
-    await typeCmd('revelix sbom debian-12.1.tar --vulns --limit 2', run(['sbom', 'debian-12.1.tar', '--vulns', 'true', '--limit', '2'], { REVELIX_ALLOW_NETWORK: '1' }), 24);
+    await typeCmd('opsis sbom debian-12.1.tar --vulns --limit 2', run(['sbom', 'debian-12.1.tar', '--vulns', 'true', '--limit', '2'], { OPSIS_ALLOW_NETWORK: '1' }), 24);
     await sleep(3200);
     await ev(`(() => { document.getElementById('o').textContent = ''; return true; })()`);
   }
   await H_.caption('Who is talking? TLS fingerprints', 'JA4 · JA3 · JA3S · QUIC decrypted — Edge, curl and Node.js recorded locally');
-  await typeCmd('revelix pcap hellos.pcap --view tls --group', run(['pcap', 'hellos.pcap', '--view', 'tls', '--group', 'true']), 24);
+  await typeCmd('opsis pcap hellos.pcap --view tls --group', run(['pcap', 'hellos.pcap', '--view', 'tls', '--group', 'true']), 24);
   await sleep(2800);
   await ev(`(() => { document.getElementById('o').textContent = ''; return true; })()`);
   if (OVMF) {
     await H_.caption('Secure Boot keys, straight from the firmware', 'UEFI variable store of Debian\u2019s OVMF · PK, KEK, db, dbx with their certificates');
-    await typeCmd('revelix uefi OVMF_VARS.ms.fd', run(['uefi', 'OVMF_VARS.ms.fd']), 26);
+    await typeCmd('opsis uefi OVMF_VARS.ms.fd', run(['uefi', 'OVMF_VARS.ms.fd']), 26);
     await sleep(3000);
     await ev(`(() => { document.getElementById('o').textContent = ''; return true; })()`);
   }
   if (PKG) {
     await H_.caption('What will this installer do?', 'macOS package: install scripts and what they do, payload, signature verified');
-    await typeCmd('revelix package munkitools.pkg', run(['package', 'munkitools.pkg']), 26);
+    await typeCmd('opsis package munkitools.pkg', run(['package', 'munkitools.pkg']), 26);
     await sleep(3000);
     await ev(`(() => { document.getElementById('o').textContent = ''; return true; })()`);
   }
   await H_.caption('And for your AI agents (MCP)', 'Claude Code, Cursor, VS Code, Codex, Windsurf…');
-  await typeCmd('claude mcp add revelix -- npx -y github:isneoz1/revelix mcp', `Added stdio MCP server revelix with command: npx -y github:isneoz1/revelix mcp\n\n  · ${NT} tools, ${NC} in the default profile + find_tools / call_tool\n  · every result carries an evidence id (ev_…) the AI can re-read\n  · nothing runs, nothing leaves your machine without permission`, 10);
+  await typeCmd('claude mcp add opsis -- npx -y github:isneoz1/opsis mcp', `Added stdio MCP server opsis with command: npx -y github:isneoz1/opsis mcp\n\n  · ${NT} tools, ${NC} in the default profile + find_tools / call_tool\n  · every result carries an evidence id (ev_…) the AI can re-read\n  · nothing runs, nothing leaves your machine without permission`, 10);
   await sleep(2600);
   await H_.caption('');
   // 10. End
-  await ev(`window.__h.card(${JSON.stringify(icon)}, 'Revelix', 'Open source · MIT · no Java, no Python', 'github.com/isneoz1/revelix')`); await sleep(4200);
+  await ev(`window.__h.card(${JSON.stringify(icon)}, 'Opsis', 'Open source · MIT · no Java, no Python', 'github.com/isneoz1/opsis')`); await sleep(4200);
   await c.send('Page.stopScreencast');
   await sleep(500);
   console.log('session recorded', Math.round((Date.now() - t0) / 1000), 's,', times.length, 'images');
@@ -512,7 +512,7 @@ if (!flag('no-video')) {
         const type = u.searchParams.get('type') ?? '', ext = type.startsWith('video/mp4') ? 'mp4' : 'webm';
         // Fragmented MP4 from MediaRecorder → classic MP4: exact duration and free seeking in all players
         if (ext === 'mp4') { const r = defragment(b); b = r.mp4; console.log('MP4 reordered:', r.samples, 'images,', r.seconds.toFixed(1), 's'); }
-        writeFileSync(join(OUT, `revelix-demo.${ext}`), b); res.writeHead(200); res.end('ok'); done({ type, size: b.length });
+        writeFileSync(join(OUT, `opsis-demo.${ext}`), b); res.writeHead(200); res.end('ok'); done({ type, size: b.length });
       });
       return;
     }
@@ -522,12 +522,14 @@ if (!flag('no-video')) {
   const vport = (srv.address() as any).port;
   await c.send('Page.navigate', { url: `http://127.0.0.1:${vport}/` });
   const v = await Promise.race([finished, sleep(600_000).then(() => { throw new Error('encoding too long'); })]) as { type: string; size: number };
-  console.log('revelix-demo video', v.type, Math.round(v.size / 1024), 'KiB,', Math.round(list[list.length - 1].t), 's');
+  console.log('opsis-demo video', v.type, Math.round(v.size / 1024), 'KiB,', Math.round(list[list.length - 1].t), 's');
   srv.close();
 }
 
+// Image shown when the project is shared, drawn from the banner
+if (!flag('no-stills')) console.log('social-preview.png', Math.round(await socialPreview(c, join(OUT, 'social-preview.png')) / 1024), 'KiB');
 await c.send('Browser.close').catch(() => undefined);
 c.close(); br.kill(); ui.kill();
-if (process.env.REVELIX_MEDIA_KEEP) console.log('working folder kept:', TMP);
+if (process.env.OPSIS_MEDIA_KEEP) console.log('working folder kept:', TMP);
 else { try { rmSync(TMP, { recursive: true, force: true }); } catch { /* files still open */ } }
 process.exit(0);

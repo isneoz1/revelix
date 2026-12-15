@@ -13,6 +13,6 @@ Quality-control tools, run from the repository root. The files to test are passe
 | `netloss.ts` | The same check for the C# decompiled from .NET IL (the first number: examples shown). | `node scripts/dev/netloss.ts 10 lib.dll` |
 | `ruststat.mjs` | Level reached by the Rust decompiler (complete, partial, fallback) on a binary. | `node scripts/dev/ruststat.mjs app` |
 | `mcptest.mjs` | MCP protocol end to end: catalog, calls, cancellation, 30 simultaneous calls, errors. | `node scripts/dev/mcptest.mjs` |
-| `e2e.mjs` | End-to-end scenario on real files, defined in `e2e.json` (`[group, file, [[tool, parameters, expected refusal?], …]]`); intended refusals are verified word for word; non-zero exit code on any failure. | `REA2_SP=<folder holding samples/> node scripts/dev/e2e.mjs [group]` |
+| `e2e.mjs` | End-to-end scenario on real files, defined in `e2e.json` (`[group, file, [[tool, parameters, expected refusal?], …]]`); intended refusals are verified word for word; non-zero exit code on any failure. | `OPSIS_SP=<folder holding samples/> node scripts/dev/e2e.mjs [group]` |
 
 The complete automated tests: `npm test`.

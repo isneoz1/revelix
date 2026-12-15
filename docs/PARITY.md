@@ -1,6 +1,6 @@
 # Parity with REA 6.10.1 and 7.0.0
 
-Each tool of the original REA (274: the 263 of version 6.10.1 and the 11 added by 7.0.0) and what replaces it in Revelix. Table checked by `tests/parity.test.ts`: the tools, views and actions cited exist.
+Each tool of the original REA (274: the 263 of version 6.10.1 and the 11 added by 7.0.0) and what replaces it in Opsis. Table checked by `tests/parity.test.ts`: the tools, views and actions cited exist.
 
 - carried over natively: 255
 - reachable through federation or an installed external software: 7
@@ -8,7 +8,7 @@ Each tool of the original REA (274: the 263 of version 6.10.1 and the 11 added b
 
 The tools that are not carried over or indirect stay usable by mounting the original REA: `federate` (action `add`), if the software they need (JEB, Cutter, agentenv…) is installed.
 
-| Original tool | Revelix |
+| Original tool | Opsis |
 |---|---|
 | `annotate_native_function` | `annotate` |
 | `inspect_native_load_image` | `inspect`, `address` |

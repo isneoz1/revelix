@@ -1,15 +1,16 @@
 {
-  "name": "revelix",
+  "name": "opsis",
   "version": "3.0.0",
-  "description": "Revelix — the open reverse-engineering platform for humans and AI agents: MCP server, command line and web UI. Embedded Ghidra decompiler (180 processors), Rust decompiler, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware, Sigma hunting and 300+ file formats — no Java, no Python.",
+  "description": "Opsis — the open reverse-engineering platform for humans and AI agents: MCP server, command line and web UI. Embedded Ghidra decompiler (180 processors), Rust decompiler, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware, Sigma hunting and 300+ file formats — no Java, no Python.",
   "type": "module",
   "license": "MIT",
+  "author": "NeoZ (https://github.com/isneoz1)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/isneoz1/revelix.git"
+    "url": "git+https://github.com/isneoz1/opsis.git"
   },
-  "homepage": "https://github.com/isneoz1/revelix#readme",
-  "bugs": "https://github.com/isneoz1/revelix/issues",
+  "homepage": "https://github.com/isneoz1/opsis#readme",
+  "bugs": "https://github.com/isneoz1/opsis/issues",
   "keywords": [
     "reverse-engineering",
     "decompiler",
@@ -31,6 +32,7 @@
     "security"
   ],
   "bin": {
+    "opsis": "bin/opsis.mjs",
     "revelix": "bin/revelix.mjs",
     "rea2": "bin/rea2.mjs"
   },
@@ -52,16 +54,17 @@
     "SECURITY.md"
   ],
   "scripts": {
-    "start": "node bin/revelix.mjs",
-    "mcp": "node bin/revelix.mjs mcp",
-    "ui": "node bin/revelix.mjs ui",
+    "start": "node bin/opsis.mjs",
+    "mcp": "node bin/opsis.mjs mcp",
+    "ui": "node bin/opsis.mjs ui",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-timeout=600000 tests/*.test.ts",
+    "test": "node --enable-experimental-regexp-engine-on-excessive-backtracks --test --test-timeout=600000 tests/*.test.ts",
     "build": "node scripts/build.mjs",
     "prepack": "node scripts/build.mjs",
     "parity": "node scripts/parity.mjs",
     "docs": "node scripts/reference.mjs && node scripts/parity.mjs && node scripts/i18n.mjs",
     "media": "node scripts/media.ts",
+    "social": "node scripts/social.ts",
     "prepare": "node scripts/build.mjs"
   },
   "dependencies": {

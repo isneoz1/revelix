@@ -15,6 +15,23 @@ export function expoRoute(file: string): { route: string; kind: string } | null 
   const segs = parts.map((s, i) => (i === parts.length - 1 ? s.replace(/\+api$/, '') : s)).filter((s) => !/^\(.*\)$/.test(s) && s !== 'index').map((s) => s.replace(/^\[\.\.\.(.+)\]$/, '*$1').replace(/^\[(.+)\]$/, ':$1'));
   return { route: '/' + segs.join('/'), kind: api ? 'API route' : 'screen' };
 }
+/**
+ * Object of “self.__BUILD_MANIFEST = {…}” (Next.js): ended by the “}” before “self.__BUILD_MANIFEST_CB”, else by the
+ * first “}” followed by “;” or “,” within 200,000 characters. Forward scans only.
+ */
+function nextManifest(src: string): string | undefined {
+  const m = /__BUILD_MANIFEST\s*=\s*\{/.exec(src);
+  if (!m) return undefined;
+  const open = m.index + m[0].length - 1;
+  for (let cb = src.indexOf('self.__BUILD_MANIFEST_CB', open); cb >= 0; cb = src.indexOf('self.__BUILD_MANIFEST_CB', cb + 24)) {
+    let k = cb;
+    while (k > open && /\s/.test(src[k - 1])) k--;
+    if (src[k - 1] === ';') { k--; while (k > open && /\s/.test(src[k - 1])) k--; }
+    if (k - 1 > open && src[k - 1] === '}') return src.slice(open, k);
+  }
+  for (let k = src.indexOf('}', open + 1); k >= 0 && k - open <= 200_001; k = src.indexOf('}', k + 1)) { let j = k + 1; while (j < src.length && /\s/.test(src[j])) j++; if (src[j] === ';' || src[j] === ',') return src.slice(open, k + 1); }
+  return undefined;
+}
 export function jsRoutes(src: string, max = 5000): { frames: string[]; routes: JsRoute[]; not_shown?: number } {
   const routes: JsRoute[] = [], seen = new Set<string>(), frames = new Set<string>();
   const add = (r: JsRoute) => { const k = `${r.source}|${r.method ?? ''}|${r.route}|${r.kind}|${r.file ?? ''}`; if (seen.has(k)) return; seen.add(k); routes.push(r); };
@@ -37,8 +54,8 @@ export function jsRoutes(src: string, max = 5000): { frames: string[]; routes: J
     if (routes.length >= max) break;
   }
   // Next.js: build manifest (self.__BUILD_MANIFEST = { "/": [...], "/blog/[slug]": [...] })
-  const bm = src.match(/__BUILD_MANIFEST\s*=\s*(\{[\s\S]*?\})\s*;?\s*self\.__BUILD_MANIFEST_CB/) ?? src.match(/__BUILD_MANIFEST\s*=\s*(\{[\s\S]{0,200000}?\})\s*[;,]/);
-  if (bm) { frames.add('Next.js'); for (const m of bm[1].matchAll(/["'](\/[^"']*)["']\s*:/g)) if (!/^\/_/.test(m[1]) || m[1] === '/_error') add({ route: m[1].replace(/\[\.\.\.(\w+)\]/g, '*$1').replace(/\[(\w+)\]/g, ':$1'), source: 'Next.js', kind: 'page' }); }
+  const bm = nextManifest(src);
+  if (bm) { frames.add('Next.js'); for (const m of bm.matchAll(/["'](\/[^"']*)["']\s*:/g)) if (!/^\/_/.test(m[1]) || m[1] === '/_error') add({ route: m[1].replace(/\[\.\.\.(\w+)\]/g, '*$1').replace(/\[(\w+)\]/g, ':$1'), source: 'Next.js', kind: 'page' }); }
   // Server-side HTTP routes: app.get('/…'), router.post("/…"), fastify.route({ url: … })
   for (const m of src.matchAll(/\b(app|router|server|api|fastify|hono|r)\.(get|post|put|patch|delete|options|head|all|use)\s*\(\s*(["'`])(\/[^"'`]*)\3/g)) {
     frames.add('HTTP server'); add({ route: m[4], method: m[2].toUpperCase(), source: 'HTTP server', kind: m[2] === 'use' ? 'middleware' : 'endpoint' });

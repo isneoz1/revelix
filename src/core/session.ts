@@ -17,6 +17,19 @@ import { plural } from '../util/cut.ts';
 /** JNI prototypes already computed, per parent APK. */
 const APK_PROTOS = new Map<string, Map<string, string>>();
 import { dataDir } from '../util/paths.ts';
+import { splitLines } from '../util/scan.ts';
+
+/**
+ * What s.replace(/<.*>/g, '').replace(/\(.*$/, '') gives, in linear time: on each line, from its first "<" to the last
+ * ">" after it; then, on the last line, from its first "(" on.
+ */
+export function bareName(s: string): string {
+  const l = splitLines(s);
+  for (let i = 0; i < l.length; i += 2) { const a = l[i].indexOf('<'), b = l[i].lastIndexOf('>'); if (a >= 0 && b > a) l[i] = l[i].slice(0, a) + l[i].slice(b + 1); }
+  const k = l.length - 1, c = l[k].indexOf('(');
+  if (c >= 0) l[k] = l[k].slice(0, c);
+  return l.join('');
+}
 
 export type Permission = 'exec' | 'network' | 'device' | 'write';
 export interface Policy { exec: boolean; network: boolean; device: boolean; write: boolean; roots: string[] }
@@ -24,7 +37,7 @@ const policyFile = () => join(dataDir(), 'policy.json');
 export function readPolicy(): Policy {
   const d: Policy = { exec: false, network: false, device: false, write: true, roots: [] };
   try { Object.assign(d, JSON.parse(readFileSync(policyFile(), 'utf8'))); } catch { /* default values */ }
-  for (const k of ['exec', 'network', 'device', 'write'] as const) { const e = process.env[`REVELIX_ALLOW_${k.toUpperCase()}`]; if (e !== undefined) d[k] = /^(1|true|yes|on)$/i.test(e); }
+  for (const k of ['exec', 'network', 'device', 'write'] as const) { const e = process.env[`OPSIS_ALLOW_${k.toUpperCase()}`]; if (e !== undefined) d[k] = /^(1|true|yes|on)$/i.test(e); }
   return d;
 }
 export function writePolicy(p: Policy) { writeFileSync(policyFile(), JSON.stringify(p, null, 2)); }
@@ -32,13 +45,13 @@ export class PolicyError extends Error {
   perm: Permission;
   constructor(perm: Permission, what: string) {
     const D: Record<Permission, string> = { exec: 'run a program', network: 'access the network', device: 'act on a device', write: 'write files' };
-    super(`Action blocked by the security policy: ${what} needs permission to ${D[perm]}. The user can grant it with “revelix policy allow ${perm}” (or REVELIX_ALLOW_${perm.toUpperCase()}=1).`);
+    super(`Action blocked by the security policy: ${what} needs permission to ${D[perm]}. The user can grant it with “opsis policy allow ${perm}” (or OPSIS_ALLOW_${perm.toUpperCase()}=1).`);
     this.perm = perm;
   }
 }
 
 export interface LoadOpts { lang?: string; base?: number; entry?: number; arch?: string; compiler?: string; context?: Record<string, number> }
-const maxFile = () => Number(process.env.REVELIX_MAX_FILE) || 2 ** 31 - 1;
+const maxFile = () => Number(process.env.OPSIS_MAX_FILE) || 2 ** 31 - 1;
 
 export class Target {
   readonly id: string; readonly path: string; readonly name: string; readonly data: Buffer; readonly sha256: string; readonly ident: Ident;
@@ -91,7 +104,7 @@ export class Target {
     if (!this.#an) {
       const p = this.program;
       for (const h of this.session.preAnalysis) h(this, p);
-      this.#an = new Analysis(p).run({ deadlineMs: Number(process.env.REVELIX_ANALYSIS_MS) || 180_000 });
+      this.#an = new Analysis(p).run({ deadlineMs: Number(process.env.OPSIS_ANALYSIS_MS) || 180_000 });
       for (const n of this.session.db.notes(this.sha256, 'function')) { try { this.#an.define(n.addr); } catch { /* invalid address */ } }
       for (const h of this.session.postAnalysis) h(this, this.#an);
       this.#applyNames();
@@ -166,7 +179,7 @@ export class Target {
     for (const f of an.list) { const d = an.display(f); if (d === s || f.name === s) { hit = f; break; } if (d.toLowerCase().includes(l)) part.push(f); }
     if (hit) return hit.addr;
     if (part.length === 1) return part[0].addr;
-    if (part.length > 1) { const base = part.filter((f) => an.display(f).replace(/<.*>/g, '').replace(/\(.*$/, '').split(/::|\./).pop()!.toLowerCase() === l); if (base.length === 1) return base[0].addr; throw new InputError(`“${s}” matches ${plural(part.length, 'function')}: ${part.slice(0, 8).map((f) => `${an.display(f)} (${p.fmt(f.addr)})`).join(', ')}${part.length > 8 ? '…' : ''}. Give the address.`); }
+    if (part.length > 1) { const base = part.filter((f) => bareName(an.display(f)).split(/::|\./).pop()!.toLowerCase() === l); if (base.length === 1) return base[0].addr; throw new InputError(`“${s}” matches ${plural(part.length, 'function')}: ${part.slice(0, 8).map((f) => `${an.display(f)} (${p.fmt(f.addr)})`).join(', ')}${part.length > 8 ? '…' : ''}. Give the address.`); }
     throw new InputError(`Address or name not found: “${s}”.`);
   }
   func(q: string | number): Func {
@@ -184,7 +197,7 @@ export class Target {
 /** Is the path inside this folder (or the folder itself)? */
 function within(dir: string, full: string): boolean { const n = (q: string) => (process.platform === 'win32' || process.platform === 'darwin' ? q.toLowerCase() : q), d = n(dir), p = n(full); return p === d || p.startsWith(d.endsWith(sep) ? d : d + sep); }
 /** Memory above which the least recently used targets are lightened. */
-const maxRss = () => (Number(process.env.REVELIX_MAX_MEMORY_MB) || Math.min(4096, Math.max(1024, totalmem() / 2 ** 21))) * 2 ** 20;
+const maxRss = () => (Number(process.env.OPSIS_MAX_MEMORY_MB) || Math.min(4096, Math.max(1024, totalmem() / 2 ** 21))) * 2 ** 20;
 
 export class Session {
   readonly db: Db;

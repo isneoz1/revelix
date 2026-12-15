@@ -1,6 +1,6 @@
 # Third-party components
 
-Revelix is an independent rewrite under the MIT license. The idea and the scope come from [REA](https://github.com/morluto/rea) (MIT); none of its files is reused.
+Opsis is an independent rewrite under the MIT license. The idea and the scope come from [REA](https://github.com/morluto/rea) (MIT); none of its files is reused.
 
 ## Embedded engines (`engines/`)
 
@@ -54,7 +54,7 @@ The format readers are written for this project. The following layouts were chec
 
 | Project | License | Use |
 |---|---|---|
-| [TLSH](https://github.com/trendmicro/tlsh), Copyright 2013 Trend Micro Incorporated | Apache-2.0 or BSD-3-Clause, at the user's choice: Revelix follows Apache-2.0 (text: `engines/ghidra/LICENSE-APACHE-2.0`) | `src/native/fuzzy.ts` is a translation of it into TypeScript (the only modification); `src/native/tlshtables.ts` reuses its tables (`v_table`, `topval`), extracted automatically from `tlsh_impl.cpp` and `tlsh_util.cpp`. Results are identical on the reference test set. |
+| [TLSH](https://github.com/trendmicro/tlsh), Copyright 2013 Trend Micro Incorporated | Apache-2.0 or BSD-3-Clause, at the user's choice: Opsis follows Apache-2.0 (text: `engines/ghidra/LICENSE-APACHE-2.0`) | `src/native/fuzzy.ts` is a translation of it into TypeScript (the only modification); `src/native/tlshtables.ts` reuses its tables (`v_table`, `topval`), extracted automatically from `tlsh_impl.cpp` and `tlsh_util.cpp`. Results are identical on the reference test set. |
 | [ssdeep](https://github.com/ssdeep-project/ssdeep) (CTPH algorithm by J. Kornblum, after A. Tridgell's spamsum) | GPL-2.0 (no code reused) | `src/native/fuzzy.ts` is an independent implementation of the published algorithm, checked against the vectors of the python-ssdeep documentation. |
 | FIPS-197 (AES), RFC 8439 (ChaCha20), Salsa20 (D. J. Bernstein, public domain), TEA and XTEA (Wheeler and Needham), RC4, Base58 and Bech32 (BIP-173, BIP-350), STIX 2.1 (OASIS), Suricata rule syntax (OISF) | public specifications | `transform`, `iocs`, `find_keys` |
 | Authenticode (Microsoft specification), Apple code signing (structures published in the open sources of Security and ld64), Linux kernel module signing (`scripts/sign-file.c`, GPL-2.0, format only, no code reused), JAR signing (Oracle's JAR file specification), CMS (RFC 5652), time-stamping (RFC 3161) | public specifications | `verify_signature` |

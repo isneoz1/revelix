@@ -44,7 +44,7 @@ export function stackStrings(p: Program, f: Func, min = 4): StackString[] {
     if (!s) continue;
     // Plausibility of a text: mostly letters and digits, a vowel, more than two distinct characters
     const textual = (s0: string) => {
-      const s = s0.replace(/[\r\n]+$/, '');
+      const s = s0.replace(/(?<![\r\n])[\r\n]+$/, '');
       if (!/[A-Za-z]{2}/.test(s) || new Set(s).size <= 2 || !/[aeiouyAEIOUY]/.test(s) || /[\r\n\t]/.test(s.trim())) return false;
       if (s.length <= 6) return /^[A-Za-z0-9 ._:/%-]+$/.test(s);
       return (s.match(/[A-Za-z0-9 ]/g) ?? []).length >= 0.7 * s.length;

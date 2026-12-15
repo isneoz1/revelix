@@ -23,7 +23,7 @@ const show = (r: RunResult): string => [r.out.trim(), r.err.trim() && `--- error
 function realPath(c: Ctx): string {
   const x = c.target();
   if (!x.virtual && existsSync(x.path)) return x.path;
-  const d = mkdtempSync(join(tmpdir(), 'revelix-')), f = join(d, basename(x.name).replace(/[^\w.-]/g, '_') || 'target.bin');
+  const d = mkdtempSync(join(tmpdir(), 'opsis-')), f = join(d, basename(x.name).replace(/[^\w.-]/g, '_') || 'target.bin');
   writeFileSync(f, x.data);
   return f;
 }
@@ -82,7 +82,7 @@ export const externalTools: Tool[] = [
       if (!f) throw new InputError(`${e.name} is not installed. Install: ${installCommand(e)?.join(' ') ?? e.url}${e.builtin ? `. Built-in equivalent: ${e.builtin}` : ''}`);
       const tpl = a.preset ? e.run?.[a.preset] : a.args;
       if (!tpl) throw new InputError(a.preset ? `Templates of ${e.name}: ${Object.keys(e.run ?? {}).join(', ') || 'none'}` : 'Give preset or args.');
-      const out = a.out ? c.session.path(a.out) : tpl.some((x: string) => x.includes('{out}')) ? join(mkdtempSync(join(tmpdir(), 'revelix-')), 'output') : '';
+      const out = a.out ? c.session.path(a.out) : tpl.some((x: string) => x.includes('{out}')) ? join(mkdtempSync(join(tmpdir(), 'opsis-')), 'output') : '';
       if (a.out) c.session.need('write', 'the tool\'s output');
       const args = tpl.map((x: string) => x.replaceAll('{in}', x.includes('{in}') ? realPath(c) : '').replaceAll('{out}', out));
       c.progress(0, 1, `${e.name} running`);
@@ -209,7 +209,7 @@ export const externalTools: Tool[] = [
         case 'props': return { data: Object.fromEntries([...(await sh('getprop')).matchAll(/\[(.+?)\]: \[(.*?)\]/g)].filter((m) => !a.filter || m[1].includes(a.filter)).map((m) => [m[1], m[2]])) };
         case 'packages': return { data: (await sh('pm', 'list', 'packages', '-f', '-U')).split('\n').map((l) => l.trim().match(/^package:(.+)=([\w.]+)(?:\s+uid:(\d+))?/)).filter((m) => !!m && (!a.filter || m[2].includes(a.filter))).map((m) => ({ package: m![2], apk: m![1], uid: m![3] ?? '' })) };
         case 'package': {
-          const tx = await sh('dumpsys', 'package', pkg()), one = (re: RegExp) => tx.match(re)?.[1], perms = [...new Set([...tx.matchAll(/^\s+([\w.]+\.permission\.[\w.]+)(?:: granted=(true|false))?/gm)].map((m) => `${m[1]}${m[2] === 'true' ? ' (granted)' : m[2] === 'false' ? ' (denied)' : ''}`))];
+          const tx = await sh('dumpsys', 'package', pkg()), one = (re: RegExp) => tx.match(re)?.[1], perms = [...new Set([...tx.matchAll(/^(?:(?=.)\s)*\s([\w.]+\.permission\.[\w.]+)(?:: granted=(true|false))?/gm)].map((m) => `${m[1]}${m[2] === 'true' ? ' (granted)' : m[2] === 'false' ? ' (denied)' : ''}`))];
           return { data: { package: a.name, version: one(/versionName=(\S+)/), code: one(/versionCode=(\d+)/), api_min: one(/minSdk=(\d+)/), target_api: one(/targetSdk=(\d+)/), uid: one(/userId=(\d+)/) ?? one(/appId=(\d+)/), path: one(/codePath=(\S+)/), libraries: one(/legacyNativeLibraryDir=(\S+)/), abi: one(/primaryCpuAbi=(\S+)/), installed: one(/firstInstallTime=([^\n]+)/), updated: one(/lastUpdateTime=([^\n]+)/), installer: one(/installerPackageName=(\S+)/), flags: one(/\bflags=\[ ?([^\]]*)\]/), signature: one(/signatures=\[([^\]]*)\]/) ?? one(/signatures:\[([^\]]*)\]/), permissions: cutList(perms, 500) } };
         }
         case 'resolve': { const w = [...(a.intent ? ['-a', q1(a.intent)] : []), ...(a.data ? ['-d', quote(on(a.data))] : [])], act = await sh('cmd', 'package', 'query-activities', '--brief', ...w, ...(a.name ? ['-p', pkg()] : [])).catch(() => ''), svc = await sh('cmd', 'package', 'query-services', '--brief', ...w, ...(a.name ? ['-p', pkg()] : [])).catch(() => ''), pick = (s: string) => s.split('\n').map((l) => l.trim()).filter((l) => /^[\w.]+\/[\w.$]+$/.test(l)); return { data: { activities: pick(act), services: pick(svc) } }; }

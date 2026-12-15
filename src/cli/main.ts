@@ -38,16 +38,16 @@ function parseArgs(tool: Tool, argv: string[]): { args: any; json: boolean; toke
   return { args, json, tokens };
 }
 function toolHelp(t: Tool): string {
-  return `${bold('revelix ' + t.name)} — ${t.title}\n${t.desc}\n\n${Object.entries(t.input).map(([k, f]) => `  --${k.padEnd(16)} ${f.desc}${f.enum ? ` {${f.enum.join(' | ')}}` : ''}${f.def !== undefined ? dim(` (default: ${JSON.stringify(f.def)})`) : f.opt ? '' : cyan(' (required)')}`).join('\n')}\n\n  --json  JSON output    --full  no length limit`;
+  return `${bold('opsis ' + t.name)} — ${t.title}\n${t.desc}\n\n${Object.entries(t.input).map(([k, f]) => `  --${k.padEnd(16)} ${f.desc}${f.enum ? ` {${f.enum.join(' | ')}}` : ''}${f.def !== undefined ? dim(` (default: ${JSON.stringify(f.def)})`) : f.opt ? '' : cyan(' (required)')}`).join('\n')}\n\n  --json  JSON output    --full  no length limit`;
 }
 
 export async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
-  if (cmd === '--version' || cmd === '-v' || cmd === 'version') { console.log(`Revelix ${VERSION}`); return 0; }
+  if (cmd === '--version' || cmd === '-v' || cmd === 'version') { console.log(`Opsis ${VERSION} — created by NeoZ`); return 0; }
   const reg = createRegistry();
   if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
     if (rest[0]) { console.log(toolHelp(reg.get(rest[0]))); return 0; }
-    console.log(`${bold('Revelix')} — universal reverse engineering\n\n${bold('Usage')}\n  revelix <file>                             opens and summarizes the file, with suggested next steps\n  revelix <tool> <file> [arguments]          e.g. revelix decompile app.exe main\n  revelix help <tool>                        help for a tool\n  revelix mcp [--http] [--profile full]      MCP server for an AI\n  revelix ui                                 local web interface\n  revelix setup [client] [--write]           configures Claude Code, Cursor, VS Code…\n  revelix policy [allow|deny] <permission>   exec, network, device, write\n  revelix doctor                             checks the installation\n`);
+    console.log(`${bold('Opsis')} — universal reverse engineering · created by NeoZ\n\n${bold('Usage')}\n  opsis <file>                             opens and summarizes the file, with suggested next steps\n  opsis <tool> <file> [arguments]          e.g. opsis decompile app.exe main\n  opsis help <tool>                        help for a tool\n  opsis mcp [--http] [--profile full]      MCP server for an AI\n  opsis ui                                 local web interface\n  opsis setup [client] [--write]           configures Claude Code, Cursor, VS Code…\n  opsis policy [allow|deny] <permission>   exec, network, device, write\n  opsis doctor                             checks the installation\n`);
     for (const [g, n] of Object.entries(GROUPS)) { const l = reg.list((t) => t.group === g); if (l.length) console.log(`${bold(n)}\n${l.map((t) => `  ${cyan(t.name.padEnd(20))} ${t.desc.length > 100 ? t.desc.slice(0, 97) + '…' : t.desc}`).join('\n')}\n`); }
     return 0;
   }
@@ -55,11 +55,11 @@ export async function main(argv: string[]): Promise<number> {
     const session = createSession();
     const pi = rest.indexOf('--profile');
     const srv = new McpServer(reg, session, pi >= 0 ? rest[pi + 1] : undefined);
-    if (rest.includes('--http')) { const { serveHttp } = await import('../ui/http.ts'); await serveHttp(srv, reg, session, { port: Number(process.env.REVELIX_PORT) || 7332, open: false }); return -1; }
+    if (rest.includes('--http')) { const { serveHttp } = await import('../ui/http.ts'); await serveHttp(srv, reg, session, { port: Number(process.env.OPSIS_PORT) || 7332, open: false }); return -1; }
     await srv.stdio();
     return 0;
   }
-  if (cmd === 'ui') { const session = createSession(); const { serveHttp } = await import('../ui/http.ts'); await serveHttp(new McpServer(reg, session, 'full'), reg, session, { port: Number(process.env.REVELIX_PORT) || 7332, open: !rest.includes('--no-open') }); return -1; }
+  if (cmd === 'ui') { const session = createSession(); const { serveHttp } = await import('../ui/http.ts'); await serveHttp(new McpServer(reg, session, 'full'), reg, session, { port: Number(process.env.OPSIS_PORT) || 7332, open: !rest.includes('--no-open') }); return -1; }
   if (cmd === 'policy') {
     const p = readPolicy();
     if (rest[0] === 'allow' || rest[0] === 'deny') { const k = rest[1] as Permission; if (!['exec', 'network', 'device', 'write'].includes(k)) throw new InputError('Expected permission: exec, network, device or write.'); p[k] = rest[0] === 'allow'; writePolicy(p); }
@@ -68,9 +68,9 @@ export async function main(argv: string[]): Promise<number> {
   }
   if (cmd === 'setup') { const { setup } = await import('./setup.ts'); return setup(rest); }
   if (cmd === 'doctor') { const { doctor } = await import('./doctor.ts'); return doctor(); }
-  // Simplest: “revelix file” opens and summarizes the file (a folder: identification of all its content)
+  // Simplest: “opsis file” opens and summarizes the file (a folder: identification of all its content)
   if (!reg.tools.has(cmd) && existsSync(cmd)) return main([statSync(cmd).isDirectory() ? 'identify' : 'open', cmd, ...rest]);
-  if (!reg.tools.has(cmd)) { const c = closest(cmd, [...reg.tools.keys(), 'mcp', 'ui', 'policy', 'setup', 'doctor', 'help'], 4); console.error(red(`Unknown command: ${cmd}`) + (c ? ` — did you mean “${c}”?` : '') + '\nSee: revelix help'); return 2; }
+  if (!reg.tools.has(cmd)) { const c = closest(cmd, [...reg.tools.keys(), 'mcp', 'ui', 'policy', 'setup', 'doctor', 'help'], 4); console.error(red(`Unknown command: ${cmd}`) + (c ? ` — did you mean “${c}”?` : '') + '\nSee: opsis help'); return 2; }
   const tool = reg.get(cmd);
   if (rest.includes('--help') || rest.includes('-h')) { console.log(toolHelp(tool)); return 0; }
   const { args, json, tokens } = parseArgs(tool, rest);
@@ -93,7 +93,7 @@ export async function run(argv: string[]) {
   } catch (e: any) {
     const soft = e instanceof InputError || e instanceof PolicyError;
     if (argv.includes('--json')) console.log(JSON.stringify({ ok: false, error: e.message }));
-    else console.error(red('Error: ') + e.message + (!process.env.REVELIX_DEBUG || (soft && !e.cause) ? '' : `\n${(e.cause ?? e).stack}`));
+    else console.error(red('Error: ') + e.message + (!process.env.OPSIS_DEBUG || (soft && !e.cause) ? '' : `\n${(e.cause ?? e).stack}`));
     process.exit(soft ? 2 : 1);
   }
 }

@@ -4,6 +4,7 @@ import { adc } from './lz.ts';
 import { lzfse, lzvn, lzss, isLzfse } from './lzfse.ts';
 import { partitions, rawDisk, type Disk } from './disk.ts';
 import { parsePlist } from '../formats/serial.ts';
+import { WalkGaps } from './walk.ts';
 import type { Archive, Entry } from './archive.ts';
 
 const none = () => Buffer.alloc(0), LIM = 2 ** 31 - 4096, n64 = (b: Buffer, o: number) => Number(b.readBigUInt64BE(o)), n64le = (b: Buffer, o: number) => Number(b.readBigUInt64LE(o));
@@ -90,16 +91,18 @@ export function apfs(b: Buffer): Archive {
   let nx = blk(0);
   const db = n64le(nx, 112), dn = nx.readUInt32LE(104) & 0x7fffffff;
   for (let i = 0; i < dn && i < 10_000; i++) { try { const x = blk(db + i); if (x.toString('latin1', 32, 36) === 'NXSB' && x.readBigUInt64LE(16) > nx.readBigUInt64LE(16)) nx = x; } catch { break; } }
+  // B-tree nodes left out: deeper than 16 levels, or unreadable (outside the image, missing from the object map)
+  let treeDeep = 0, treeBad = 0;
   /** B-tree: walk of the leaves; “child” translates a node reference. */
   const tree = function* (rootBlock: Buffer, child: (oid: number) => Buffer, depth = 0): Generator<[Buffer, Buffer]> {
     const nd = rootBlock, fl = nd.readUInt16LE(32), n = nd.readUInt32LE(36), to = 56 + nd.readUInt16LE(40), ka = to + nd.readUInt16LE(42), end = fl & 1 ? bs - 40 : bs, fixed = !!(fl & 4), leaf = !!(fl & 2);
-    if (depth > 16) return;
+    if (depth > 16) { treeDeep++; return; }
     for (let i = 0; i < n; i++) {
       let ko: number, kl: number, vo: number, vl: number;
       if (fixed) { ko = nd.readUInt16LE(to + i * 4); vo = nd.readUInt16LE(to + i * 4 + 2); kl = 16; vl = leaf ? 16 : 8; } else { ko = nd.readUInt16LE(to + i * 8); kl = nd.readUInt16LE(to + i * 8 + 2); vo = nd.readUInt16LE(to + i * 8 + 4); vl = nd.readUInt16LE(to + i * 8 + 6); }
       if (vo === 0xffff) continue;
       const k = nd.subarray(ka + ko, ka + ko + kl), v = nd.subarray(end - vo, end - vo + vl);
-      if (leaf) yield [k, v]; else { let c: Buffer; try { c = child(n64le(v, 0)); } catch { continue; } yield* tree(c, child, depth + 1); }
+      if (leaf) yield [k, v]; else { let c: Buffer; try { c = child(n64le(v, 0)); } catch { treeBad++; continue; } yield* tree(c, child, depth + 1); }
     }
   };
   const omap = (block: number): Map<number, number> => { const m = new Map<number, number>(), xid = new Map<number, number>(); for (const [k, v] of tree(blk(n64le(blk(block), 48)), (o) => blk(o))) { const o = n64le(k, 0), x = n64le(k, 8); if ((xid.get(o) ?? -1) <= x) { xid.set(o, x); m.set(o, n64le(v, 8)); } } return m; };
@@ -131,10 +134,9 @@ export function apfs(b: Buffer): Archive {
     } catch (e: any) { notes.push(`${name}: reading interrupted (${e.message})`); }
     const stream = (id: number, size: number): Buffer => { if (size > LIM) throw new C.CodecError('file too large'); const out = Buffer.alloc(size); for (const e of ext.get(id) ?? []) if (e.pb && e.at < size) b.copy(out, e.at, e.pb * bs, e.pb * bs + Math.min(e.len, size - e.at)); return out; };
     const xattr = (id: number, n: string): Buffer | undefined => { const x = xa.get(id)?.get(n); return x ? x.data ?? stream(x.stream!, x.size!) : undefined; };
-    const pre = vols.length > 1 ? `${name}/` : '', seen = new Set<number>();
+    const pre = vols.length > 1 ? `${name}/` : '', seen = new Set<number>(), wg = new WalkGaps(100, 1_000_000);
     const walk = (id: number, path: string, d: number): void => {
-      if (d > 100 || seen.has(id) || entries.length > 1_000_000) return;
-      seen.add(id);
+      if (!wg.enter(d, entries.length) || wg.again(seen, id)) return;
       for (const e of dir.get(id) ?? []) {
         const x = ino.get(e.id), q = path ? `${path}/${e.name}` : e.name;
         if (!x) { entries.push({ path: pre + q, size: 0, read: () => { throw new C.CodecError('node missing'); } }); continue; }
@@ -145,12 +147,32 @@ export function apfs(b: Buffer): Archive {
       }
     };
     walk(2, '', 0);
+    notes.push(...wg.notes().map((n) => `${name}: ${n}`));
   }
+  if (treeDeep) notes.push(`${treeDeep} B-tree nodes deeper than 16 levels not read (damaged image)`);
+  if (treeBad) notes.push(`${treeBad} B-tree nodes unreadable (outside the image or missing from the object map): their records not read`);
   return { type: 'apfs', entries, notes };
 }
 
 // ---------- DMG ----------
 /** Medium rebuilt from a UDIF image, partition by partition. */
+/**
+ * The kind a partition name ends with, "(...)" before a ":..." if any, trimmed: what
+ * name.match(/\(([^():]+)\s*(?::[^)]*)?\)\s*$/)?.[1]?.trim() ?? '' gives, in one pass. The final ")" must close it with
+ * no other ")" in between, so only the "(" after the previous ")" can start it; from each, the text runs to the first
+ * "(", ")" or ":", and the next try starts there.
+ */
+export function parenKind(name: string): string {
+  const end = name.trimEnd().length - 1;
+  if (end < 0 || name[end] !== ')') return '';
+  for (let p = name.indexOf('(', name.lastIndexOf(')', end - 1) + 1); p >= 0 && p < end; ) {
+    let q = p + 1;
+    while (name[q] !== '(' && name[q] !== ')' && name[q] !== ':') q++;
+    if (q > p + 1 && name[q] !== '(') return name.slice(p + 1, q).trim();
+    p = name.indexOf('(', q);
+  }
+  return '';
+}
 export function dmg(b: Buffer): Archive {
   const k = b.subarray(b.length - 512), entries: Entry[] = [], notes: string[] = [];
   if (k.toString('latin1', 0, 4) !== 'koly') { // raw image
@@ -179,7 +201,7 @@ export function dmg(b: Buffer): Archive {
       }
       return (cache = out);
     };
-    const kind = name.match(/\(([^():]+)\s*(?::[^)]*)?\)\s*$/)?.[1]?.trim() ?? '';
+    const kind = parenKind(name);
     if (/Apple_(Free|partition_map|Driver|Boot|MBR)|GPT|Protective|Driver Descriptor/i.test(name) && total < 1 << 24) continue;
     const clean = name.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim();
     // The files of the partition are listed directly; the image remains accessible
@@ -191,9 +213,10 @@ export function dmg(b: Buffer): Archive {
   return { type: 'dmg', entries, notes };
 }
 function fromDisk(d: Disk, type: string): Archive {
-  const entries: Entry[] = [], notes: string[] = [];
-  for (const p of partitions(d)) {
+  const entries: Entry[] = [], ps = partitions(d), notes: string[] = [...ps.notes];
+  for (const p of ps) {
     if (!/HFS|APFS|Apple_HFS|Apple_APFS/i.test(p.type)) continue;
+    if (p.size > LIM) notes.push(`${p.name}: ${(p.size / 2 ** 30).toFixed(1)} GiB, its file system read from the first 2 GiB only`);
     try { const img = d.read(p.start, Math.min(p.size, LIM)), a = img.toString('latin1', 32, 36) === 'NXSB' ? apfs(img) : hfsPlus(img); entries.push(...a.entries); notes.push(...a.notes); } catch (e: any) { notes.push(`${p.name}: ${e.message}`); }
     entries.push({ path: `_image/${p.name.replace(/[\\/:*?"<>|]/g, '_')}.img`, size: p.size, method: p.type, read: () => d.read(p.start, p.size) });
   }

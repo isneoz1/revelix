@@ -106,7 +106,7 @@ export function glb(b: Buffer): AssetInfo {
   const info: any = { format: 'binary glTF (GLB)', version, length: length, blocks: chunks };
   if (json && json.length <= 16 << 20) {
     let j: any;
-    try { j = JSON.parse(json.toString('utf8').replace(/[\s\0]+$/, '')); } catch (e: any) { info.json = `unreadable (${e.message})`; }
+    try { j = JSON.parse(json.toString('utf8').replace(/(?<![\s\0])[\s\0]+$/, '')); } catch (e: any) { info.json = `unreadable (${e.message})`; }
     if (j) {
       info.asset = { version: j.asset?.version, generator: j.asset?.generator, ...(j.asset?.copyright ? { copyright: j.asset.copyright } : {}) };
       info.numbers = Object.fromEntries(Object.entries(j).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, (v as any[]).length]));
@@ -143,7 +143,7 @@ function kvPairs(d: Buffer, le: boolean): Record<string, string> {
     const n = le ? d.readUInt32LE(p) : d.readUInt32BE(p), e = p + 4 + n;
     if (!n || e > d.length) break;
     const kv = d.subarray(p + 4, e), z = kv.indexOf(0), k = kv.toString('utf8', 0, z < 0 ? kv.length : z), v = z < 0 ? '' : kv.subarray(z + 1);
-    out[k] = typeof v === 'string' ? v : /^[\x09\x0a\x0d\x20-\x7e]*$/.test(v.toString('latin1').replace(/\0+$/, '')) ? v.toString('utf8').replace(/\0+$/, '') : `${plural(v.length, 'byte')}`;
+    out[k] = typeof v === 'string' ? v : /^[\x09\x0a\x0d\x20-\x7e]*$/.test(v.toString('latin1').replace(/(?<!\0)\0+$/, '')) ? v.toString('utf8').replace(/(?<!\0)\0+$/, '') : `${plural(v.length, 'byte')}`;
     p = align4(e);
   }
   return out;

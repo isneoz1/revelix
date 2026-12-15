@@ -41,7 +41,7 @@ export function languages(): Map<string, Language> {
 
 export function language(id: string): Language {
   const l = languages().get(id);
-  if (!l) throw new Error(`Unknown SLEIGH language: ${id}. Use “revelix languages” for the list.`);
+  if (!l) throw new Error(`Unknown SLEIGH language: ${id}. Use “opsis languages” for the list.`);
   return l;
 }
 

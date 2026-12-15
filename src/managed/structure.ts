@@ -9,7 +9,16 @@ export type Term =
 export interface SBlock { id: number; stmts: string[]; term: Term; label?: string }
 export interface TryRegion { start: number; blocks: Set<number>; handlers: { head: string; block: number }[]; end?: number }
 
-const NEG: [RegExp, string][] = [[/^(.+) == (.+)$/, '$1 != $2'], [/^(.+) != (.+)$/, '$1 == $2'], [/^(.+) <= (.+)$/, '$1 > $2'], [/^(.+) >= (.+)$/, '$1 < $2'], [/^(.+) < (.+)$/, '$1 >= $2'], [/^(.+) > (.+)$/, '$1 <= $2']];
+const NEG: [string, string][] = [[' == ', ' != '], [' != ', ' == '], [' <= ', ' > '], [' >= ', ' < '], [' < ', ' >= '], [' > ', ' <= ']];
+/**
+ * A single comparison negated, as /^(.+) OP (.+)$/ replaced by "$1 DUAL $2" gives it for the first OP of NEG that
+ * matches, without the rescans: on a text of one line, the last OP with text on both sides. Null: none matches.
+ */
+function negOne(t: string): string | null {
+  if (/(?!.)[\s\S]/.test(t)) return null;
+  for (const [op, dual] of NEG) { const i = t.lastIndexOf(op, t.length - op.length - 1); if (i >= 1) return t.slice(0, i) + dual + t.slice(i + op.length); }
+  return null;
+}
 const DUAL: [string, string][] = [[' == ', ' != '], [' != ', ' == '], [' <= ', ' > '], [' >= ', ' < '], [' < ', ' >= '], [' > ', ' <= '], [' === ', ' !== '], [' !== ', ' === ']];
 export function negate(c: string): string {
   const t = c.trim();
@@ -19,8 +28,8 @@ export function negate(c: string): string {
   for (const [op, dual] of [[' || ', ' && '], [' && ', ' || ']] as const) { const l = splitTop(t, op); if (l.length > 1 && l.length < 12 && (op === ' && ' ? splitTop(t, ' || ').length === 1 : true) && !/\?/.test(t)) { const parts = l.map((x) => { const z = x.trim(), inner = z.startsWith('(') && z.endsWith(')') && balanced(z.slice(1, -1)) ? z.slice(1, -1) : z, q = negate(inner); return /&&|\|\|/.test(q) && !(q.startsWith('(') && balanced(q.slice(1, -1))) ? `(${q})` : q; }); return parts.join(dual); } }
   // Single comparison at the top level
   if (splitTop(t, ' && ').length === 1 && splitTop(t, ' || ').length === 1 && splitTop(t, ' ? ').length === 1) { const hit = DUAL.filter(([o]) => splitTop(t, o).length === 2); if (hit.length === 1 && !DUAL.some(([o]) => splitTop(t, o).length > 2)) return splitTop(t, hit[0][0]).join(hit[0][1]); }
-  if (!/&&|\|\||\?|\(/.test(t) || (/^[^&|?]+$/.test(t) && balanced(t) && /^[^=<>!]+ (?:==|!=|<=|>=|<|>) [^=<>!]+$/.test(t))) for (const [r, s] of NEG) if (r.test(t)) return t.replace(r, s);
-  return /^[\w.]+(?:\[[^[\]]*\]|\([^()]*\)|\.\w+)*$/.test(t) ? `!${t}` : `!(${t})`;
+  if (!/&&|\|\||\?|\(/.test(t) || (/^[^&|?]+$/.test(t) && balanced(t) && /^[^=<>!]+ (?:==|!=|<=|>=|<|>) [^=<>!]+$/.test(t))) { const n = negOne(t); if (n !== null) return n; }
+  return /^[\w.]+(?:(?:\[[^[\]]*\]|\([^()]*\))(?:\.\w+)*)*$/.test(t) ? `!${t}` : `!(${t})`;
 }
 /** Splits at the top level of parentheses, outside strings. */
 function splitTop(s: string, op: string): string[] { const out: string[] = []; let d = 0, from = 0; for (let i = 0; i < s.length; i++) { const c = s[i]; if (c === '"' || c === "'") { const q = c; i++; while (i < s.length && s[i] !== q) { if (s[i] === '\\') i++; i++; } continue; } if (c === '(' || c === '[' || c === '{') d++; else if (c === ')' || c === ']' || c === '}') d--; else if (!d && s.startsWith(op, i)) { out.push(s.slice(from, i)); i += op.length - 1; from = i + 1; } } out.push(s.slice(from)); return out; }

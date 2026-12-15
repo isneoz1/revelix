@@ -11,6 +11,21 @@ import { identify } from '../formats/identify.ts';
 import { scanStrings } from './strings.ts';
 import { goModulesRaw } from './go.ts';
 import { VERSION } from '../core/version.ts';
+import { matcher, matchAt, type Matcher } from '../util/scan.ts';
+
+/** What /\bGCC: \([^)]*\) (\d+\.\d+\.\d+)/ finds, in linear time: the "GCC: (" before one ")" share what follows it. */
+export function gccVersion(t: string): RegExpMatchArray | null {
+  const open = /\bGCC: \(/g, after = /\) (\d+\.\d+\.\d+)/y;
+  for (let m: RegExpExecArray | null; (m = open.exec(t)); ) {
+    const j = t.indexOf(')', m.index + m[0].length);
+    if (j < 0) return null;
+    after.lastIndex = j;
+    const v = after.exec(t);
+    if (v) return matchAt(t, m.index, t.slice(m.index, j) + v[0], v[1]);
+    open.lastIndex = j + 1;
+  }
+  return null;
+}
 
 export interface Component {
   type: 'application' | 'library' | 'framework' | 'file' | 'operating-system' | 'container'; name: string; version?: string; group?: string; purl?: string; licenses?: string[]; source: string; where: string; sha256?: string;
@@ -77,8 +92,8 @@ const VERSION_STRINGS: { re: RegExp; name: string | ((m: RegExpMatchArray) => st
   { re: /(?:\/\*!|@license)\s+([A-Za-z][\w.-]{1,40}) v(\d+\.\d+\.\d+)\b/, name: (m) => m[1], purl: (v, m) => `pkg:npm/${m[1].toLowerCase()}@${v}` },
 ];
 /** Build tools (not components, but useful for the inventory). */
-const TOOLCHAIN: { re: RegExp; name: string }[] = [
-  { re: /\bGCC: \([^)]*\) (\d+\.\d+\.\d+)/, name: 'GCC' }, { re: /\bclang version (\d+\.\d+\.\d+)/, name: 'Clang' }, { re: /\brustc version (\d+\.\d+\.\d+)/, name: 'rustc' },
+const TOOLCHAIN: { re: Matcher; name: string }[] = [
+  { re: matcher(gccVersion), name: 'GCC' }, { re: /\bclang version (\d+\.\d+\.\d+)/, name: 'Clang' }, { re: /\brustc version (\d+\.\d+\.\d+)/, name: 'rustc' },
   { re: /\bGo cmd\/compile go(\d+\.\d+(?:\.\d+)?)/, name: 'Go' }, { re: /\bMicrosoft \(R\) C\/C\+\+ Optimizing Compiler Version (\d+\.\d+\.\d+)/, name: 'MSVC' },
 ];
 
@@ -153,7 +168,7 @@ function rpmHeader(b: Buffer): RpmHeader {
 /** RPM packages of an rpmdb.sqlite database (file, or content copied into a temporary file). */
 function rpmPackages(db: Buffer | string): RpmHeader[] {
   let tmp: string | undefined, path = typeof db === 'string' ? db : '';
-  if (typeof db !== 'string') { tmp = mkdtempSync(join(tmpdir(), 'revelix-rpm-')); path = join(tmp, 'rpmdb.sqlite'); writeFileSync(path, db); }
+  if (typeof db !== 'string') { tmp = mkdtempSync(join(tmpdir(), 'opsis-rpm-')); path = join(tmp, 'rpmdb.sqlite'); writeFileSync(path, db); }
   try {
     const { DatabaseSync } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
     const d = new DatabaseSync(path, { readOnly: true });
@@ -522,10 +537,10 @@ export interface Vuln {
 }
 export function cyclonedx(main: Component, comps: Component[], tools: { name: string; version: string }[], vulns?: Map<string, Vuln[]>): string {
   const ref = (i: number) => `c${i + 1}`;
-  const comp = (c: Component, r: string) => ({ type: c.type, 'bom-ref': r, ...(c.group ? { group: c.group } : {}), name: c.name, ...(c.version ? { version: c.version } : {}), ...(c.purl ? { purl: c.purl } : {}), ...(c.sha256 ? { hashes: [{ alg: 'SHA-256', content: c.sha256 }] } : {}), ...(c.licenses?.length ? { licenses: c.licenses.map((l) => (SPDX_IDS.has(l) ? { license: { id: l } } : { license: { name: l } })) } : {}), evidence: { occurrences: [c.where, ...(c.also ?? [])].map((location) => ({ location })) }, properties: [{ name: 'revelix:source', value: c.source }, ...(c.owner ? [{ name: 'revelix:installedBy', value: c.owner }] : [])] });
+  const comp = (c: Component, r: string) => ({ type: c.type, 'bom-ref': r, ...(c.group ? { group: c.group } : {}), name: c.name, ...(c.version ? { version: c.version } : {}), ...(c.purl ? { purl: c.purl } : {}), ...(c.sha256 ? { hashes: [{ alg: 'SHA-256', content: c.sha256 }] } : {}), ...(c.licenses?.length ? { licenses: c.licenses.map((l) => (SPDX_IDS.has(l) ? { license: { id: l } } : { license: { name: l } })) } : {}), evidence: { occurrences: [c.where, ...(c.also ?? [])].map((location) => ({ location })) }, properties: [{ name: 'opsis:source', value: c.source }, ...(c.owner ? [{ name: 'opsis:installedBy', value: c.owner }] : [])] });
   const bom: any = {
     bomFormat: 'CycloneDX', specVersion: '1.5', serialNumber: `urn:uuid:${randomUUID()}`, version: 1,
-    metadata: { timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), tools: { components: [{ type: 'application', author: 'Revelix', name: 'revelix', version: VERSION }, ...tools.map((t) => ({ type: 'application', name: t.name, version: t.version, description: 'build tool spotted in the binary' }))] }, component: comp(main, 'main') },
+    metadata: { timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), tools: { components: [{ type: 'application', author: 'Opsis', name: 'opsis', version: VERSION }, ...tools.map((t) => ({ type: 'application', name: t.name, version: t.version, description: 'build tool spotted in the binary' }))] }, component: comp(main, 'main') },
     components: comps.map((c, i) => comp(c, ref(i))),
     dependencies: [{ ref: 'main', dependsOn: comps.map((_, i) => ref(i)) }],
   };
@@ -533,7 +548,7 @@ export function cyclonedx(main: Component, comps: Component[], tools: { name: st
   const rating = (s: string) => (/^CVSS:4/.test(s) ? { method: 'CVSSv4', vector: s } : /^CVSS:3\.1/.test(s) ? { method: 'CVSSv31', vector: s } : /^CVSS:3/.test(s) ? { method: 'CVSSv3', vector: s } : /^\(?AV:/.test(s) ? { method: 'CVSSv2', vector: s } : /^(critical|high|moderate|medium|low)$/i.test(s) ? { method: 'other', severity: /^moderate$/i.test(s) ? 'medium' : s.toLowerCase() } : { method: 'other', vector: s });
   // Prioritization as properties (CycloneDX has no dedicated field): CISA KEV, FIRST EPSS
   const prio = (v: Vuln) => [
-    ...(v.urgency ? [{ name: 'revelix:distroUrgency', value: v.urgency }] : []),
+    ...(v.urgency ? [{ name: 'opsis:distroUrgency', value: v.urgency }] : []),
     ...(v.kev ? [{ name: 'cisa:kev', value: 'true' }, { name: 'cisa:kev:cve', value: v.kev.cve }, { name: 'cisa:kev:dateAdded', value: v.kev.added }, { name: 'cisa:kev:knownRansomwareCampaignUse', value: v.kev.ransomware ? 'Known' : 'Unknown' }, ...(v.kev.due ? [{ name: 'cisa:kev:dueDate', value: v.kev.due }] : [])] : []),
     ...(v.epss ? [{ name: 'first:epss:cve', value: v.epss.cve }, { name: 'first:epss:score', value: String(v.epss.score) }, { name: 'first:epss:percentile', value: String(v.epss.percentile) }, { name: 'first:epss:date', value: v.epss.date }] : []),
   ];
@@ -546,8 +561,8 @@ export function spdx(main: Component, comps: Component[]): string {
   const created = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), id = (i: number) => `SPDXRef-Package-${i + 1}`;
   const pkg = (c: Component, sid: string) => ({ SPDXID: sid, name: c.group ? `${c.group}:${c.name}` : c.name, versionInfo: c.version ?? 'NOASSERTION', downloadLocation: 'NOASSERTION', filesAnalyzed: false, ...(c.sha256 ? { checksums: [{ algorithm: 'SHA256', checksumValue: c.sha256 }] } : {}), licenseConcluded: 'NOASSERTION', licenseDeclared: c.licenses?.length === 1 && SPDX_IDS.has(c.licenses[0]) ? c.licenses[0] : 'NOASSERTION', copyrightText: 'NOASSERTION', ...(c.purl ? { externalRefs: [{ referenceCategory: 'PACKAGE-MANAGER', referenceType: 'purl', referenceLocator: c.purl }] } : {}), comment: `${c.source} — ${c.where}${c.also?.length ? ` (and ${plural(c.also.length, 'other location')})` : ''}` });
   const doc = {
-    spdxVersion: 'SPDX-2.3', dataLicense: 'CC0-1.0', SPDXID: 'SPDXRef-DOCUMENT', name: `sbom-${main.name}`, documentNamespace: `https://isneoz1.github.io/revelix/spdx/${encodeURIComponent(main.name)}-${randomUUID()}`,
-    creationInfo: { created, creators: [`Tool: revelix-${VERSION}`] },
+    spdxVersion: 'SPDX-2.3', dataLicense: 'CC0-1.0', SPDXID: 'SPDXRef-DOCUMENT', name: `sbom-${main.name}`, documentNamespace: `https://isneoz1.github.io/opsis/spdx/${encodeURIComponent(main.name)}-${randomUUID()}`,
+    creationInfo: { created, creators: [`Tool: opsis-${VERSION}`] },
     packages: [{ ...pkg(main, 'SPDXRef-Package-main'), primaryPackagePurpose: main.type === 'library' ? 'LIBRARY' : 'APPLICATION' }, ...comps.map((c, i) => pkg(c, id(i)))],
     relationships: [{ spdxElementId: 'SPDXRef-DOCUMENT', relationshipType: 'DESCRIBES', relatedSpdxElement: 'SPDXRef-Package-main' }, ...comps.map((c, i) => ({ spdxElementId: 'SPDXRef-Package-main', relationshipType: c.source === 'dynamic dependency' ? 'DEPENDS_ON' : 'CONTAINS', relatedSpdxElement: id(i) }))],
   };

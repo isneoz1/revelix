@@ -4,6 +4,8 @@
 // become layers, themselves deobfuscated.
 import { gunzipSync, inflateRawSync, inflateSync } from 'node:zlib';
 import { plural } from '../util/cut.ts';
+import { followedBy, lazyMatches } from '../util/scan.ts';
+import { duration, timeboxed, TimeUp, untrustedRegexMs } from '../util/regexguard.ts';
 
 export type Lang = 'powershell' | 'vbscript' | 'batch' | 'javascript';
 export interface Layer { kind: string; lang: Lang | 'binary'; text: string; depth: number }
@@ -11,16 +13,81 @@ export interface Deobf { lang: Lang; text: string; layers: Layer[]; passes: numb
 
 const MAX_PASSES = 60, MAX_LEN = 4 << 20, MAX_LAYERS = 40;
 
+/**
+ * What t.replace(/(["'])((?:\\[\s\S]|(?!\1)[^\\\r\n])*)\1/g, f) gives, in linear time: a quote that finds no closing
+ * one fails where its scan stopped, and so do the quotes of the same kind before that point (each is the second
+ * character of an escape there, so its own scan follows the same path).
+ */
+export function eachQuoted(t: string, f: (m: string, body: string) => string): string {
+  const body: Record<string, RegExp> = { '"': /(?:\\[\s\S]|[^"\\\r\n])*/y, "'": /(?:\\[\s\S]|[^'\\\r\n])*/y }, failed: Record<string, number> = { '"': -1, "'": -1 }, quote = /["']/g;
+  let out = '', p = 0;
+  for (let m: RegExpExecArray | null; (m = quote.exec(t)); ) {
+    const q = m.index, k = m[0];
+    if (q < failed[k]) continue;
+    body[k].lastIndex = q + 1;
+    const b = body[k].exec(t)![0], e = q + 1 + b.length;
+    if (t[e] !== k) { failed[k] = e; continue; }
+    out += t.slice(p, q) + f(t.slice(q, e + 1), b);
+    p = e + 1;
+    quote.lastIndex = p;
+  }
+  return out + t.slice(p);
+}
+
+/**
+ * What t.replace(/"((?:\\.|[^"\\])*)"\s*\+\s*"((?:\\.|[^"\\])*)"/g, '"$1$2"') gives, in linear time: a string that
+ * runs to no closing quote fails, and so do the quotes inside it; a string not followed by + and another string is
+ * skipped to its closing quote, where the next try starts.
+ */
+export function joinAdjacent(t: string): string {
+  const S = /(?:\\.|[^"\\])*/y, PLUS = /\s*\+\s*"/y;
+  const close = (o: number): number => { S.lastIndex = o + 1; const e = o + 1 + S.exec(t)![0].length; return t[e] === '"' ? e : -1 - e; };
+  let out = '', p = 0, deadFrom = -1, deadTo = -1, q = t.indexOf('"');
+  while (q >= 0) {
+    if (q >= deadFrom && q < deadTo) { q = t.indexOf('"', deadTo); continue; }
+    const ca = close(q);
+    if (ca < 0) { deadFrom = q; deadTo = -1 - ca; q = t.indexOf('"', deadTo); continue; }
+    PLUS.lastIndex = ca + 1;
+    if (!PLUS.test(t)) { q = ca; continue; }
+    const ob = PLUS.lastIndex - 1, cb = close(ob);
+    if (cb < 0) { deadFrom = ob; deadTo = -1 - cb; q = ca; continue; }
+    out += t.slice(p, q) + '"' + t.slice(q + 1, ca) + t.slice(ob + 1, cb) + '"';
+    p = cb + 1;
+    q = t.indexOf('"', p);
+  }
+  return out + t.slice(p);
+}
+
+/**
+ * .NET format items {index[,alignment][:format]} replaced in linear time: what /\{(\d+)(?:,[^}]*)?(?::[^}]*)?\}/g
+ * matches (an item that reaches no closing brace leaves none after it).
+ */
+const FORMAT_ITEMS = {
+  [Symbol.replace](s: string, f: (m: string, i: string) => string): string {
+    const re = /\{(\d+)/g;
+    let out = '', p = 0;
+    for (let m: RegExpExecArray | null; (m = re.exec(s)); ) {
+      const e = m.index + m[0].length, c = s[e], j = c === '}' ? e : c === ',' || c === ':' ? s.indexOf('}', e) : -2;
+      if (j === -1) break;
+      if (j < 0) continue;
+      out += s.slice(p, m.index) + f(s.slice(m.index, j + 1), m[1]);
+      p = j + 1;
+      re.lastIndex = p;
+    }
+    return out + s.slice(p);
+  },
+};
+
 export function guessLang(s: string, hint = ''): Lang {
   const h = hint.toLowerCase();
   if (/powershell|ps1|psm1/.test(h)) return 'powershell';
-  if (/vbs|vba|vbe|vbscript|wsf|hta/.test(h) && !/<script[^>]+javascript/i.test(s)) return 'vbscript';
+  if (/vbs|vba|vbe|vbscript|wsf|hta/.test(h) && !followedBy(s, /<script/gi, /javascript/gi, /[^>]*/y, 1)) return 'vbscript';
   if (/batch|\bbat\b|\bcmd\b/.test(h)) return 'batch';
   if (/\bjs\b|javascript|jse/.test(h)) return 'javascript';
   const score = (re: RegExp) => (s.match(re) ?? []).length;
   const ps = score(/\$\w+|-join|\[char\]|\biex\b|invoke-|new-object|-f\s*'|-bxor|\[convert\]::|`[a-z]/gi);
   const vb = score(/\bdim\b|\bchrw?\(|\bcreateobject\b|\bwscript\.|\bend (?:sub|function)\b|\bset \w+ = |"\s*&\s*"/gi);
-  const bat = score(/^@?echo off|^\s*set\s+["\w]|%\w+(?::~-?\d+(?:,-?\d+)?)?%|\^[a-z]|\bgoto\b|^::|\bcall :/gim);
+  const bat = score(/^@?echo off|^(?:(?=.)\s)*set\s+["\w]|%\w+(?::~-?\d+(?:,-?\d+)?)?%|\^[a-z]|\bgoto\b|^::|\bcall :/gim);
   const js = score(/\bvar\s|\bfunction\s*\(|fromcharcode|\beval\(|\bactivexobject\b|=>|\bconst\s|\blet\s/gi);
   const best = Math.max(ps, vb, bat, js);
   return best === 0 ? 'powershell' : best === ps ? 'powershell' : best === vb ? 'vbscript' : best === bat ? 'batch' : 'javascript';
@@ -77,7 +144,11 @@ function codeOnly(t: string, re: RegExp, rs: R, fn: (...a: any[]) => string): st
   return t.replace(re, (...a: any[]) => (within(rs, a[a.length - 2] as number) ? a[0] : fn(...a)));
 }
 
-function psPass(s: string, layers: (kind: string, text: string) => void): string {
+/** What the passes over one script and its layers share: notes, and the script's own patterns stopped by time. */
+interface PassCtx { note: (text: string) => void; stuck: Set<string>; stops: number }
+/** Script patterns stopped by time after which the following ones are left as written (each stop costs the budget). */
+const MAX_PATTERN_STOPS = 5;
+function psPass(s: string, layers: (kind: string, text: string) => void, ctx: PassCtx = { note: () => {}, stuck: new Set(), stops: 0 }): string {
   let t = s;
   let rg = psRanges(t);
   // Escape backticks before ordinary characters, outside single quotes: I`E`X → IEX.
@@ -102,7 +173,7 @@ function psPass(s: string, layers: (kind: string, text: string) => void): string
   for (let k = 0; k < 4; k++) t = t.replace(new RegExp(`(${SQ})\\s*\\+\\s*(${SQ})`, 'g'), (_m, a, b) => psq(unq(a) + unq(b)));
   t = t.replace(new RegExp(`(?<![\\w\\]\\$])\\(\\s*(${SQ})\\s*\\)`, 'g'), '$1');
   // Format operator: '{1}{0}' -f 'b','a'
-  t = t.replace(new RegExp(`(${SQ})\\s*-f\\s*((?:${SQ}\\s*,\\s*)*${SQ})(?!\\s*[,+])`, 'gi'), (_m, f, l) => { const args = lits(l); return psq(unq(f).replace(/\{\{/g, '\u0001').replace(/\}\}/g, '\u0002').replace(/\{(\d+)(?:,[^}]*)?(?::[^}]*)?\}/g, (z, i) => args[Number(i)] ?? z).replace(/\u0001/g, '{').replace(/\u0002/g, '}')); });
+  t = t.replace(new RegExp(`(${SQ})\\s*-f\\s*((?:${SQ}\\s*,\\s*)*${SQ})(?!\\s*[,+])`, 'gi'), (_m, f, l) => { const args = lits(l); return psq(unq(f).replace(/\{\{/g, '\u0001').replace(/\}\}/g, '\u0002').replace(FORMAT_ITEMS, (z: string, i: string) => args[Number(i)] ?? z).replace(/\u0001/g, '{').replace(/\u0002/g, '}')); });
   // -join: ('a','b') -join ''; -join ('a','b'); 'abc' -join ''
   t = t.replace(new RegExp(`\\(\\s*((?:${SQ}\\s*,\\s*)+${SQ})\\s*\\)\\s*-join\\s*(${SQ})`, 'gi'), (_m, l, sep) => psq(lits(l).join(unq(sep))));
   t = t.replace(new RegExp(`-join\\s*\\(\\s*((?:${SQ}\\s*,\\s*)+${SQ})\\s*\\)`, 'gi'), (_m, l) => psq(lits(l).join('')));
@@ -114,7 +185,14 @@ function psPass(s: string, layers: (kind: string, text: string) => void): string
   t = t.replace(new RegExp(`(?:\\(\\s*)?(${SQ})\\s*\\)?\\s*\\[\\s*-1\\s*\\.\\.\\s*-\\s*\\(?\\s*(\\d+)\\s*\\)?\\s*\\]\\s*-join\\s*''`, 'gi'), (_m, lit, n) => psq([...unq(lit)].reverse().slice(0, Number(n)).join('')));
   // .Replace('x','y') and -replace 'x','y' on literals
   t = t.replace(new RegExp(`(${SQ})\\s*\\.replace\\(\\s*(${SQ})\\s*,\\s*(${SQ})\\s*\\)`, 'gi'), (_m, s0, a, b) => psq(unq(s0).split(unq(a)).join(unq(b))));
-  t = t.replace(new RegExp(`(${SQ})\\s*-c?replace\\s*(${SQ})\\s*,\\s*(${SQ})`, 'gi'), (m, s0, a, b) => { try { return psq(unq(s0).replace(new RegExp(unq(a), /-creplace/i.test(m) ? 'g' : 'gi'), unq(b).replace(/\$(\d)/g, '$$$1'))); } catch { return m; } });
+  t = t.replace(new RegExp(`(${SQ})\\s*-c?replace\\s*(${SQ})\\s*,\\s*(${SQ})`, 'gi'), (m, s0, a, b) => {
+    // The script's own pattern, which can be built never to finish: run under a time budget, and once stopped, not
+    // run again in the following passes
+    if (ctx.stuck.has(m)) return m;
+    if (ctx.stops >= MAX_PATTERN_STOPS) { ctx.note(`after ${MAX_PATTERN_STOPS} -replace patterns stopped by time, the following ones are left as written`); return m; }
+    try { return timeboxed(() => psq(unq(s0).replace(new RegExp(unq(a), /-creplace/i.test(m) ? 'g' : 'gi'), unq(b).replace(/\$(\d)/g, '$$$1'))), untrustedRegexMs()); }
+    catch (e) { if (e instanceof TimeUp) { ctx.stuck.add(m); ctx.stops++; ctx.note(`-replace pattern stopped after ${duration(e.ms)} (it backtracks without end): ${unq(a).length > 60 ? unq(a).slice(0, 60) + '…' : unq(a)} left as written`); } return m; }
+  });
   // .ToLower() / .ToUpper() / .Trim()
   t = t.replace(new RegExp(`(${SQ})\\s*\\.(tolower|toupper|trim)\\(\\s*\\)`, 'gi'), (_m, s0, f) => { const v = unq(s0); return psq(/lower/i.test(f) ? v.toLowerCase() : /upper/i.test(f) ? v.toUpperCase() : v.trim()); });
   // -EncodedCommand (any prefix): Base64 in UTF-16 LE
@@ -190,15 +268,16 @@ function batchPass(s: string, layers: (kind: string, text: string) => void): str
   for (const raw of s.split(/\r?\n/)) {
     let line = raw.replace(/\^\^/g, '\u0001').replace(/\^([^\r\n])/g, '$1').replace(/\u0001/g, '^');
     line = expand(line);
-    const m = /^\s*@?set\s+(?:\/a\s+)?"?([\w#$@~\-.]+)=(.*?)"?\s*$/i.exec(line);
-    if (m && !/\/p\b/i.test(line)) vars[m[1].toLowerCase()] = m[2];
+    const m = /^\s*@?set\s+(?:\/a\s+)?"?([\w#$@~\-.]+)=/i.exec(line);
+    if (m && !/\/p\b/i.test(line)) { let v = line.slice(m[0].length).trimEnd(); if (v.endsWith('"')) v = v.slice(0, -1); if (!/(?!.)[\s\S]/.test(v)) vars[m[1].toLowerCase()] = v; }
     out.push(line);
   }
   const t = out.join('\n');
   t.replace(/\bcmd(?:\.exe)?\s+\/[ck]\s+"([^"]{8,})"/gi, (m, inner) => { layers('cmd /c', inner); return m; });
   // PowerShell launched from the script: plain command or -EncodedCommand.
-  t.replace(/\bpowershell(?:\.exe)?\b[^"\r\n]*?\s-(?:c|command)\s+"([^"]{8,})"/gi, (m, inner) => { layers('powershell -Command', inner); return m; });
-  t.replace(/\bpowershell(?:\.exe)?\b[^\r\n]*?\s-(?:e|ec|en|enc\w*)\s+([A-Za-z0-9+/]{16,}={0,2})/gi, (m, b64) => { const txt = Buffer.from(b64, 'base64').toString('utf16le'); if (printableText(Buffer.from(txt, 'latin1'))) layers('-EncodedCommand', txt); return m; });
+  // (what /\bpowershell(?:\.exe)?\b[^"\r\n]*?\s-(?:c|command)\s+"([^"]{8,})"/gi and its -EncodedCommand twin match)
+  for (const x of lazyMatches(t, /\bpowershell(?:\.exe)?\b/gi, /[^"\r\n]*/y, /\s-(?:c|command)\s+"([^"]{8,})"/gi)) layers('powershell -Command', x.tail[1]);
+  for (const x of lazyMatches(t, /\bpowershell(?:\.exe)?\b/gi, /[^\r\n]*/y, /\s-(?:e|ec|en|enc\w*)\s+([A-Za-z0-9+/]{16,}={0,2})/gi)) { const txt = Buffer.from(x.tail[1], 'base64').toString('utf16le'); if (printableText(Buffer.from(txt, 'latin1'))) layers('-EncodedCommand', txt); }
   return t;
 }
 
@@ -207,8 +286,8 @@ function jsPass(s: string, layers: (kind: string, text: string) => void): string
   let t = s;
   const jq = (v: string) => JSON.stringify(v);
   t = t.replace(/String\.fromCharCode\(\s*((?:(?:0x[0-9a-f]+|\d+)\s*,\s*)*(?:0x[0-9a-f]+|\d+))\s*\)/gi, (_m, l) => jq(l.split(',').map((n: string) => String.fromCharCode(numv(n))).join('')));
-  t = t.replace(/(["'])((?:\\[\s\S]|(?!\1)[^\\\r\n])*)\1/g, (m, q, body) => { if (!/\\[xu]/.test(body)) return m; try { return jq(JSON.parse(`"${body.replace(/\\x([0-9a-f]{2})/gi, '\\u00$1').replace(/\\'/g, "'").replace(/"/g, '\\"')}"`)); } catch { return m; } });
-  for (let k = 0; k < 4; k++) t = t.replace(/"((?:\\.|[^"\\])*)"\s*\+\s*"((?:\\.|[^"\\])*)"/g, (_m, a, b) => `"${a}${b}"`);
+  t = eachQuoted(t, (m, body) => { if (!/\\[xu]/.test(body)) return m; try { return jq(JSON.parse(`"${body.replace(/\\x([0-9a-f]{2})/gi, '\\u00$1').replace(/\\'/g, "'").replace(/"/g, '\\"')}"`)); } catch { return m; } });
+  for (let k = 0; k < 4; k++) t = joinAdjacent(t);
   t = t.replace(/\b(?:unescape|decodeURIComponent)\(\s*"([^"]*)"\s*\)/g, (m, v) => { try { return jq(decodeURIComponent(v.replace(/%u([0-9a-f]{4})/gi, (_z: string, h: string) => String.fromCharCode(parseInt(h, 16))))); } catch { return m; } });
   t = t.replace(/\batob\(\s*"([A-Za-z0-9+/=]{8,})"\s*\)/g, (m, v) => { const b = Buffer.from(v, 'base64'); const x = asText(b); if (x === null) return m; layers('atob', x); return jq(x); });
   t.replace(/\beval\s*\(\s*"((?:\\.|[^"\\]){8,})"\s*\)/g, (m, v) => { try { layers('eval', JSON.parse(`"${v}"`)); } catch { /* */ } return m; });
@@ -216,12 +295,12 @@ function jsPass(s: string, layers: (kind: string, text: string) => void): string
 }
 
 const PASS: Record<Lang, typeof psPass> = { powershell: psPass, vbscript: vbPass, batch: batchPass, javascript: jsPass };
-const BEHAVIORS: [RegExp, string][] = [
+const BEHAVIORS: [{ test(s: string): boolean }, string][] = [
   [/DownloadString|DownloadFile|DownloadData|Invoke-WebRequest|\biwr\b|Invoke-RestMethod|Net\.WebClient|Start-BitsTransfer|bitsadmin|certutil[^\n]{0,40}-urlcache|MSXML2\.(?:Server)?XMLHTTP|WinHttp\.WinHttpRequest|URLDownloadToFile|\bcurl(?:\.exe)?\s|\bwget\s/i, 'download'],
   [/Invoke-Expression|\bExecute(?:Global)?\b|\beval\s*\(|Reflection\.Assembly\]::Load|\.EntryPoint\.Invoke|Add-Type\b/i, 'execution of code loaded in memory'],
   [/Start-Process|WScript\.Shell|\.Run\s*\(|ShellExecute|Shell\.Application|\bShell\s*\(|rundll32|regsvr32|mshta|wscript|cscript|\bcmd(?:\.exe)?\s+\/[ck]/i, 'program launch'],
   [/schtasks|\\CurrentVersion\\Run|New-Service|\bsc(?:\.exe)?\s+create|Startup\\|__EventFilter|CommandLineEventConsumer|Register-ScheduledTask/i, 'persistence'],
-  [/Set-MpPreference|Add-MpPreference|DisableRealtimeMonitoring|ExclusionPath|AmsiUtils|amsiInitFailed|-ExecutionPolicy\s+Bypass|\bbypass\b.*-nop|-W(?:indowStyle)?\s+Hidden|vssadmin\s+delete|wevtutil\s+cl|bcdedit/i, 'defense evasion'],
+  [{ test: (s: string) => /Set-MpPreference|Add-MpPreference|DisableRealtimeMonitoring|ExclusionPath|AmsiUtils|amsiInitFailed|-ExecutionPolicy\s+Bypass|-W(?:indowStyle)?\s+Hidden|vssadmin\s+delete|wevtutil\s+cl|bcdedit/i.test(s) || followedBy(s, /\bbypass\b/gi, /-nop/gi, /.*/y) }, 'defense evasion'],
   [/VirtualAlloc|CreateThread|WriteProcessMemory|kernel32|GetProcAddress|Marshal\]::Copy/i, 'injection or direct Windows API call'],
   [/Get-Credential|mimikatz|sekurlsa|lsass|SAM\\|\\Login Data|\\Cookies|wallet\.dat/i, 'credential access'],
   [/Compress-Archive|Invoke-RestMethod[^\n]{0,80}-Method\s+Post|UploadString|UploadFile|ftp:\/\//i, 'sending data'],
@@ -232,12 +311,13 @@ export function deobfuscate(src: string, lang?: Lang): Deobf {
   const root = (lang ?? guessLang(src));
   const layers: Layer[] = [], seen = new Set<string>(), notes = new Set<string>();
   let passes = 0;
+  const ctx: PassCtx = { note: (n) => notes.add(n), stuck: new Set(), stops: 0 };
   const run = (text: string, l: Lang, depth: number): string => {
     if (text.length > MAX_LEN) notes.add(`text larger than 4 MiB: only the first 4 MiB are deobfuscated`);
     let t = text.length > MAX_LEN ? text.slice(0, MAX_LEN) : text;
     const found: { kind: string; text: string }[] = [];
     for (let i = 0; i < MAX_PASSES; i++) {
-      const next = PASS[l](t, (kind, x) => found.push({ kind, text: x }));
+      const next = PASS[l](t, (kind, x) => found.push({ kind, text: x }), ctx);
       passes++;
       if (next === t) break;
       if (i === MAX_PASSES - 1) notes.add(`at most ${plural(MAX_PASSES, 'pass', 'passes')}: the text was still changing`);

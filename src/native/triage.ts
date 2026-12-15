@@ -4,6 +4,7 @@ import { packedOf } from '../archive/archive.ts';
 import type { Packed } from '../formats/packed.ts';
 import { entropy } from '../util/bin.ts';
 import { plural } from '../util/cut.ts';
+import { matcher, matchAt, firstPerRun, type Matcher } from '../util/scan.ts';
 
 // [name, family, values, width] — width 1 = bytes, 2/4/8 = words (searched in both endiannesses)
 type Cst = [string, string, string, 1 | 2 | 4 | 8];
@@ -195,8 +196,28 @@ export function capabilities(x: Target): { family: string; capability: string; a
 /** Distinct ATT&CK techniques, sorted by identifier. */
 export const attackSummary = (caps: { attack: string[] }[]) => [...new Set(caps.flatMap((k) => k.attack))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
 
-const SECRETS: [string, RegExp][] = [
-  ['PEM private key', /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----/], ['AWS access key', /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/], ['Google API key', /\bAIza[0-9A-Za-z_-]{35}\b/], ['GitHub token', /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{40,}\b/], ['GitLab token', /\bglpat-[A-Za-z0-9_-]{20,}\b/], ['Slack token', /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/], ['Slack webhook', /hooks\.slack\.com\/services\/T[A-Z0-9]+\/B[A-Z0-9]+\/[A-Za-z0-9]+/], ['Stripe key', /\b[sr]k_live_[A-Za-z0-9]{20,}\b/], ['Twilio key', /\bSK[0-9a-f]{32}\b/], ['SendGrid key', /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\b/], ['JWT token', /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/], ['Discord token', /\b[MN][A-Za-z\d]{23}\.[\w-]{6}\.[\w-]{27,}\b/], ['Telegram token', /\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/], ['npm token', /\bnpm_[A-Za-z0-9]{36}\b/], ['PyPI token', /\bpypi-[A-Za-z0-9_-]{50,}\b/], ['OpenAI / Anthropic key', /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}\b/], ['Azure Storage key', /AccountKey=[A-Za-z0-9+/=]{60,}/], ['URL with a password', /\b[a-z][a-z0-9+.-]{2,}:\/\/[^\s:@/]{1,60}:[^\s:@/]{3,80}@[\w.-]+/i], ['plaintext password', /\b(?:password|passwd|pwd|secret|api[_-]?key|token)\s*[=:]\s*["']?[^\s"'&;<>{}$%]{8,80}/i], ['Firebase URL', /[\w-]+\.firebaseio\.com/],
+const URL_AUTH = /:\/\/[^\s:@/]{1,60}:[^\s:@/]{3,80}@[\w.-]+/y;
+const wordCharAt = (t: string, i: number) => i >= 0 && /\w/.test(t[i]);
+/**
+ * A URL with a user and a password, as /\b[a-z][a-z0-9+.-]{2,}:\/\/[^\s:@/]{1,60}:[^\s:@/]{3,80}@[\w.-]+/i finds it,
+ * in linear time: the scheme is the end of the run of [a-z0-9+.-] before a "://", from its first letter on a word
+ * boundary (each run is walked once).
+ */
+export function urlWithPassword(t: string): RegExpMatchArray | null {
+  for (let c = t.indexOf('://'); c >= 0; c = t.indexOf('://', c + 1)) {
+    let a = c;
+    while (a > 0 && /[a-z0-9+.-]/i.test(t[a - 1])) a--;
+    let p = a;
+    while (p <= c - 3 && !(/[a-z]/i.test(t[p]) && !wordCharAt(t, p - 1))) p++;
+    if (p > c - 3) continue;
+    URL_AUTH.lastIndex = c;
+    const r = URL_AUTH.exec(t);
+    if (r) return matchAt(t, p, t.slice(p, c) + r[0]);
+  }
+  return null;
+}
+const SECRETS: [string, Matcher][] = [
+  ['PEM private key', /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----/], ['AWS access key', /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/], ['Google API key', /\bAIza[0-9A-Za-z_-]{35}\b/], ['GitHub token', /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{40,}\b/], ['GitLab token', /\bglpat-[A-Za-z0-9_-]{20,}\b/], ['Slack token', /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/], ['Slack webhook', /hooks\.slack\.com\/services\/T[A-Z0-9]+\/B[A-Z0-9]+\/[A-Za-z0-9]+/], ['Stripe key', /\b[sr]k_live_[A-Za-z0-9]{20,}\b/], ['Twilio key', /\bSK[0-9a-f]{32}\b/], ['SendGrid key', /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\b/], ['JWT token', matcher((t) => firstPerRun(t, /\beyJ/g, /[\w-]*/y, /eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/y))], ['Discord token', /\b[MN][A-Za-z\d]{23}\.[\w-]{6}\.[\w-]{27,}\b/], ['Telegram token', /\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/], ['npm token', /\bnpm_[A-Za-z0-9]{36}\b/], ['PyPI token', /\bpypi-[A-Za-z0-9_-]{50,}\b/], ['OpenAI / Anthropic key', /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}\b/], ['Azure Storage key', /AccountKey=[A-Za-z0-9+/=]{60,}/], ['URL with a password', matcher(urlWithPassword)], ['plaintext password', /\b(?:password|passwd|pwd|secret|api[_-]?key|token)\s*[=:]\s*["']?[^\s"'&;<>{}$%]{8,80}/i], ['Firebase URL', /(?<![\w-])[\w-]+\.firebaseio\.com/],
 ];
 export function findSecrets(list: { text: string; where: string }[]): { kind: string; value: string; position: string }[] {
   const out: { kind: string; value: string; position: string }[] = [], seen = new Set<string>();

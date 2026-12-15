@@ -6,6 +6,7 @@ import { crc32 } from 'node:zlib';
 import { hex } from '../util/bin.ts';
 import { parseAsn1, val, certInfo, type Asn1 } from './asn1.ts';
 import { plural } from '../util/cut.ts';
+import { blocks } from '../util/xml.ts';
 
 const u32le = (b: Buffer, o: number) => (o + 4 <= b.length ? b.readUInt32LE(o) : undefined);
 
@@ -17,15 +18,15 @@ const SYS: [number, string, ArmProfile[]][] = [
   [11, 'SVCall', ['v6m', 'v7m', 'v8m-base', 'v8m-main']], [12, 'DebugMonitor', ['v7m', 'v8m-main']], [14, 'PendSV', ['v6m', 'v7m', 'v8m-base', 'v8m-main']], [15, 'SysTick', ['v6m', 'v7m', 'v8m-base', 'v8m-main']],
 ];
 /** Interrupt numbers → names, from a CMSIS-SVD file (<interrupt><name>…</name><value>n</value>). */
-export function svdInterrupts(xml: string, maxNodes = 200_000): Map<number, string> {
+export function svdInterrupts(xml: string, maxNodes = 200_000): Map<number, string> & { skipped: number } {
   const out = new Map<number, string>();
   let n = 0;
-  for (const m of xml.matchAll(/<interrupt>([\s\S]*?)<\/interrupt>/g)) {
-    if (++n > maxNodes) break;
-    const name = /<name>\s*([^<]+?)\s*<\/name>/.exec(m[1])?.[1], v = /<value>\s*(\d+)\s*<\/value>/.exec(m[1])?.[1];
+  for (const body of blocks(xml, '<interrupt>', '</interrupt>')) {
+    if (++n > maxNodes) continue; // counted, not read
+    const name = /<name>([^<]+)<\/name>/.exec(body)?.[1]?.trim() || undefined, v = /<value>\s*(\d+)\s*<\/value>/.exec(body)?.[1];
     if (name && v !== undefined && !out.has(Number(v))) out.set(Number(v), name);
   }
-  return out;
+  return Object.assign(out, { skipped: Math.max(0, n - maxNodes) });
 }
 /**
  * ARM M-profile vector table: initial stack, system exceptions according to the profile, external interrupts
@@ -120,7 +121,7 @@ export function espNvs(b: Buffer, o: { maxValue?: number } = {}): any {
   const maxValue = o.maxValue ?? 256, pages: any[] = [], items: any[] = [], anomalies: string[] = [], ns = new Map<number, string>([[0, '(namespaces)']]);
   type Blob = { chunks: Map<number, Buffer>; index?: { size: number; count: number; start: number } };
   const blobParts = new Map<string, Blob>(), blob = (k: string): Blob => { let r = blobParts.get(k); if (!r) blobParts.set(k, (r = { chunks: new Map() })); return r; };
-  const show = (d: Buffer, text: boolean) => (text ? JSON.stringify(d.toString('utf8').replace(/\0+$/, '')).slice(0, maxValue) : d.length > maxValue / 2 ? `${d.subarray(0, maxValue / 2).toString('hex')}… (${plural(d.length, 'byte')})` : d.toString('hex'));
+  const show = (d: Buffer, text: boolean) => (text ? JSON.stringify(d.toString('utf8').replace(/(?<!\0)\0+$/, '')).slice(0, maxValue) : d.length > maxValue / 2 ? `${d.subarray(0, maxValue / 2).toString('hex')}… (${plural(d.length, 'byte')})` : d.toString('hex'));
   for (let p = 0; p + 4096 <= b.length; p += 4096) {
     const pg = b.subarray(p, p + 4096), state = pg.readUInt32LE(0), seq = pg.readUInt32LE(4), ver = pg[8], crcOk = nvsCrc(pg.subarray(4, 28)) === pg.readUInt32LE(28);
     if (state === 0xffffffff && pg.every((x) => x === 0xff)) { pages.push({ page: p / 4096, state: 'empty' }); continue; }

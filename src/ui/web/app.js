@@ -1,16 +1,16 @@
-// Revelix interface. No target content is ever interpreted as HTML.
+// Opsis interface. No target content is ever interpreted as HTML.
 import { layout } from './graph.js';
 import { tokens, langOf } from './syntax.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(props)) { if (v === undefined || v === null || v === false) continue; if (k === 'class') n.className = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else if (k === 'data') Object.assign(n.dataset, v); else if (k in n && k !== 'list') n[k] = v; else n.setAttribute(k, v); } for (const c of kids.flat()) if (c !== null && c !== undefined) n.append(c); return n; };
-const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('revelix.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('revelix.' + k, JSON.stringify(v)); } catch { /* storage unavailable */ } } };
+const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('opsis.' + k) ?? localStorage.getItem('revelix.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('opsis.' + k, JSON.stringify(v)); } catch { /* storage unavailable */ } } };
 const human = (n) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(1)} KiB` : n < 1 << 30 ? `${(n / (1 << 20)).toFixed(1)} MiB` : `${(n / (1 << 30)).toFixed(2)} GiB`);
 
 // --- Server access ----------------------------------------------------------
 let token = location.hash.slice(1);
-if (token) { sessionStorage.setItem('revelix.token', token); history.replaceState(null, '', location.pathname + location.search); } else token = sessionStorage.getItem('revelix.token') ?? '';
-const H = () => ({ 'x-revelix-token': token });
+if (token) { sessionStorage.setItem('opsis.token', token); history.replaceState(null, '', location.pathname + location.search); } else token = sessionStorage.getItem('opsis.token') ?? '';
+const H = () => ({ 'x-opsis-token': token });
 async function api(path, params = {}, o = {}) {
   const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''));
   const r = await fetch(`/api/${path}?${q}`, { headers: H(), signal: o.signal });
@@ -73,7 +73,7 @@ const isNative = () => S.info?.views?.native;
 const TABS_NATIVE = [['over', 'Overview'], ['c', 'Pseudo-C'], ['rust', 'Rust'], ['asm', 'Assembly'], ['graph', 'Graph'], ['calls', 'Calls'], ['hex', 'Bytes'], ['strings', 'Strings'], ['imports', 'Imports'], ['exports', 'Exports'], ['sections', 'Sections'], ['hard', 'Protections'], ['t:triage', 'Triage'], ['t:crypto', 'Cryptography'], ['t:classes', 'Classes'], ['t:symbols', 'Symbols'], ['t:rust_info', 'Rust info'], ['t:go', 'Go info']];
 
 async function boot() {
-  try { const h = await api('hello'); S.tools = h.tools; S.groups = h.groups; S.policy = h.policy; $('#st-right').textContent = `Revelix ${h.version} · ${h.tools.length} tools`; } catch (e) { $('#view').replaceChildren(el('div', { class: 'home' }, el('h1', {}, 'Access denied'), el('p', {}, e.message))); return; }
+  try { const h = await api('hello'); S.tools = h.tools; S.groups = h.groups; S.policy = h.policy; $('#st-right').textContent = `Opsis ${h.version} · ${h.tools.length} tools`; } catch (e) { $('#view').replaceChildren(el('div', { class: 'home' }, el('h1', {}, 'Access denied'), el('p', {}, e.message))); return; }
   await refreshTargets();
   const q = new URLSearchParams(location.search);
   if (q.get('t') && S.targets.some((x) => x.id === q.get('t'))) S.cur = q.get('t');
@@ -90,7 +90,7 @@ function home() {
   $('#tabs').replaceChildren(); $('#right').replaceChildren(); $('#main').classList.add('no-right'); setList(null);
   const drop = el('div', { class: 'drop' }, 'Drop a file here, or ', el('button', { class: 'link', onclick: openDialog }, 'browse the disk'), '.');
   const cards = (l, f) => el('div', { class: 'cards' }, l.map(f));
-  $('#view').replaceChildren(el('div', { class: 'home' }, el('h1', {}, 'Revelix'), el('p', {}, 'Local reverse engineering: native binaries (180 processors), Rust, .NET, Java, Android, Python, WebAssembly, JavaScript, firmware, network captures, documents and archives.'), drop, S.known?.length ? el('h3', {}, 'Recent') : null, S.known?.length ? cards(S.known.filter((k) => !k.path.includes('!')).slice(0, 18), (k) => el('button', { class: 'card', title: k.path, onclick: guard(() => openPath(k.path)) }, k.name, el('small', {}, `${k.type} · ${human(k.size)} · ${k.path}`))) : null, el('h3', {}, 'Tools'), cards(Object.entries(S.groups).filter(([g]) => S.tools.some((t) => t.group === g)), ([g, n]) => el('button', { class: 'card', onclick: () => toolsView(g) }, n, el('small', {}, S.tools.filter((t) => t.group === g).map((t) => t.name).join(', '))))));
+  $('#view').replaceChildren(el('div', { class: 'home' }, el('h1', {}, 'Opsis'), el('p', {}, 'Local reverse engineering: native binaries (180 processors), Rust, .NET, Java, Android, Python, WebAssembly, JavaScript, firmware, network captures, documents and archives.'), el('p', {}, el('small', {}, 'Created by NeoZ · free and open source (MIT)')), drop, S.known?.length ? el('h3', {}, 'Recent') : null, S.known?.length ? cards(S.known.filter((k) => !k.path.includes('!')).slice(0, 18), (k) => el('button', { class: 'card', title: k.path, onclick: guard(() => openPath(k.path)) }, k.name, el('small', {}, `${k.type} · ${human(k.size)} · ${k.path}`))) : null, el('h3', {}, 'Tools'), cards(Object.entries(S.groups).filter(([g]) => S.tools.some((t) => t.group === g)), ([g, n]) => el('button', { class: 'card', onclick: () => toolsView(g) }, n, el('small', {}, S.tools.filter((t) => t.group === g).map((t) => t.name).join(', '))))));
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); }; drop.ondragleave = () => drop.classList.remove('over');
 }
 document.addEventListener('dragover', (e) => e.preventDefault());
@@ -474,7 +474,7 @@ function toolsView(group, name) {
       out.replaceChildren(el('div', { class: 'load' }, 'Running…'));
       try { const r = await busy(t.name, (signal, progress) => call(t.name, args, { signal, progress })); out.replaceChildren(...resultView(r, '', t.name)); void refreshTargets(); } catch (e) { out.replaceChildren(el('pre', { class: 'pre' }, e.message)); }
     });
-    form.append(el('div', { class: 'act' }, el('button', { class: 'primary', onclick: run }, 'Run'), t.perm ? el('span', { class: 'tag warn' }, `permission ${t.perm}${S.policy?.[t.perm] ? '' : ' (to grant: revelix policy allow ' + t.perm + ')'}`) : null));
+    form.append(el('div', { class: 'act' }, el('button', { class: 'primary', onclick: run }, 'Run'), t.perm ? el('span', { class: 'tag warn' }, `permission ${t.perm}${S.policy?.[t.perm] ? '' : ' (to grant: opsis policy allow ' + t.perm + ')'}`) : null));
     form.onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.target.tagName === 'INPUT')) { e.preventDefault(); run(); } };
     tr.replaceChildren(bar(el('span', { class: 'title' }, `${t.name} — ${t.title}`)), el('div', { class: 'empty' }, t.desc), form, out);
   };
@@ -507,5 +507,6 @@ for (const sp of document.querySelectorAll('.split')) sp.onpointerdown = (e) => 
 for (const v of ['--lw', '--rw']) { const w = store.get(v); if (w) $('#main').style.setProperty(v, w + 'px'); }
 $('#btn-open').onclick = openDialog; $('#btn-palette').onclick = palette; $('#btn-tools').onclick = () => toolsView(); $('#btn-theme').onclick = theme; $('.brand').onclick = home;
 // Automation (screenshots, tests): open, navigate, call a tool from the console or a DevTools driver
-window.revelix = { openPath, openTarget, show, go, goAny, call, api, theme, toolsView, palette, state: S, idle: () => jobs === 0 };
+window.opsis = { openPath, openTarget, show, go, goAny, call, api, theme, toolsView, palette, state: S, idle: () => jobs === 0 };
+window.revelix = window.opsis; // entry point of the previous name (Revelix 2.x), kept for existing automation
 boot();

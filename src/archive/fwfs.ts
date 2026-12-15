@@ -3,6 +3,32 @@ import * as C from './codecs.ts';
 import { lzo1x } from './fs.ts';
 import type { Archive, Entry } from './archive.ts';
 import { plural } from '../util/cut.ts';
+import { WalkGaps } from './walk.ts';
+import { matchAt } from '../util/scan.ts';
+
+/**
+ * LVM2 metadata tokens, as [...text.matchAll(/"((?:[^"\\]|\\.)*)"|([A-Za-z0-9_.+-]+)|([{}=[\],])/g)] gives them, in
+ * linear time: a quote that finds no closing one fails where its scan stopped, and so do the quotes before that point
+ * (each is the second character of an escape there, so its own scan follows the same path).
+ */
+export function lvmTokens(text: string): RegExpMatchArray[] {
+  const BODY = /(?:[^"\\]|\\.)*/y, WORD = /[A-Za-z0-9_.+-]+/y, out: RegExpMatchArray[] = [];
+  let dead = -1;
+  for (let p = 0; p < text.length; ) {
+    if (text[p] === '"' && p >= dead) {
+      BODY.lastIndex = p + 1;
+      const b = BODY.exec(text)![0], e = p + 1 + b.length;
+      if (text[e] === '"') { out.push(matchAt(text, p, text.slice(p, e + 1), b, undefined, undefined)); p = e + 1; continue; }
+      dead = e;
+    }
+    WORD.lastIndex = p;
+    const w = WORD.exec(text);
+    if (w) { out.push(matchAt(text, p, w[0], undefined, w[0], undefined)); p += w[0].length; continue; }
+    if ('{}=[],'.includes(text[p])) out.push(matchAt(text, p, text[p], undefined, undefined, text[p]));
+    p++;
+  }
+  return out;
+}
 
 const none = () => Buffer.alloc(0), LIM = 2 ** 31 - 4096;
 /** Little- or big-endian integers. */
@@ -121,20 +147,22 @@ export function ubifs(b: Buffer): Archive {
     return out;
   };
   const entries: Entry[] = [], seen = new Set<number>();
+  const wg = new WalkGaps(60);
+  let missing = 0;
   const walk = (id: number, path: string, dep: number): void => {
-    if (dep > 60 || seen.has(id)) return;
-    seen.add(id);
+    if (!wg.enter(dep) || wg.again(seen, id)) return;
     for (const d of kids.get(id) ?? []) {
       const q = path ? `${path}/${d.name}` : d.name, i = ino.get(d.inum);
-      if (!i) continue;
+      if (!i) { missing++; continue; }
       const t = i.mode & 0xf000;
       if (t === 0x4000) { entries.push({ path: q, size: 0, dir: true, mode: i.mode, mtime: i.mtime, read: none }); walk(d.inum, q, dep + 1); }
       else if (t === 0xa000) entries.push({ path: q, size: 0, link: i.data.toString('utf8'), mode: i.mode, read: none });
       else if (t === 0x8000) entries.push({ path: q, size: i.size, mode: i.mode, mtime: i.mtime, read: () => read(d.inum) });
+      else wg.other++;
     }
   };
   walk(1, '', 0);
-  return { type: 'ubifs', entries, notes: [`${plural(ino.size, 'node')}`] };
+  return { type: 'ubifs', entries, notes: [`${plural(ino.size, 'node')}`, ...wg.notes(), ...(missing ? [`${plural(missing, 'directory entry', 'directory entries')} whose inode node is missing (damaged image): not listed`] : [])] };
 }
 // ---------- Minix ----------
 const MINIX: Record<number, [number, number]> = { 0x137f: [1, 14], 0x138f: [1, 30], 0x2468: [2, 14], 0x2478: [2, 30] };
@@ -159,10 +187,9 @@ export function minix(b: Buffer): Archive {
     for (let k = nd; k < i.z.length && at < i.size; k++) ind(i.z[k], k - nd + 1);
     return out;
   };
-  const entries: Entry[] = [], seen = new Set<number>(), es = (g.v === 3 ? 4 : 2) + g.nl;
+  const entries: Entry[] = [], seen = new Set<number>(), wg = new WalkGaps(60), es = (g.v === 3 ? 4 : 2) + g.nl;
   const walk = (n: number, path: string, d: number): void => {
-    if (seen.has(n) || d > 60) return;
-    seen.add(n);
+    if (!wg.enter(d) || wg.again(seen, n)) return;
     const x = read(inode(n)), xr = new Rd(x, g.le);
     for (let p = 0; p + es <= x.length; p += es) {
       const id = g.v === 3 ? xr.u32(p) : xr.u16(p), nm = zstr(x, p + (g.v === 3 ? 4 : 2), g.nl);
@@ -171,10 +198,11 @@ export function minix(b: Buffer): Archive {
       if (t === 0x4000) { entries.push({ path: q, size: 0, dir: true, mode: i.mode, mtime: i.mtime, read: none }); walk(id, q, d + 1); }
       else if (t === 0xa000) entries.push({ path: q, size: 0, link: read(i).toString('utf8'), mode: i.mode, read: none });
       else if (t === 0x8000) entries.push({ path: q, size: i.size, mode: i.mode, mtime: i.mtime, read: () => read(i) });
+      else wg.other++;
     }
   };
   walk(1, '', 0);
-  return { type: 'minix', entries, notes: [`Minix ${g.v}${g.le ? '' : ' big-endian'}, ${zs}-byte zones`] };
+  return { type: 'minix', entries, notes: [`Minix ${g.v}${g.le ? '' : ' big-endian'}, ${zs}-byte zones`, ...wg.notes()] };
 }
 // ---------- UFS ----------
 export function ufsAt(b: Buffer): { at: number; le: boolean; v: number } | null { for (const at of [8192, 65536, 0, 262144]) { if (at + 1376 > b.length) continue; for (const le of [true, false]) { const m = new Rd(b, le).u32(at + 1372); if (m === 0x011954 || m === 0x19540119) return { at, le, v: m === 0x011954 ? 1 : 2 }; } } return null; }
@@ -197,10 +225,9 @@ export function ufs(b: Buffer): Archive {
     for (let k = 0; k < 3 && at < i.size; k++) ind(ptr(db + (12 + k) * ps), k + 1);
     return out;
   };
-  const entries: Entry[] = [], seen = new Set<number>();
+  const entries: Entry[] = [], seen = new Set<number>(), wg = new WalkGaps(60);
   const walk = (n: number, path: string, d: number): void => {
-    if (seen.has(n) || d > 60) return;
-    seen.add(n);
+    if (!wg.enter(d) || wg.again(seen, n)) return;
     const x = read(inode(n)), xr = new Rd(x, s.le);
     for (let p = 0; p + 8 <= x.length;) {
       const id = xr.u32(p), rl = xr.u16(p + 4);
@@ -213,10 +240,11 @@ export function ufs(b: Buffer): Archive {
       if (t === 0x4000) { entries.push({ path: q, size: 0, dir: true, mode: i.mode, mtime: i.mtime, read: none }); walk(id, q, d + 1); }
       else if (t === 0xa000) entries.push({ path: q, size: 0, link: read(i).toString('utf8').replace(/\0.*/s, ''), mode: i.mode, read: none });
       else if (t === 0x8000) entries.push({ path: q, size: i.size, mode: i.mode, mtime: i.mtime, read: () => read(i) });
+      else wg.other++;
     }
   };
   walk(2, '', 0);
-  return { type: 'ufs', entries, notes: [`UFS${s.v}${s.le ? '' : ' big-endian'}, ${bs}-byte blocks`] };
+  return { type: 'ufs', entries, notes: [`UFS${s.v}${s.le ? '' : ' big-endian'}, ${bs}-byte blocks`, ...wg.notes()] };
 }
 // ---------- LVM2 ----------
 export const lvmAt = (b: Buffer): number => { for (let i = 0; i < 4; i++) if (b.toString('latin1', i * 512, i * 512 + 8) === 'LABELONE' && b.toString('latin1', i * 512 + 24, i * 512 + 32) === 'LVM2 001') return i * 512; return -1; };
@@ -230,7 +258,7 @@ export function lvm(b: Buffer): Archive {
   const m = metas[0][0], msz = Number(b.readBigUInt64LE(m + 32)), off = Number(b.readBigUInt64LE(m + 40)), sz = Number(b.readBigUInt64LE(m + 48));
   // Circular area: the text can resume after the header
   const text = (off + sz <= msz ? b.subarray(m + off, m + off + sz) : Buffer.concat([b.subarray(m + off, m + msz), b.subarray(m + 512, m + 512 + off + sz - msz)])).toString('utf8').replace(/#.*$/gm, '');
-  const toks = [...text.matchAll(/"((?:[^"\\]|\\.)*)"|([A-Za-z0-9_.+-]+)|([{}=[\],])/g)];
+  const toks = lvmTokens(text);
   let k = 0;
   const value = (): any => { const t = toks[k++]; if (t[3] === '[') { const a: any[] = []; while (toks[k] && toks[k][3] !== ']') { if (toks[k][3] === ',') { k++; continue; } a.push(value()); } k++; return a; } return t[1] !== undefined ? t[1] : /^-?\d+$/.test(t[2] ?? '') ? Number(t[2]) : t[2]; };
   const block = (): any => { const o: any = {}; while (toks[k] && toks[k][3] !== '}') { const n = toks[k][1] ?? toks[k][2]; k++; if (toks[k]?.[3] === '{') { k++; o[n] = block(); k++; } else if (toks[k]?.[3] === '=') { k++; o[n] = value(); } else if (!n) k++; } return o; };

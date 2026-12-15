@@ -7,8 +7,8 @@ import { existsSync } from 'node:fs';
 import { dataDir } from '../util/paths.ts';
 import { cutText } from '../util/cut.ts';
 
-/** Database in the data folder; the one with the old name (rea2.db) is taken over if it is the only one. */
-function defaultDb(): string { const d = dataDir(), f = join(d, 'revelix.db'), old = join(d, 'rea2.db'); return !existsSync(f) && existsSync(old) ? old : f; }
+/** Database in the data folder; one with a previous name (revelix.db, then rea2.db) is taken over if it is the only one. */
+function defaultDb(): string { const d = dataDir(), f = join(d, 'opsis.db'), old = [join(d, 'revelix.db'), join(d, 'rea2.db')].find((x) => existsSync(x)); return !existsSync(f) && old ? old : f; }
 
 export type NoteKind = 'name' | 'comment' | 'proto' | 'var' | 'dtype' | 'type' | 'bookmark' | 'tag' | 'noreturn' | 'goto' | 'indirect' | 'function';
 export interface Note { id: number; kind: NoteKind; addr: number; key: string; value: string; ts: number }
@@ -38,8 +38,7 @@ export class Db {
       CREATE TABLE IF NOT EXISTS unknowns(id INTEGER PRIMARY KEY, sha TEXT, question TEXT, status TEXT, resolution TEXT, evidence TEXT, rev INTEGER DEFAULT 1, ts INTEGER);
       CREATE TABLE IF NOT EXISTS cache(key TEXT PRIMARY KEY, body BLOB, ts INTEGER);
       CREATE TABLE IF NOT EXISTS feats(sha TEXT, addr INTEGER, name TEXT, exact TEXT, fuzzy TEXT, vec BLOB, size INTEGER, PRIMARY KEY(sha, addr));
-      CREATE INDEX IF NOT EXISTS feats_e ON feats(exact); CREATE INDEX IF NOT EXISTS feats_f ON feats(fuzzy);
-      CREATE VIRTUAL TABLE IF NOT EXISTS journal USING fts5(sha UNINDEXED, kind UNINDEXED, ref UNINDEXED, body);`);
+      CREATE INDEX IF NOT EXISTS feats_e ON feats(exact); CREATE INDEX IF NOT EXISTS feats_f ON feats(fuzzy);`);
     // Knowledge bases written by Revelix 2.x stored the question states in French: converted once, in place.
     this.#d.exec(`UPDATE unknowns SET status = CASE status WHEN 'ouverte' THEN 'open' WHEN 'résolue' THEN 'resolved' WHEN 'abandonnée' THEN 'abandoned' END
       WHERE status IN ('ouverte', 'résolue', 'abandonnée');`);
@@ -116,7 +115,5 @@ export class Db {
   feats(sha: string): any[] { return this.#d.prepare('SELECT addr,name,exact,fuzzy,vec,size FROM feats WHERE sha=?').all(sha) as any[]; }
   featTargets(): any[] { return this.#d.prepare('SELECT f.sha, t.name, t.path, count(*) AS n FROM feats f LEFT JOIN targets t ON t.sha=f.sha GROUP BY f.sha').all() as any[]; }
 
-  log(sha: string, kind: string, ref: string, body: string) { this.#d.prepare('INSERT INTO journal(sha,kind,ref,body) VALUES(?,?,?,?)').run(sha, kind, ref, body); }
-  searchLog(q: string, sha?: string, limit = 30): any[] { return this.#d.prepare(`SELECT sha,kind,ref,snippet(journal,3,'“','”','…',24) AS excerpt FROM journal WHERE journal MATCH ? ${sha ? 'AND sha=?' : ''} ORDER BY rank LIMIT ?`).all(...([q, ...(sha ? [sha] : []), limit] as any[])) as any[]; }
   stats() { const n = (t: string) => (this.#d.prepare(`SELECT count(*) AS n FROM ${t}`).get() as any).n; return { targets: n('targets'), annotations: n('notes'), evidence: n('evidence'), questions: n('unknowns'), signatures: n('feats') }; }
 }

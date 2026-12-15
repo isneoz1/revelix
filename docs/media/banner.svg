@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-label="Revelix — reverse engineer anything, natively, with AI">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-label="Opsis — reverse engineer anything, natively, with AI">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0b1020"/>
@@ -23,7 +23,7 @@
     <path d="M28 52 34 12h5l-6 40z" fill="#fff3e6"/>
   </g>
   <g font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
-    <text x="372" y="178" font-size="92" font-weight="800" fill="#ffffff" letter-spacing="1">Revelix</text>
+    <text x="372" y="168" font-size="92" font-weight="800" fill="#ffffff" letter-spacing="1">Opsis</text>
     <text x="376" y="226" font-size="30" fill="#c8d3ff">Reverse engineer anything — natively, with AI.</text>
     <g font-size="18" fill="#ffd9c2">
       <rect x="376" y="258" rx="15" width="248" height="34" fill="#e0703a" fill-opacity="0.16" stroke="#e0703a" stroke-opacity="0.5"/>
@@ -34,6 +34,6 @@
       <text x="958" y="281">No Java · No Python</text>
     </g>
     <text x="376" y="338" font-size="19" fill="#8fa0d8">Native · Rust · .NET · Java/Android · iOS · Python · Wasm · Go · Lua · Firmware · 300+ formats</text>
-    <text x="376" y="372" font-size="16" fill="#6f7fb8">created by isneoz1 · open source · MIT</text>
+    <text x="376" y="372" font-size="16" fill="#6f7fb8">created by NeoZ · open source · MIT</text>
   </g>
 </svg>

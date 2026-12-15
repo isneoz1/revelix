@@ -7,14 +7,15 @@ import { InputError, closest } from './schema.ts';
 
 export interface Setting { key: string; env: string; desc: string; def: () => number | string; min?: number; max?: number; values?: string[] }
 export const SETTINGS: Setting[] = [
-  { key: 'workers', env: 'REVELIX_WORKERS', desc: 'decompilation processes in parallel', def: () => Math.max(1, Math.min(12, Math.floor(cpus().length / 2))), min: 1, max: 64 },
-  { key: 'java_workers', env: 'REVELIX_VF_WORKERS', desc: 'Java decompilation processes', def: () => 2, min: 1, max: 4 },
-  { key: 'max_tokens', env: 'REVELIX_MAX_TOKENS', desc: 'maximum length of a displayed result (tokens)', def: () => 12_000, min: 500, max: 1_000_000 },
-  { key: 'max_file', env: 'REVELIX_MAX_FILE', desc: 'maximum size of an opened file (bytes)', def: () => 2 ** 31 - 1, min: 1024, max: 2 ** 31 - 1 },
-  { key: 'analysis_ms', env: 'REVELIX_ANALYSIS_MS', desc: 'maximum duration of the analysis of a binary (ms)', def: () => 180_000, min: 1000, max: 86_400_000 },
-  { key: 'max_memory_mb', env: 'REVELIX_MAX_MEMORY_MB', desc: 'memory above which old targets are lightened (MiB)', def: () => Math.round(Math.min(4096, Math.max(1024, totalmem() / 2 ** 21))), min: 256, max: 262_144 },
-  { key: 'profile', env: 'REVELIX_PROFILE', desc: 'tools presented to the MCP client: core (essentials + find_tools) or full (all)', def: () => 'core', values: ['core', 'full'] },
-  { key: 'symbol_servers', env: 'REVELIX_SYMBOL_SERVERS', desc: 'symbol servers, separated by “;”', def: () => 'https://msdl.microsoft.com/download/symbols' },
+  { key: 'workers', env: 'OPSIS_WORKERS', desc: 'decompilation processes in parallel', def: () => Math.max(1, Math.min(12, Math.floor(cpus().length / 2))), min: 1, max: 64 },
+  { key: 'java_workers', env: 'OPSIS_VF_WORKERS', desc: 'Java decompilation processes', def: () => 2, min: 1, max: 4 },
+  { key: 'max_tokens', env: 'OPSIS_MAX_TOKENS', desc: 'maximum length of a displayed result (tokens)', def: () => 12_000, min: 500, max: 1_000_000 },
+  { key: 'max_file', env: 'OPSIS_MAX_FILE', desc: 'maximum size of an opened file (bytes)', def: () => 2 ** 31 - 1, min: 1024, max: 2 ** 31 - 1 },
+  { key: 'analysis_ms', env: 'OPSIS_ANALYSIS_MS', desc: 'maximum duration of the analysis of a binary (ms)', def: () => 180_000, min: 1000, max: 86_400_000 },
+  { key: 'regex_ms', env: 'OPSIS_REGEX_MS', desc: 'time one match by a regular expression written by the analyzed content (script, JavaScript program, Sigma rule) may take before it is stopped and stated (ms)', def: () => 5000, min: 100, max: 3_600_000 },
+  { key: 'max_memory_mb', env: 'OPSIS_MAX_MEMORY_MB', desc: 'memory above which old targets are lightened (MiB)', def: () => Math.round(Math.min(4096, Math.max(1024, totalmem() / 2 ** 21))), min: 256, max: 262_144 },
+  { key: 'profile', env: 'OPSIS_PROFILE', desc: 'tools presented to the MCP client: core (essentials + find_tools) or full (all)', def: () => 'core', values: ['core', 'full'] },
+  { key: 'symbol_servers', env: 'OPSIS_SYMBOL_SERVERS', desc: 'symbol servers, separated by “;”', def: () => 'https://msdl.microsoft.com/download/symbols' },
 ];
 const file = () => join(dataDir(), 'settings.json');
 const fromEnv = new Map<string, string>();

@@ -6,10 +6,15 @@ export function clean(s: string): string {
   return s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u{e0000}-\u{e007f}]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
 }
 
+/** Three decimals when they tell the value to 0.05%, otherwise four significant digits: a small number never reads 0. */
+export function real(v: number): string {
+  const r = Math.round(v * 1000) / 1000;
+  return String(!Number.isFinite(v) || Math.abs(r - v) <= Math.abs(v) * 5e-4 ? r : Number(v.toPrecision(4)));
+}
 const scalar = (v: any): string => {
   if (v === null || v === undefined) return '';
   if (typeof v === 'bigint') return '0x' + v.toString(16);
-  if (typeof v === 'number') return Number.isInteger(v) ? String(v) : String(Math.round(v * 1000) / 1000);
+  if (typeof v === 'number') return Number.isInteger(v) ? String(v) : real(v);
   if (typeof v === 'boolean') return v ? 'yes' : 'no';
   if (v instanceof Uint8Array) return Buffer.from(v).toString('hex');
   return clean(String(v));
@@ -32,7 +37,7 @@ export function render(v: any, depth = 0): string {
     if (flat && keys.length <= 12 && v.length > 1) {
       const used = keys.filter((k) => v.some((o) => o[k] !== undefined && o[k] !== null && o[k] !== '' && !(Array.isArray(o[k]) && !o[k].length)));
       const rows = v.map((o) => used.map((k) => (Array.isArray(o[k]) ? o[k].map(scalar).join(';') : scalar(o[k])).replace(/\r?\n/g, '⏎').replace(/\|/g, '¦')));
-      const lines = rows.map((r) => pad + r.join(' | ').replace(/( \| )+$/, ''));
+      const lines = rows.map((r) => pad + r.join(' | ').replace(/(?<! \| )( \| )+$/, ''));
       // Lines too wide for a terminal (long values): one block per element reads better, at a tiny cost
       if (lines.every((l) => l.length <= 300)) return [pad + used.join(' | '), ...lines].join('\n');
     }

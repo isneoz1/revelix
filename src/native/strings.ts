@@ -1,5 +1,6 @@
 // String extraction: ASCII/UTF-8, UTF-16 LE/BE, UTF-32 LE/BE, with noise filtering and classification.
 import type { Program } from './program.ts';
+import { followedBy, firstPerRun } from '../util/scan.ts';
 
 export interface Str { addr: number; off: number; text: string; enc: 'ascii' | 'utf8' | 'utf16le' | 'utf16be' | 'utf32le' | 'utf32be'; len: number; seg?: string }
 
@@ -188,7 +189,25 @@ export class StringIndex {
 const noise = (t: string) => { let l = 0; for (const c of t) if (/[A-Za-z0-9 _./:-]/.test(c)) l++; return l < t.length * 0.75 || !/[A-Za-z]{3}/.test(t); };
 
 export type StrClass = 'url' | 'ip' | 'email' | 'path' | 'registry' | 'domain' | 'guid' | 'base64' | 'format' | 'sql' | 'crypto' | 'user-agent' | 'command' | 'key' | 'mutex' | 'error';
-const CL: [StrClass, RegExp][] = [
+const TLD = /(?:com|net|org|io|dev|ru|cn|info|biz|co|fr|de|uk|xyz|top|online|site|app|gov|edu|onion|me|tv|cc|pw|su|tk)\b/iy;
+const wordAt = (t: string, i: number) => i >= 0 && /\w/.test(t[i]);
+/**
+ * What /\b(?:[a-z0-9-]{2,}\.)+(?:com|net|...|tk)\b/i tests, in linear time: labels are runs of [a-z0-9-] joined by
+ * single dots, each of two characters or more; the first one may start inside its run, on a word boundary.
+ */
+export function hasDomain(t: string): boolean {
+  let prevEnd = -2, prevOk = false;
+  for (const m of t.matchAll(/[a-z0-9-]+/gi)) {
+    const a = m.index, e = a + m[0].length;
+    let ok: boolean = prevOk && a === prevEnd + 1 && t[prevEnd] === '.' && e - a >= 2;
+    for (let p = a; !ok && p <= e - 2; p++) if (wordAt(t, p) !== wordAt(t, p - 1)) ok = true;
+    if (ok && t[e] === '.') { TLD.lastIndex = e + 1; if (TLD.test(t)) return true; }
+    prevEnd = e;
+    prevOk = ok;
+  }
+  return false;
+}
+const CL: [StrClass, { test(s: string): boolean }][] = [
   ['url', /\b(?:https?|ftp|wss?|tcp|udp|ldap|file|smb|ssh|git|mqtt|redis|mongodb(?:\+srv)?|postgres(?:ql)?|mysql|amqp):\/\/[^\s"'<>]{4,}/i],
   ['email', /\b[\w.+-]{2,64}@[\w-]{2,}(?:\.[\w-]{2,})+\b/],
   ['ip', /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?::\d{1,5})?\b/],
@@ -196,13 +215,13 @@ const CL: [StrClass, RegExp][] = [
   ['guid', /\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?/i],
   ['path', /(?:^|[\s"'=])(?:[A-Za-z]:\\[^\s"<>|*?]{2,}|\/(?:usr|etc|bin|home|var|tmp|opt|proc|sys|dev|data|system|Library|Applications|private)\/[^\s"']+|%(?:APPDATA|TEMP|TMP|SystemRoot|ProgramFiles|LOCALAPPDATA|USERPROFILE|WINDIR|ProgramData)%)/],
   ['user-agent', /\bMozilla\/\d|\bUser-Agent\b|curl\/\d|python-requests/i],
-  ['sql', /\b(?:SELECT\s.+\sFROM|INSERT\s+INTO|UPDATE\s.+\sSET|DELETE\s+FROM|CREATE\s+TABLE)\b/i],
+  ['sql', { test: (t: string) => /\b(?:INSERT\s+INTO|DELETE\s+FROM|CREATE\s+TABLE)\b/i.test(t) || followedBy(t, /\bSELECT\s/gi, /\sFROM\b/gi, /.*/y, 1) || followedBy(t, /\bUPDATE\s/gi, /\sSET\b/gi, /.*/y, 1) }],
   ['command', /\b(?:cmd(?:\.exe)?\s+\/[ck]|powershell|rundll32|regsvr32|schtasks|bitsadmin|certutil|wmic|vssadmin|net\s+(?:user|stop|start)|\/bin\/(?:sh|bash)|chmod\s|wget\s|curl\s|sudo\s|mshta)/i],
-  ['key', /-----BEGIN [A-Z ]+-----|\bAKIA[0-9A-Z]{16}\b|\bAIza[0-9A-Za-z_-]{35}\b|\bgh[pousr]_[0-9A-Za-z]{36}\b|\bsk_live_[0-9a-zA-Z]{24}|\bxox[baprs]-[0-9a-zA-Z-]{10,}|\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/],
+  ['key', { test: (t: string) => /-----BEGIN [A-Z ]+-----|\bAKIA[0-9A-Z]{16}\b|\bAIza[0-9A-Za-z_-]{35}\b|\bgh[pousr]_[0-9A-Za-z]{36}\b|\bsk_live_[0-9a-zA-Z]{24}|\bxox[baprs]-[0-9a-zA-Z-]{10,}/.test(t) || firstPerRun(t, /\beyJ/g, /[\w-]*/y, /eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/y) !== null }],
   ['crypto', /\b(?:AES|RSA|SHA-?(?:1|224|256|384|512)|MD5|HMAC|ChaCha20|Salsa20|Blowfish|Twofish|DES(?:3|-EDE)?|RC4|ECDSA|ECDH|Curve25519|Ed25519|PBKDF2|bcrypt|scrypt|argon2|BCrypt\w+|Crypt(?:Encrypt|Decrypt|AcquireContext)\w*|OpenSSL|mbedTLS|wolfSSL)\b/],
   ['format', /%[-+ #0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh?|ll?|[jztLqI]|I64|I32)?[diouxXeEfFgGaAcspn]/],
   ['error', /\b(?:error|failed|failure|invalid|exception|cannot|unable to|denied|not found|panic|assert)\b/i],
-  ['domain', /\b(?:[a-z0-9-]{2,}\.)+(?:com|net|org|io|dev|ru|cn|info|biz|co|fr|de|uk|xyz|top|online|site|app|gov|edu|onion|me|tv|cc|pw|su|tk)\b/i],
+  ['domain', { test: hasDomain }],
   ['base64', /^(?:[A-Za-z0-9+/]{4}){6,}(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/],
 ];
 export function classify(t: string): StrClass[] { const r: StrClass[] = []; for (const [k, re] of CL) if (re.test(t)) r.push(k); return r; }

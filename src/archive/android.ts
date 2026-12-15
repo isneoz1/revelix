@@ -2,6 +2,7 @@
 import { createDecipheriv, pbkdf2Sync } from 'node:crypto';
 import * as C from './codecs.ts';
 import type { Archive, Entry } from './archive.ts';
+import { WalkGaps } from './walk.ts';
 import { plural } from '../util/cut.ts';
 
 const none = () => Buffer.alloc(0), n64 = (b: Buffer, o: number, le = true) => Number(le ? b.readBigUInt64LE(o) : b.readBigUInt64BE(o)), LIM = 2 ** 31 - 4096;
@@ -126,10 +127,9 @@ export function erofs(b: Buffer): Archive {
     });
     return out;
   };
-  const seen = new Set<number>();
+  const seen = new Set<number>(), wg = new WalkGaps(60, 400_000);
   const walk = (nid: number, path: string, d: number): void => {
-    if (seen.has(nid) || d > 60 || entries.length > 400_000) return;
-    seen.add(nid);
+    if (!wg.enter(d, entries.length) || wg.again(seen, nid)) return;
     const data = read(inode(nid)), ds = 2 ** dirBits;
     for (let p = 0; p < data.length; p += ds) {
       const bl = data.subarray(p, p + ds);
@@ -145,11 +145,12 @@ export function erofs(b: Buffer): Archive {
         if (t === 0x4000) { entries.push({ path: q, size: 0, dir: true, mode: x.mode, read: none }); try { walk(id, q, d + 1); } catch (e: any) { notes.push(`${q}: ${e.message}`); } }
         else if (t === 0xa000) { let l = '?'; try { l = read(x).toString('utf8'); } catch { /* unreadable link */ } entries.push({ path: q, size: 0, link: l, mode: x.mode, read: none }); }
         else if (t === 0x8000) entries.push({ path: q, size: x.size, mode: x.mode, mtime: x.mtime, method: x.layout === 1 || x.layout === 3 ? 'compressed' : undefined, read: () => read(x) });
+        else wg.other++;
       }
     }
   };
   walk(rootNid, '', 0);
-  return { type: 'erofs', entries, notes };
+  return { type: 'erofs', entries, notes: [...notes, ...wg.notes()] };
 }
 /** LZ4 block whose output can be longer than wanted: stop at “want”. */
 function lz4Tolerant(s: Buffer, want: number): Buffer {

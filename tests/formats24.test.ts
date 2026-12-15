@@ -15,7 +15,7 @@ function mdImage(): Buffer {
   m.writeUInt32BE(0x00fffe00, 0); m.writeUInt32BE(0x00000200, 4);
   for (let i = 2; i < 64; i++) m.writeUInt32BE(0x00000300, i * 4);
   m.write('SEGA MEGA DRIVE ', 0x100, 'latin1'); m.write('(C)REVX 2026.DEC', 0x110, 'latin1');
-  m.write('REVELIX'.padEnd(48), 0x120, 'latin1'); m.write('REVELIX TEST'.padEnd(48), 0x150, 'latin1');
+  m.write('OPSIS'.padEnd(48), 0x120, 'latin1'); m.write('OPSIS TEST'.padEnd(48), 0x150, 'latin1');
   m.write('GM 00001234-', 0x180, 'latin1'); m.write('01', 0x18c, 'latin1'); m.write('J6'.padEnd(16), 0x190, 'latin1');
   m.writeUInt32BE(0, 0x1a0); m.writeUInt32BE(0x3fff, 0x1a4); m.writeUInt32BE(0xff0000, 0x1a8); m.writeUInt32BE(0xffffff, 0x1ac);
   m.write('RA', 0x1b0, 'latin1'); m[0x1b2] = 0xf8; m[0x1b3] = 0x20; m.writeUInt32BE(0x200001, 0x1b4); m.writeUInt32BE(0x203fff, 0x1b8);
@@ -79,14 +79,14 @@ function n64crc6102(d: Buffer): [number, number] {
 test('Nintendo 64: CIC recognized by its IPL3, CRC pair recomputed, z64/v64/n64 orders put back to big-endian', async () => {
   const z = Buffer.alloc(0x101000);
   z.writeUInt32BE(0x80371240, 0); z.writeUInt32BE(0xf, 4); z.writeUInt32BE(0x80000400, 8); z.writeUInt32BE(0x0000144b, 12);
-  z.write('REVELIX TEST'.padEnd(20), 0x20, 'latin1'); z.write('N', 0x3b, 'latin1'); z.write('RX', 0x3c, 'latin1'); z.write('E', 0x3e, 'latin1');
+  z.write('OPSIS TEST'.padEnd(20), 0x20, 'latin1'); z.write('N', 0x3b, 'latin1'); z.write('RX', 0x3c, 'latin1'); z.write('E', 0x3e, 'latin1');
   for (let i = 0x40; i < 0x1000; i++) z[i] = (i * 13) & 0xff;
   forgeCrc(z.subarray(0x40, 0x1000), 0x90bb6cb5);
   for (let i = 0x1000; i < z.length; i++) z[i] = (i * 31 + (i >> 8)) & 0xff;
   const [c1, c2] = n64crc6102(z); z.writeUInt32BE(c1, 0x10); z.writeUInt32BE(c2, 0x14);
   const r = await data('decode', { target: put('n64/t.z64', z) });
   assert.equal(r.cic, '6102/7101'); assert.equal(r.ipl3_crc32, '0x90bb6cb5'); assert.equal(r.crc.state, 'match');
-  assert.equal(r.title, 'REVELIX TEST'); assert.equal(r.support, 'cartridge'); assert.equal(r.game_code, 'RX'); assert.equal(r.destination.name, 'North America');
+  assert.equal(r.title, 'OPSIS TEST'); assert.equal(r.support, 'cartridge'); assert.equal(r.game_code, 'RX'); assert.equal(r.destination.name, 'North America');
   assert.equal(r.libultra.reading, '2.0K (convention n64brew)'); assert.deepEqual(r.anomalies, []);
   // v64 (swapped pairs) and n64 (reversed words): same facts, program.z64 identical to the z64 file
   const v = Buffer.from(z); for (let i = 0; i < v.length; i += 2) { const t = v[i]; v[i] = v[i + 1]; v[i + 1] = t; }
@@ -110,7 +110,7 @@ test('Nintendo 64: CIC recognized by its IPL3, CRC pair recomputed, z64/v64/n64 
 // ---------- Nintendo DS ----------
 function ndsRom(): Buffer {
   const b = Buffer.alloc(0x700);
-  b.write('REVELIX', 0, 'latin1'); b.write('RVLX', 0x0c, 'latin1'); b.write('01', 0x10, 'latin1'); b[0x14] = 1;
+  b.write('OPSIS', 0, 'latin1'); b.write('RVLX', 0x0c, 'latin1'); b.write('01', 0x10, 'latin1'); b[0x14] = 1;
   b.writeUInt32LE(0x200, 0x20); b.writeUInt32LE(0x02000000, 0x24); b.writeUInt32LE(0x02000000, 0x28); b.writeUInt32LE(0x100, 0x2c);
   b.writeUInt32LE(0x300, 0x30); b.writeUInt32LE(0x037f8000, 0x34); b.writeUInt32LE(0x037f8000, 0x38); b.writeUInt32LE(0x100, 0x3c);
   // FNT: main table (root, subdirectory), then subtables
@@ -133,7 +133,7 @@ test('Nintendo DS: header and CRC, binaries, overlays, FNT tree; a GBA ROM is no
   const b = ndsRom();
   assert.equal(identify(b, 'x.nds').type, 'nds');
   const r = await data('decode', { target: put('nds/t.nds', b) });
-  assert.equal(r.title, 'REVELIX'); assert.equal(r.game_code, 'RVLX'); assert.equal(r.unit, 'Nintendo DS');
+  assert.equal(r.title, 'OPSIS'); assert.equal(r.game_code, 'RVLX'); assert.equal(r.unit, 'Nintendo DS');
   assert.equal(r.header_crc.declared, r.header_crc.computed); assert.equal(r.fat_files, 3); assert.equal(r.directories, 2); assert.equal(r.overlays.arm9, 1);
   assert.ok(r.anomalies.some((a: string) => /no Nintendo logo/.test(a)));
   const paths = r.content.map((x: any) => x.path);
@@ -170,11 +170,11 @@ test('KTX 1.1 (keys, levels) and KTX2 (DFD, KVD, level index); KTX2 finally reco
   const k1 = cat(Buffer.from('ab4b5458203131bb0d0a1a0a', 'hex'), u32(0x04030201), u32(0x1401), u32(1), u32(0x1908), u32(0x8058), u32(0x1908), u32(4), u32(4), u32(0), u32(0), u32(1), u32(2), u32(kv.length), kv, u32(64), Buffer.alloc(64), u32(16), Buffer.alloc(16));
   const r1 = await data('decode', { target: put('gpu/t.ktx', k1) });
   assert.equal(r1.format, 'KTX 1.1'); assert.equal(r1.keys.KTXorientation, 'rd'); assert.deepEqual(r1.regions.map((x: any) => x.size), [kv.length, 64, 16]); assert.equal(r1.consistency, 'consistent');
-  const kvd = cat(u32(18), 'KTXwriter\0revelix', [0], [0, 0]), dfd = Buffer.alloc(44), lvl = Buffer.alloc(32);
+  const kvd = cat(u32(18), 'KTXwriter\0opsis', [0], [0, 0]), dfd = Buffer.alloc(44), lvl = Buffer.alloc(32);
   const base = 80 + 24, k2 = cat(Buffer.from('ab4b5458203230bb0d0a1a0a', 'hex'), u32(37), u32(1), u32(4), u32(4), u32(0), u32(0), u32(1), u32(1), u32(0), u32(base), u32(44), u32(base + 44), u32(kvd.length), u64(0), u64(0), u64(base + 44 + kvd.length), u64(32), u64(32), dfd, kvd, lvl);
   assert.equal(identify(k2, 'x.ktx2').desc, 'KTX2 texture');
   const r2 = await data('decode', { target: put('gpu/t.ktx2', k2) });
-  assert.equal(r2.vkFormat, 'R8G8B8A8_UNORM (37)'); assert.equal(r2.keys.KTXwriter, 'revelix'); assert.equal(r2.consistency, 'consistent');
+  assert.equal(r2.vkFormat, 'R8G8B8A8_UNORM (37)'); assert.equal(r2.keys.KTXwriter, 'opsis'); assert.equal(r2.consistency, 'consistent');
   assert.deepEqual(r2.regions.map((x: any) => x.path), ['dfd.bin', 'kvd.bin', 'levels/0.bin']);
 });
 test('Bink 2 (audio track, frame table) and Vulkan pipeline cache', async () => {
@@ -198,7 +198,7 @@ test('RIFF XMA2 (XMA2WAVEFORMATEX) and Ogg Opus (channel table, pre-skip, gain)'
   assert.deepEqual(parts.map((e: any) => e.path), ['chunks/00_fmt.bin', 'chunks/01_data.bin', 'chunks/02_seek.bin']);
   const head = cat('OpusHead', [1, 3], u16(312), u32(48000), u16(0x0100), [1, 2, 1, 0, 1, 2]);
   const page = (serial: number, seq: number, flag: number, body: Buffer) => cat('OggS', [0, flag], u64(0), u32(serial), u32(seq), u32(0), [1, body.length], body);
-  const tags = cat('OpusTags', u32(7), 'revelix', u32(0));
+  const tags = cat('OpusTags', u32(7), 'opsis', u32(0));
   const o = await data('decode', { target: put('media/t.opus', cat(page(9, 0, 2, head), page(9, 1, 0, tags))) });
   const s = o.streams[0];
   assert.equal(s.codec, 'Opus'); assert.equal(s.channels, 3); assert.equal(s.pre_skip, 312); assert.equal(s.output_gain_db, 1); assert.equal(s.channel_family, 1);
@@ -316,10 +316,10 @@ test('DWARF: .dwo file name of a skeleton unit (DW_AT_GNU_dwo_name)', async () =
 // ---------- YARA: nothing is silently left out ----------
 test('yara: tags, metadata, all matches counted, rules hash', async () => {
   const { createHash } = await import('node:crypto');
-  const rule = 'rule mark : test { meta: author = "revelix" strings: $a = "MARKER" condition: $a }';
+  const rule = 'rule mark : test { meta: author = "opsis" strings: $a = "MARKER" condition: $a }';
   const f = put('yara/t.bin', Buffer.from('xx MARKER '.repeat(300)));
   const [h] = await data('yara', { target: f, rules: rule });
-  assert.equal(h.rule, 'mark'); assert.deepEqual(h.tags, ['test']); assert.match(JSON.stringify(h.meta), /revelix/);
+  assert.equal(h.rule, 'mark'); assert.deepEqual(h.tags, ['test']); assert.match(JSON.stringify(h.meta), /opsis/);
   assert.equal(h.matches, 300); assert.equal(h.patterns.length, 200); assert.equal(h.not_shown, 100); assert.equal(h.patterns[1].offset, '0xd');
   assert.equal(h.rules_sha256, createHash('sha256').update(rule).digest('hex'));
 });
@@ -340,12 +340,12 @@ async function xarPkg(files: { name: string; data: Buffer }[]): Promise<Buffer> 
 }
 test('macOS package (.pkg): component, post-install script and its actions, contents, xar table hash', async () => {
   const { gzipSync } = await import('node:zlib');
-  const info = '<pkg-info identifier="org.revelix.test" version="1.0" install-location="/" auth="root"><scripts><postinstall file="./postinstall"/></scripts></pkg-info>';
+  const info = '<pkg-info identifier="org.opsis.test" version="1.0" install-location="/" auth="root"><scripts><postinstall file="./postinstall"/></scripts></pkg-info>';
   const script = '#!/bin/sh' + String.fromCharCode(10) + 'curl -o /tmp/x https://example.test/x && launchctl load /Library/LaunchDaemons/x.plist';
   const pkg = await xarPkg([{ name: 'PackageInfo', data: Buffer.from(info) }, { name: 'Scripts', data: gzipSync(cpioOf([['postinstall', script, 0o100755]])) }, { name: 'Payload', data: gzipSync(cpioOf([['usr/local/bin/tool', 'binary', 0o100755], ['usr/local/share/a.txt', 'text']])) }, { name: 'Bom', data: Buffer.from('BOMStore') }]);
   const r = await data('package', { target: put('pkg/test.pkg', pkg) });
   const c = r.components[0];
-  assert.equal(c.identifier, 'org.revelix.test'); assert.equal(c.auth, 'root'); assert.deepEqual(c.declared_scripts, ['postinstall ./postinstall']);
+  assert.equal(c.identifier, 'org.opsis.test'); assert.equal(c.auth, 'root'); assert.deepEqual(c.declared_scripts, ['postinstall ./postinstall']);
   assert.equal(c.scripts[0].interpreter, '/bin/sh'); assert.deepEqual(c.scripts[0].to_review, ['download', 'launchd service loaded', 'launchd persistence', 'temporary files']);
   assert.equal(c.content.files, 2); assert.equal(c.content.executables, 1); assert.equal(c.bom, 'present');
   assert.equal(r.signature.table_hash.consistency, true); assert.match(r.signature.signature, /unsigned/);

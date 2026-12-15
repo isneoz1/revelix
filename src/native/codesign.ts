@@ -69,7 +69,7 @@ function opusInfo(at: Asn1): { program?: string; url?: string } {
     if (!s) continue;
     // programName: SpcString ([0] BMPString, [1] IA5String); moreInfo: SpcLink ([0] URL as IA5String, [2] SpcString)
     const bmp = (q: Asn1) => { const v = Buffer.from(val(q)); return (v.length % 2 ? v.subarray(0, -1) : v).swap16().toString('utf16le'); };
-    if (k.tag === 0) out.program = (s.tag === 0 ? bmp(s) : val(s).toString('latin1')).replace(/\0+$/, '');
+    if (k.tag === 0) out.program = (s.tag === 0 ? bmp(s) : val(s).toString('latin1')).replace(/(?<!\0)\0+$/, '');
     else if (k.tag === 1) out.url = s.tag === 0 ? val(s).toString('latin1').trim() : s.tag === 2 && s.kids[0] ? (s.kids[0].tag === 0 ? bmp(s.kids[0]) : val(s.kids[0]).toString('latin1')) : undefined;
   }
   return out;
@@ -196,12 +196,12 @@ export function catalogInfo(cat: Buffer): CatalogInfo | null {
         const id = Buffer.from(val(m.kids[0]));
         let hash = id.length === 20 || id.length === 32 || id.length === 48 || id.length === 64 ? id.toString('hex') : '', name: string | undefined;
         // Old catalogs: identifier in UTF-16 hexadecimal, hash in SpcIndirectData; names in CAT_NAMEVALUE “File”
-        if (!hash) { const t = id.toString('utf16le').replace(/\0+$/, ''); if (/^[0-9A-Fa-f]{40,128}$/.test(t)) hash = t.toLowerCase(); }
+        if (!hash) { const t = id.toString('utf16le').replace(/(?<!\0)\0+$/, ''); if (/^[0-9A-Fa-f]{40,128}$/.test(t)) hash = t.toLowerCase(); }
         for (const at of m.kids[1]?.kids ?? []) {
           const o = at.kids[0]?.tag === 6 ? oidStr(at.kids[0]) : '', v = at.kids[1]?.kids[0];
           if (!v) continue;
           if (o === '1.3.6.1.4.1.311.2.1.4') { try { hash = Buffer.from(val(v.kids[1].kids[1])).toString('hex'); } catch { /* unreadable hash */ } }
-          if (o === '1.3.6.1.4.1.311.12.2.1') { try { const tag = Buffer.from(val(v.kids[0])).swap16().toString('utf16le'), value = Buffer.from(val(v.kids[2])).toString('utf16le').replace(/\0+$/, ''); if (/^file$/i.test(tag)) name = value; } catch { /* unreadable name */ } }
+          if (o === '1.3.6.1.4.1.311.12.2.1') { try { const tag = Buffer.from(val(v.kids[0])).swap16().toString('utf16le'), value = Buffer.from(val(v.kids[2])).toString('utf16le').replace(/(?<!\0)\0+$/, ''); if (/^file$/i.test(tag)) name = value; } catch { /* unreadable name */ } }
         }
         if (hash) members.push({ hash, ...(name ? { name } : {}) });
       }

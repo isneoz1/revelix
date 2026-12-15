@@ -1,18 +1,38 @@
 // Standalone data formats: NumPy, TensorFlow Lite, DICOM, EVT, .DS_Store, SQLite WAL, Java heap, RTF, e-mail, Palm/Kindle,
 // DjVu, Bluetooth HCI, snoop, Android vbmeta, Windows kernel dumps; headers of keys and of encrypted contents.
 import { createHash } from 'node:crypto';
-import { Bin, hex, human } from '../util/bin.ts';
+import { Bin, filetime, hex, human } from '../util/bin.ts';
 import { cutList, cutText, plural } from '../util/cut.ts';
 import { Fb } from './tables.ts';
 import { inflate } from '../archive/codecs.ts';
+import { stripTags } from '../util/xml.ts';
+
+/** The shape tuple of a NumPy header, as /'shape':\s*\(([^)]*)\)/ reads it, in linear time: the first "'shape': (" decides. */
+const npyShape = (h: string): string => { const m = /'shape':\s*\(/.exec(h); if (!m) return ''; const e = m.index + m[0].length, j = h.indexOf(')', e); return j < 0 ? '' : h.slice(e, j); };
 
 const L = (b: Buffer, o: number, n: number) => b.toString('latin1', o, Math.min(b.length, o + n));
 const clean = (s: string) => s.replace(/\0[\s\S]*$/, '').replace(/[\x00-\x08\x0b-\x1f]/g, ' ').trim();
 const iso = (ms: number) => { try { return new Date(ms).toISOString(); } catch { return String(ms); } };
 
 // ---------- Models ----------
+/** Structured type list of a NumPy header (“'descr': [(…), …]”): brackets matched in one pass, quoted names skipped. */
+function npyList(h: string): string | undefined {
+  const d = h.indexOf("'descr':");
+  if (d < 0) return undefined;
+  let i = d + 8;
+  while (i < h.length && /\s/.test(h[i])) i++;
+  if (h[i] !== '[') return undefined;
+  for (let k = i, depth = 0, q = ''; k < h.length; k++) {
+    const c = h[k];
+    if (q) { if (c === '\\') k++; else if (c === q) q = ''; continue; }
+    if (c === "'" || c === '"') q = c;
+    else if (c === '[') depth++;
+    else if (c === ']' && --depth === 0) return h.slice(i, k + 1);
+  }
+  return undefined;
+}
 export function npy(b: Buffer): any {
-  const v = b[6], hl = v === 1 ? b.readUInt16LE(8) : b.readUInt32LE(8), hs = v === 1 ? 10 : 12, h = b.toString('latin1', hs, hs + hl), descr = h.match(/'descr':\s*'([^']+)'/)?.[1] ?? h.match(/'descr':\s*(\[.*?\])\s*,\s*'fortran/)?.[1] ?? '', shape = (h.match(/'shape':\s*\(([^)]*)\)/)?.[1] ?? '').split(',').map((s) => s.trim()).filter(Boolean).map(Number), fortran = /'fortran_order':\s*True/.test(h), n = shape.reduce((a, c) => a * c, 1), p = hs + hl, m = descr.match(/^([<>|=])([a-zA-Z])(\d+)$/), out: any = { format: `NumPy ${v}.${b[7]}`, type: descr, shape: shape.join('×') || 'scalar', order: fortran ? 'Fortran' : 'C', values: n, bytes: b.length - p };
+  const v = b[6], hl = v === 1 ? b.readUInt16LE(8) : b.readUInt32LE(8), hs = v === 1 ? 10 : 12, h = b.toString('latin1', hs, hs + hl), descr = h.match(/'descr':\s*'([^']+)'/)?.[1] ?? npyList(h) ?? '', shape = npyShape(h).split(',').map((s) => s.trim()).filter(Boolean).map(Number), fortran = /'fortran_order':\s*True/.test(h), n = shape.reduce((a, c) => a * c, 1), p = hs + hl, m = descr.match(/^([<>|=])([a-zA-Z])(\d+)$/), out: any = { format: `NumPy ${v}.${b[7]}`, type: descr, shape: shape.join('×') || 'scalar', order: fortran ? 'Fortran' : 'C', values: n, bytes: b.length - p };
   if (m) {
     const le = m[1] !== '>', k = m[2], w = Number(m[3]), rd = (o: number): number => (k === 'f' ? (w === 8 ? (le ? b.readDoubleLE(o) : b.readDoubleBE(o)) : w === 4 ? (le ? b.readFloatLE(o) : b.readFloatBE(o)) : NaN) : k === 'b' ? b[o] : w > 6 ? Number(k === 'u' ? (le ? b.readBigUInt64LE(o) : b.readBigUInt64BE(o)) : le ? b.readBigInt64LE(o) : b.readBigInt64BE(o)) : k === 'u' ? (le ? b.readUIntLE(o, w) : b.readUIntBE(o, w)) : le ? b.readIntLE(o, w) : b.readIntBE(o, w));
     if ('fiub'.includes(k) && w <= 8) { let lo = Infinity, hi = -Infinity, sum = 0, c = 0; const lim = Math.min(n, 2_000_000, Math.floor((b.length - p) / w)); for (let i = 0; i < lim; i++) { const x = rd(p + i * w); if (Number.isNaN(x)) continue; if (x < lo) lo = x; if (x > hi) hi = x; sum += x; c++; } if (c) Object.assign(out, { min: lo, max: hi, mean: Number((sum / c).toPrecision(8)), first: Array.from({ length: Math.min(16, lim) }, (_, i) => rd(p + i * w)), ...(lim < n ? { note: `statistics on the first ${plural(lim, 'value')}` } : {}) }); }
@@ -26,8 +46,9 @@ const TFT = ['float32', 'float16', 'int32', 'uint8', 'int64', 'string', 'bool', 
 export function tflite(b: Buffer): any {
   const m = Fb.root(b), ops = m.tabs(1).map((o) => { const dep = o.i8(0), code = o.i32(3, 0), c = Math.max(dep, code); return { name: c === 32 ? `CUSTOM:${o.str(1)}` : TFL[c] ?? `op ${c}`, version: o.i32(2, 1) }; }), bufs = m.tabs(4), used: Record<string, number> = {}, tensors: any[] = [];
   let params = 0;
-  const subs = m.tabs(2).map((g, gi) => { const ts = g.tabs(0).map((t, i) => { const shape = t.ints(0), ty = TFT[t.i8(1)] ?? t.i8(1), bi = t.u32(2), sz = bufs[bi]?.vec(0).n ?? 0; if (sz) params += shape.reduce((a, c) => a * Math.max(1, c), 1); const r = { subgraph: gi, index: i, name: t.str(3), dims: shape.join('×'), type: ty, weight: sz || '' }; tensors.push(r); return r; }); const on = g.tabs(3).map((o) => { const k = ops[o.u32(0)]?.name ?? '?'; used[k] = (used[k] ?? 0) + 1; return k; }); const nm = (l: number[]) => l.map((i) => (ts[i] ? `${ts[i].name} ${ts[i].type}[${ts[i].dims}]` : String(i))); return { name: g.str(4), tensors: ts.length, entries: nm(g.ints(1)), outputs: nm(g.ints(2)), operations: on.length }; });
-  return { format: `TensorFlow Lite v${m.u32(0)}`, description: m.str(3), subgraphs: subs, operators: used, parameters: params, metadata: m.tabs(6).map((x) => x.str(0)), tensors: tensors.length, list: tensors };
+  const list: { name: string; type: string; inputs: string; outputs: string }[] = [];
+  const subs = m.tabs(2).map((g, gi) => { const ts = g.tabs(0).map((t, i) => { const shape = t.ints(0), ty = TFT[t.i8(1)] ?? t.i8(1), bi = t.u32(2), sz = bufs[bi]?.vec(0).n ?? 0; if (sz) params += shape.reduce((a, c) => a * Math.max(1, c), 1); const r = { subgraph: gi, index: i, name: t.str(3), dims: shape.join('×'), type: ty, weight: sz || '' }; tensors.push(r); return r; }); const on = g.tabs(3).map((o) => { const k = ops[o.u32(0)]?.name ?? '?', io = (n: number) => o.ints(n).filter((i) => i >= 0).map((i) => ts[i]?.name || String(i)).join(', '); used[k] = (used[k] ?? 0) + 1; list.push({ name: `${gi ? `${gi}.` : ''}#${list.length}`, type: k, inputs: io(1), outputs: io(2) }); return k; }); const nm = (l: number[]) => l.map((i) => (ts[i] ? `${ts[i].name} ${ts[i].type}[${ts[i].dims}]` : String(i))); return { name: g.str(4), tensors: ts.length, entries: nm(g.ints(1)), outputs: nm(g.ints(2)), operations: on.length }; });
+  return { format: `TensorFlow Lite v${m.u32(0)}`, description: m.str(3), subgraphs: subs, operators: used, parameters: params, metadata: m.tabs(6).map((x) => x.str(0)), tensors: tensors.length, list: tensors, ops: list };
 }
 
 // ---------- DICOM ----------
@@ -75,7 +96,7 @@ export function evt(b: Buffer, max = 1000): any {
   return { format: 'Windows event log (EVT)', events: total, list: out };
 }
 const BUG: Record<number, string> = { 0x0a: 'IRQL_NOT_LESS_OR_EQUAL', 0x1a: 'MEMORY_MANAGEMENT', 0x1e: 'KMODE_EXCEPTION_NOT_HANDLED', 0x3b: 'SYSTEM_SERVICE_EXCEPTION', 0x50: 'PAGE_FAULT_IN_NONPAGED_AREA', 0x7a: 'KERNEL_DATA_INPAGE_ERROR', 0x7b: 'INACCESSIBLE_BOOT_DEVICE', 0x7e: 'SYSTEM_THREAD_EXCEPTION_NOT_HANDLED', 0x7f: 'UNEXPECTED_KERNEL_MODE_TRAP', 0x8e: 'KERNEL_MODE_EXCEPTION_NOT_HANDLED', 0x9f: 'DRIVER_POWER_STATE_FAILURE', 0xa0: 'INTERNAL_POWER_ERROR', 0xc2: 'BAD_POOL_CALLER', 0xc4: 'DRIVER_VERIFIER_DETECTED_VIOLATION', 0xc5: 'DRIVER_CORRUPTED_EXPOOL', 0xd1: 'DRIVER_IRQL_NOT_LESS_OR_EQUAL', 0xef: 'CRITICAL_PROCESS_DIED', 0xf4: 'CRITICAL_OBJECT_TERMINATION', 0x116: 'VIDEO_TDR_FAILURE', 0x124: 'WHEA_UNCORRECTABLE_ERROR', 0x133: 'DPC_WATCHDOG_VIOLATION', 0x139: 'KERNEL_SECURITY_CHECK_FAILURE', 0x154: 'UNEXPECTED_STORE_EXCEPTION', 0xe2: 'MANUALLY_INITIATED_CRASH' };
-export function kernelDump(b: Buffer): any { const w = L(b, 0, 8) === 'PAGEDU64', u = (o: number) => b.readUInt32LE(o), q = (o: number) => '0x' + b.readBigUInt64LE(o).toString(16), code = w ? u(0x38) : u(0x28), T: Record<number, string> = { 1: 'complete', 2: 'kernel', 3: 'header', 4: 'small (triage)', 5: 'full, by ranges', 6: 'kernel, by ranges' }, ft = Number(b.readBigUInt64LE(w ? 0xfa8 : 0xfc0)); return { format: `${w ? 64 : 32}-bit Windows memory dump`, system: `${u(8)}.${u(12)}`, machine: ({ 0x14c: 'x86', 0x8664: 'x64', 0xaa64: 'ARM64' } as any)[u(w ? 0x30 : 0x20)] ?? hex(u(w ? 0x30 : 0x20)), processors: u(w ? 0x34 : 0x24), exit_code: `${hex(code)} ${BUG[code] ?? ''}`.trim(), parameters: w ? [0x40, 0x48, 0x50, 0x58].map(q) : [0x2c, 0x30, 0x34, 0x38].map((o) => hex(u(o))), kind: T[u(w ? 0xf98 : 0xf88)] ?? u(w ? 0xf98 : 0xf88), directory_base: w ? q(0x10) : hex(u(0x10)), modules: w ? q(0x20) : hex(u(0x18)), date: ft ? iso(ft / 10000 - 11644473600000) : undefined }; }
+export function kernelDump(b: Buffer): any { const w = L(b, 0, 8) === 'PAGEDU64', u = (o: number) => b.readUInt32LE(o), q = (o: number) => '0x' + b.readBigUInt64LE(o).toString(16), code = w ? u(0x38) : u(0x28), T: Record<number, string> = { 1: 'complete', 2: 'kernel', 3: 'header', 4: 'small (triage)', 5: 'full, by ranges', 6: 'kernel, by ranges' }, ft = Number(b.readBigUInt64LE(w ? 0xfa8 : 0xfc0)); return { format: `${w ? 64 : 32}-bit Windows memory dump`, system: `${u(8)}.${u(12)}`, machine: ({ 0x14c: 'x86', 0x8664: 'x64', 0xaa64: 'ARM64' } as any)[u(w ? 0x30 : 0x20)] ?? hex(u(w ? 0x30 : 0x20)), processors: u(w ? 0x34 : 0x24), exit_code: `${hex(code)} ${BUG[code] ?? ''}`.trim(), parameters: w ? [0x40, 0x48, 0x50, 0x58].map(q) : [0x2c, 0x30, 0x34, 0x38].map((o) => hex(u(o))), kind: T[u(w ? 0xf98 : 0xf88)] ?? u(w ? 0xf98 : 0xf88), directory_base: w ? q(0x10) : hex(u(0x10)), modules: w ? q(0x20) : hex(u(0x18)), date: ft ? filetime(b.readBigUInt64LE(w ? 0xfa8 : 0xfc0)) : undefined }; }
 
 // ---------- macOS ----------
 export function dsStore(b: Buffer): any {
@@ -169,30 +190,6 @@ export function rtf(b: Buffer): { info: any; objects: { name: string; data: Buff
   if (!/^\{\\rtf1/.test(s)) alerts.push('unusual RTF signature');
   return { info: { format: 'RTF', ...info, created: date('creatim'), modified: date('revtim'), printed: date('printim'), generator: s.match(/\\\*\\generator ([^;{}]+)/)?.[1], objects: objects.map((o) => ({ name: o.name, class: o.cls, size: o.data.length })), images: pics.length, fields: [...s.matchAll(/\\fldinst\s*\{?([^{}]*)/g)].map((m) => m[1].replace(/\\[a-z]+\d* ?/g, '').trim()).filter(Boolean), concerns: alerts, text: cutText(text, 50_000) }, objects };
 }
-const qp = (s: string) => s.replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/gi, (_m, h) => String.fromCharCode(parseInt(h, 16)));
-const words = (s: string) => s.replace(/=\?([^?]+)\?([bq])\?([^?]*)\?=\s*/gi, (_m, cs, e, t) => { const d = e.toLowerCase() === 'b' ? Buffer.from(t, 'base64') : Buffer.from(qp(t.replace(/_/g, ' ')), 'latin1'); return /utf-?8/i.test(cs) ? d.toString('utf8') : d.toString('latin1'); });
-export interface MailPart { name: string; type: string; data: Buffer; headers: Map<string, string> }
-export function mail(b: Buffer): { headers: [string, string][]; parts: MailPart[] } {
-  const parse = (s: string): { h: [string, string][]; body: string } => { const m = s.match(/\r?\n\r?\n/), e = m ? m.index! : s.length; return { h: s.slice(0, e).replace(/\r?\n[ \t]+/g, ' ').split(/\r?\n/).map((l) => { const i = l.indexOf(':'); return [l.slice(0, i).trim(), words(l.slice(i + 1).trim())] as [string, string]; }).filter((x) => x[0]), body: s.slice(e + (m?.[0].length ?? 0)) }; };
-  const parts: MailPart[] = [], top = parse(b.toString('latin1'));
-  const rec = (h: [string, string][], body: string, d: number): void => {
-    const H = new Map(h.map(([k, v]) => [k.toLowerCase(), v])), ct = H.get('content-type') ?? 'text/plain', bd = ct.match(/boundary="?([^";]+)"?/i)?.[1];
-    if (/^multipart\//i.test(ct) && bd && d < 20) { for (const p of body.split(`--${bd}`).slice(1)) { if (p.startsWith('--')) break; const q = parse(p.replace(/^\r?\n/, '')); rec(q.h, q.body, d + 1); } return; }
-    const enc = (H.get('content-transfer-encoding') ?? '').toLowerCase(), data = enc === 'base64' ? Buffer.from(body.replace(/[^A-Za-z0-9+/=]/g, ''), 'base64') : enc === 'quoted-printable' ? Buffer.from(qp(body), 'latin1') : Buffer.from(body, 'latin1'), name = words(((H.get('content-disposition') ?? '') + ';' + ct).match(/(?:file)?name\*?="?([^";]+)"?/i)?.[1] ?? '').replace(/^utf-8''/i, '');
-    if (/^message\/rfc822/i.test(ct) && d < 20) { const q = parse(data.toString('latin1')); rec(q.h, q.body, d + 1); return; }
-    parts.push({ name, type: ct.split(';')[0].trim(), data, headers: H });
-  };
-  rec(top.h, top.body, 0);
-  return { headers: top.h, parts };
-}
-export function mailInfo(b: Buffer): any {
-  const m = mail(b), g = (k: string) => m.headers.filter(([n]) => n.toLowerCase() === k).map(([, v]) => v), txt = m.parts.filter((p) => /^text\//.test(p.type) && !p.name).map((p) => p.data.toString('utf8')), urls = [...new Set(txt.join('\n').match(/https?:\/\/[^\s"'<>)]+/g) ?? [])], from = g('from')[0] ?? '', rp = g('return-path')[0] ?? '', rt = g('reply-to')[0] ?? '', dom = (s: string) => s.match(/@([\w.-]+)/)?.[1]?.toLowerCase(), alerts: string[] = [];
-  if (rp && dom(rp) && dom(from) && dom(rp) !== dom(from)) alerts.push(`Return-Path (${dom(rp)}) differs from the sender (${dom(from)})`);
-  if (rt && dom(rt) !== dom(from)) alerts.push(`Reply-To (${dom(rt)}) differs from the sender (${dom(from)})`);
-  for (const a of g('authentication-results')) for (const k of a.match(/(spf|dkim|dmarc)=\w+/g) ?? []) if (!/=(pass|none)$/.test(k)) alerts.push(k);
-  for (const h of txt.join('\n').matchAll(/<a[^>]+href="(https?:\/\/([^/"]+)[^"]*)"[^>]*>\s*(https?:\/\/([^/<\s]+))/gi)) if (h[2].toLowerCase() !== h[4].toLowerCase()) alerts.push(`link displayed as ${h[4]} but leading to ${h[2]}`);
-  return { format: 'E-mail message', de: from, a: g('to')[0], cc: g('cc')[0], subject: g('subject')[0], date: g('date')[0], identifier: g('message-id')[0], client: g('x-mailer')[0] ?? g('user-agent')[0], path: g('received').map((r) => cutText(r.replace(/\s+/g, ' '), 500)), authentication: g('authentication-results'), signature_dkim: g('dkim-signature').map((d) => `${d.match(/\bd=([^;]+)/)?.[1]} (${d.match(/\bs=([^;]+)/)?.[1]})`), parts: m.parts.map((p, i) => ({ n: i + 1, type: p.type, name: p.name, size: p.data.length, sha256: p.name ? createHash('sha256').update(p.data).digest('hex') : '' })), links: cutList(urls, 500), concerns: alerts, text: cutText((txt.find((t) => t) ?? '').replace(/<style[\s\S]*?<\/style>|<[^>]+>/g, ' ').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*\n\s*/g, '\n\n'), 50_000) };
-}
 /** Palm / Kindle books (MOBI, AZW). */
 export function palmRecords(b: Buffer): { name: string; type: string; recs: Buffer[] } { const n = b.readUInt16BE(76), off = Array.from({ length: n }, (_, i) => b.readUInt32BE(78 + i * 8)); return { name: clean(L(b, 0, 32)), type: L(b, 60, 8), recs: off.map((o, i) => b.subarray(o, off[i + 1] ?? b.length)) }; }
 function palmDoc(d: Buffer): Buffer { const o: number[] = []; for (let p = 0; p < d.length;) { const c = d[p++]; if (c >= 1 && c <= 8) { for (let i = 0; i < c; i++) o.push(d[p++]); } else if (c < 0x80) o.push(c); else if (c >= 0xc0) o.push(0x20, c ^ 0x80); else { const w = (c << 8) | d[p++], dist = (w & 0x3fff) >> 3, n = (w & 7) + 3; for (let i = 0; i < n; i++) o.push(o[o.length - dist] ?? 0x20); } } return Buffer.from(o); }
@@ -201,7 +198,7 @@ export function mobi(b: Buffer): any {
   if (p.type === 'BOOKMOBI' || p.type === 'TEXtREAd') {
     const comp = r.readUInt16BE(0), nt = r.readUInt16BE(8), enc = r.readUInt16BE(12); Object.assign(out, { compression: ({ 1: 'none', 2: 'PalmDOC', 17480: 'HUFF/CDIC' } as any)[comp] ?? comp, length: r.readUInt32BE(4), protection: enc ? `encrypted (type ${enc})` : 'none' });
     if (L(r, 16, 4) === 'MOBI') { const hl = r.readUInt32BE(20), to = r.readUInt32BE(84), tl = r.readUInt32BE(88); Object.assign(out, { version: r.readUInt32BE(36), title: r.toString('utf8', to, to + tl), encoding: r.readUInt32BE(28) }); if (r.readUInt32BE(128) & 0x40) { let q = 16 + hl; if (L(r, q, 4) === 'EXTH') { const n = r.readUInt32BE(q + 8); q += 12; const E: Record<number, string> = { 100: 'author', 101: 'publisher', 103: 'description', 104: 'isbn', 105: 'subject', 106: 'date', 108: 'contributor', 109: 'rights', 112: 'source', 113: 'asin', 503: 'full_title', 524: 'language', 535: 'software' }; for (let i = 0; i < n && q + 8 <= r.length; i++) { const t = r.readUInt32BE(q), l = r.readUInt32BE(q + 4); if (E[t]) out[E[t]] = cutText(r.toString('utf8', q + 8, q + l), 2000); q += l; } } } }
-    if (!enc && (comp === 1 || comp === 2)) { const t = Buffer.concat(p.recs.slice(1, 1 + Math.min(nt, 8)).map((x) => (comp === 2 ? palmDoc(x) : x))); out.excerpt = cutText(t.toString(out.encoding === 65001 ? 'utf8' : 'latin1').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '), 3000); }
+    if (!enc && (comp === 1 || comp === 2)) { const t = Buffer.concat(p.recs.slice(1, 1 + Math.min(nt, 8)).map((x) => (comp === 2 ? palmDoc(x) : x))); out.excerpt = cutText(stripTags(t.toString(out.encoding === 65001 ? 'utf8' : 'latin1')).replace(/\s+/g, ' '), 3000); }
   }
   return out;
 }
@@ -254,7 +251,7 @@ export function vbmeta(b: Buffer): any {
 
 // ---------- Keys and encrypted contents: headers only ----------
 const ssh = (d: Buffer): { type: string; fields: Buffer[] } => { const f: Buffer[] = []; for (let p = 0; p + 4 <= d.length;) { const n = d.readUInt32BE(p); if (p + 4 + n > d.length) break; f.push(d.subarray(p + 4, p + 4 + n)); p += 4 + n; } return { type: f[0]?.toString() ?? '', fields: f }; };
-const sshDesc = (d: Buffer): any => { const s = ssh(d), bits = (x?: Buffer) => (x ? (x.length - (x[0] === 0 ? 1 : 0)) * 8 : undefined); return { type: s.type, bits: /rsa/.test(s.type) ? bits(s.fields[2]) : /dss/.test(s.type) ? bits(s.fields[1]) : /ed25519/.test(s.type) ? 256 : /nistp(\d+)/.exec(s.type)?.[1], fingerprint: 'SHA256:' + createHash('sha256').update(d).digest('base64').replace(/=+$/, ''), md5: createHash('md5').update(d).digest('hex').replace(/(..)(?!$)/g, '$1:') }; };
+const sshDesc = (d: Buffer): any => { const s = ssh(d), bits = (x?: Buffer) => (x ? (x.length - (x[0] === 0 ? 1 : 0)) * 8 : undefined); return { type: s.type, bits: /rsa/.test(s.type) ? bits(s.fields[2]) : /dss/.test(s.type) ? bits(s.fields[1]) : /ed25519/.test(s.type) ? 256 : /nistp(\d+)/.exec(s.type)?.[1], fingerprint: 'SHA256:' + createHash('sha256').update(d).digest('base64').replace(/(?<!=)=+$/, ''), md5: createHash('md5').update(d).digest('hex').replace(/(..)(?!$)/g, '$1:') }; };
 export function keyFile(b: Buffer, type: string): any | null {
   const t = b.toString('utf8');
   switch (type) {
@@ -265,7 +262,7 @@ export function keyFile(b: Buffer, type: string): any | null {
     case 'kdbx': { const out: any = { format: `KeePass ${b.readUInt16LE(10)}.${b.readUInt16LE(8)}`, fields: {} }, v4 = b.readUInt16LE(10) >= 4, C: Record<string, string> = { '31c1f2e6bf714350be5805216afc5aff': 'AES-256', 'd6038a2b8b6f4cb5a524339a31dbb59a': 'ChaCha20', 'ad68f29f576f4bb9a36ad47af965346c': 'Twofish' }; for (let p = 12; p + 3 <= b.length;) { const id = b[p], n = v4 ? b.readUInt32LE(p + 1) : b.readUInt16LE(p + 1), d = b.subarray(p + (v4 ? 5 : 3), p + (v4 ? 5 : 3) + n); if (id === 2) out.encryption = C[d.toString('hex')] ?? d.toString('hex'); else if (id === 3) out.compression = d.readUInt32LE(0) ? 'gzip' : 'none'; else if (id === 6) out.rounds = Number(d.readBigUInt64LE(0)); else if (id === 11) { let q = 2; const kd: any = {}; while (q < d.length && d[q]) { const ty = d[q], kl = d.readUInt32LE(q + 1), k = L(d, q + 5, kl), vl = d.readUInt32LE(q + 5 + kl), v = d.subarray(q + 9 + kl, q + 9 + kl + vl); kd[k] = ty === 4 || ty === 12 ? v.readUInt32LE(0) : ty === 5 || ty === 13 ? Number(v.readBigUInt64LE(0)) : ty === 0x42 ? v.toString('hex') : v.toString(); q += 9 + kl + vl; } out.derivation = ({ ef636ddf8c29444b91f7a9a403e30a0c: 'Argon2d', '9e298b1956db4773b23dfc3ec6f0a1e6': 'Argon2id', c9d9f39a628a4460bf740d08c18a4fea: 'AES-KDF' } as any)[kd.$UUID] ?? kd.$UUID; Object.assign(out, { memory_bytes: kd.M, iterations: kd.I ?? kd.R, parallelism: kd.P }); } p += (v4 ? 5 : 3) + n; if (!id) break; } delete out.fields; return out; }
     case 'kdb': return { format: 'KeePass 1', encryption: b.readUInt32LE(8) & 2 ? 'AES-256' : 'Twofish', version: hex(b.readUInt32LE(12)), groups: b.readUInt32LE(48), entries: b.readUInt32LE(52), rounds: b.readUInt32LE(120) };
     case 'luks': { const v = b.readUInt16BE(6); if (v === 1) return { format: 'LUKS 1', encryption: `${clean(L(b, 8, 32))}-${clean(L(b, 40, 32))}`, hash: clean(L(b, 72, 32)), data_at: b.readUInt32BE(104) * 512, key_bits: b.readUInt32BE(108) * 8, iterations: b.readUInt32BE(164), uuid: clean(L(b, 168, 40)), locations: Array.from({ length: 8 }, (_, i) => ({ n: i, state: b.readUInt32BE(208 + i * 48) === 0x00ac71f3 ? 'active' : 'free', iterations: b.readUInt32BE(212 + i * 48) })) }; const n = Number(b.readBigUInt64BE(8)), j = JSON.parse(clean(b.toString('utf8', 4096, Math.min(b.length, n)))); return { format: 'LUKS 2', label: clean(L(b, 24, 48)), uuid: clean(L(b, 168, 40)), sequence: Number(b.readBigUInt64BE(16)), segments: Object.values<any>(j.segments ?? {}).map((s) => ({ type: s.type, position: s.offset, encryption: s.encryption, sector: s.sector_size, integrity: s.integrity?.type })), locations: Object.entries<any>(j.keyslots ?? {}).map(([k, s]) => ({ n: k, key_bits: s.key_size * 8, key_derivation: s.kdf?.type, memory_kib: s.kdf?.memory, time: s.kdf?.time ?? s.kdf?.iterations, zone: s.area?.encryption })), tokens: Object.values<any>(j.tokens ?? {}).map((x) => x.type) }; }
-    case 'bitlocker': { const o = [176, 184, 192].map((x) => Number(b.readBigUInt64LE(x))), m = o.find((x) => x > 0 && x + 112 < b.length && L(b, x, 8) === '-FVE-FS-'), P: Record<number, string> = { 0: 'clear key', 0x100: 'TPM', 0x200: 'startup key', 0x500: 'TPM + PIN', 0x800: 'recovery password', 0x2000: 'password' }, out: any = { format: 'BitLocker', positions: o.map((x) => '0x' + x.toString(16)) }; if (m !== undefined) { const h = m + 64, n = b.readUInt32LE(h); out.identifier = new Bin(b).guid(h + 16); out.encryption = ({ 0x8000: 'AES-CBC 128 + diffuser', 0x8001: 'AES-CBC 256 + diffuser', 0x8002: 'AES-CBC 128', 0x8003: 'AES-CBC 256', 0x8004: 'AES-XTS 128', 0x8005: 'AES-XTS 256' } as any)[b.readUInt16LE(h + 36)] ?? hex(b.readUInt16LE(h + 36)); out.created = iso(Number(b.readBigUInt64LE(h + 40)) / 10000 - 11644473600000); out.protectors = []; for (let p = h + 48; p + 8 <= h + n;) { const z = b.readUInt16LE(p), ty = b.readUInt16LE(p + 4); if (z < 8) break; if (b.readUInt16LE(p + 2) === 2 && ty === 8) out.protectors.push(P[b.readUInt16LE(p + 34)] ?? hex(b.readUInt16LE(p + 34))); else if (b.readUInt16LE(p + 2) === 7) out.description = b.toString('utf16le', p + 8, p + z).replace(/\0+$/, ''); p += z; } } return out; }
+    case 'bitlocker': { const o = [176, 184, 192].map((x) => Number(b.readBigUInt64LE(x))), m = o.find((x) => x > 0 && x + 112 < b.length && L(b, x, 8) === '-FVE-FS-'), P: Record<number, string> = { 0: 'clear key', 0x100: 'TPM', 0x200: 'startup key', 0x500: 'TPM + PIN', 0x800: 'recovery password', 0x2000: 'password' }, out: any = { format: 'BitLocker', positions: o.map((x) => '0x' + x.toString(16)) }; if (m !== undefined) { const h = m + 64, n = b.readUInt32LE(h); out.identifier = new Bin(b).guid(h + 16); out.encryption = ({ 0x8000: 'AES-CBC 128 + diffuser', 0x8001: 'AES-CBC 256 + diffuser', 0x8002: 'AES-CBC 128', 0x8003: 'AES-CBC 256', 0x8004: 'AES-XTS 128', 0x8005: 'AES-XTS 256' } as any)[b.readUInt16LE(h + 36)] ?? hex(b.readUInt16LE(h + 36)); out.created = filetime(b.readBigUInt64LE(h + 40)); out.protectors = []; for (let p = h + 48; p + 8 <= h + n;) { const z = b.readUInt16LE(p), ty = b.readUInt16LE(p + 4); if (z < 8) break; if (b.readUInt16LE(p + 2) === 2 && ty === 8) out.protectors.push(P[b.readUInt16LE(p + 34)] ?? hex(b.readUInt16LE(p + 34))); else if (b.readUInt16LE(p + 2) === 7) out.description = b.toString('utf16le', p + 8, p + z).replace(/(?<!\0)\0+$/, ''); p += z; } } return out; }
     case 'age': return { format: 'age', recipients: [...t.matchAll(/^-> (\S+)(.*)$/gm)].map((m) => `${m[1]}${m[1] === 'scrypt' ? ` (factor 2^${m[2].trim().split(' ')[1]})` : ''}`) };
     case 'openssl': return { format: 'OpenSSL enc', salt: b.toString('hex', 8, 16), encrypted_bytes: b.length - 16, block_16: (b.length - 16) % 16 === 0 ? 'yes (AES-CBC compatible)' : 'no (stream mode)' };
     case 'pgp': return pgp(b);
@@ -274,10 +271,25 @@ export function keyFile(b: Buffer, type: string): any | null {
   }
   return null;
 }
+/**
+ * Base64 body of an ASCII-armored PGP block: after the headers (up to the first blank line), up to the first
+ * “-----END” preceded by an optional checksum line (“=XXXX”). The first well-formed “-----BEGIN PGP …-----” counts (when
+ * its block has no body, a later one has none either). Forward scans only.
+ */
+function armorBody(t: string): string {
+  const head = /-----BEGIN PGP [A-Z ]+-----/.exec(t), h = head ? head.index + head[0].length : 0, blank = head ? /\r?\n\r?\n/.exec(t.slice(h)) : null;
+  if (!head || !blank) return '';
+  const from = h + blank.index + blank[0].length;
+  for (let e = t.indexOf('-----END', from); e >= 0; e = t.indexOf('-----END', e + 8)) {
+    const w = Math.max(from, e - 12), m = /\r?\n=?[A-Za-z0-9+/]{0,5}\r?\n?$/.exec(t.slice(w, e));
+    if (m) return t.slice(from, w + m.index);
+  }
+  return '';
+}
 function pgp(raw: Buffer): any {
   let b = raw;
   const t = raw.toString('latin1');
-  if (/^-----BEGIN PGP/.test(t)) { const m = t.match(/-----BEGIN PGP ([A-Z ]+)-----[\s\S]*?\r?\n\r?\n([\s\S]*?)\r?\n=?[A-Za-z0-9+/]{0,5}\r?\n?-----END/); b = Buffer.from((m?.[2] ?? '').replace(/\s/g, ''), 'base64'); }
+  if (/^-----BEGIN PGP/.test(t)) b = Buffer.from(armorBody(t).replace(/\s/g, ''), 'base64');
   const T: Record<number, string> = { 1: 'encrypted session key', 2: 'signature', 3: 'session key (password)', 4: 'one-pass signature', 5: 'secret key', 6: 'public key', 7: 'secret subkey', 8: 'compressed data', 9: 'encrypted data', 11: 'literal data', 13: 'identity', 14: 'public subkey', 17: 'attribute', 18: 'encrypted data (integrity)', 19: 'checksum', 20: 'encrypted data (AEAD)' }, A: Record<number, string> = { 1: 'RSA', 2: 'RSA', 3: 'RSA', 16: 'ElGamal', 17: 'DSA', 18: 'ECDH', 19: 'ECDSA', 22: 'EdDSA', 25: 'X25519', 27: 'Ed25519' }, H: Record<number, string> = { 1: 'MD5', 2: 'SHA-1', 3: 'RIPEMD160', 8: 'SHA-256', 9: 'SHA-384', 10: 'SHA-512', 11: 'SHA-224' }, out: any[] = [];
   for (let p = 0; p < b.length && out.length < 2000;) {
     const c = b[p++]; if (!(c & 0x80)) break;

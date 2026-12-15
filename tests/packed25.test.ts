@@ -236,13 +236,13 @@ test('compiled AutoHotkey: script, generation from #Requires, compiler, commands
 
 // ---------- WiX Burn ----------
 test('WiX Burn: .wixburn section, containers, manifest, contents under their real names and without duplicates', () => {
-  const manifest = Buffer.from('<BurnManifest><UX><Payload Id="ba" FilePath="ba.dll" SourcePath="u0" /></UX><Registration Id="{1}" ExecutableName="setup.exe" PerMachine="yes" Version="1.2.3"><Arp DisplayName="Revelix Test" Publisher="Revelix" /></Registration><Chain><MsiPackage Id="core" Version="1.0.0" ProductCode="{2}" Vital="yes" Permanent="no" InstallCondition="VersionNT64" /></Chain><Payload Id="p1" FilePath="core.msi" FileSize="5" SourcePath="a0" Container="WixAttachedContainer" Packaging="embedded" Hash="abcd" /></BurnManifest>');
+  const manifest = Buffer.from('<BurnManifest><UX><Payload Id="ba" FilePath="ba.dll" SourcePath="u0" /></UX><Registration Id="{1}" ExecutableName="setup.exe" PerMachine="yes" Version="1.2.3"><Arp DisplayName="Opsis Test" Publisher="Opsis" /></Registration><Chain><MsiPackage Id="core" Version="1.0.0" ProductCode="{2}" Vital="yes" Permanent="no" InstallCondition="VersionNT64" /></Chain><Payload Id="p1" FilePath="core.msi" FileSize="5" SourcePath="a0" Container="WixAttachedContainer" Packaging="embedded" Hash="abcd" /></BurnManifest>');
   const b = Buffer.alloc(1024 + 100 + 50);
   cat(u32(0x00f14300), u32(2), Buffer.from('00112233445566778899aabbccddeeff', 'hex'), u32(1024), u32(0), u32(0), u32(0), u32(1), u32(2), u32(100), u32(50)).copy(b, 512);
   const pe: any = { sections: [{ name: '.wixburn', raw: 512, rsize: 56 }], resources: [] };
   const p = burnBundle(b, pe, (d) => (d.length === 100 ? [{ path: '0', size: manifest.length, read: () => manifest }, { path: 'u0', size: 4, read: () => Buffer.from('BA!!') }] : [{ path: 'a0', size: 5, read: () => Buffer.from('MSI!!') }]))!;
   assert.equal(p.kind, 'WiX Burn'); assert.equal(p.info.bundle, '{33221100-5544-7766-8899-AABBCCDDEEFF}');
-  assert.equal(p.info.registration.name, 'Revelix Test'); assert.equal(p.info.packages[0].type, 'Msi'); assert.equal(p.info.packages[0].condition, 'VersionNT64');
+  assert.equal(p.info.registration.name, 'Opsis Test'); assert.equal(p.info.packages[0].type, 'Msi'); assert.equal(p.info.packages[0].condition, 'VersionNT64');
   assert.deepEqual(p.files.map((f) => f.path), ['burn-manifest.xml', 'interface/ba.dll', 'payloads/core.msi']);
   assert.deepEqual(p.anomalies, []); sizesMatch(p.files);
 });
@@ -314,7 +314,7 @@ test('PS2EXE: script, embedded files and their drop path, visible options; origi
 
 // ---------- EMF / WMF ----------
 test('EMF: header, description, EMF+, end record, bytes after the end', () => {
-  const desc = Buffer.from('Revelix\u0000Test\u0000\u0000\u0000\u0000', 'utf16le'), hsize = 108 + desc.length; // records are multiples of 4 bytes
+  const desc = Buffer.from('Opsis\u0000Test\u0000\u0000\u0000\u0000', 'utf16le'), hsize = 108 + desc.length; // records are multiples of 4 bytes
   const h = Buffer.alloc(hsize);
   h.writeUInt32LE(1, 0); h.writeUInt32LE(hsize, 4); h.writeInt32LE(10, 16); h.writeInt32LE(10, 20); h.write(' EMF', 40, 'latin1'); h.writeUInt32LE(0x10000, 44);
   h.writeUInt32LE(3, 52); h.writeUInt16LE(1, 56); h.writeUInt32LE(desc.length / 2, 60); h.writeUInt32LE(108, 64); h.writeInt32LE(1920, 72); h.writeInt32LE(1080, 76); h.writeInt32LE(508, 80); h.writeInt32LE(286, 84);
@@ -324,7 +324,7 @@ test('EMF: header, description, EMF+, end record, bytes after the end', () => {
   const b = cat(h, comment, eof, 'XTRA');
   assert.equal(identify(b, 'x.emf').type, 'emf');
   const r = structured(b, 'emf', 'x.emf');
-  assert.equal(r.records_read, 3); assert.equal(r.emf_plus_comments, 1); assert.deepEqual(r.description, ['Revelix', 'Test']);
+  assert.equal(r.records_read, 3); assert.equal(r.emf_plus_comments, 1); assert.deepEqual(r.description, ['Opsis', 'Test']);
   assert.deepEqual(r.by_type, { HEADER: 1, COMMENT: 1, EOF: 1 }); assert.equal(r.bytes_after_end, 4);
 });
 test('WMF: placeable header (checksum) and SETABORTPROC escape flagged', () => {
@@ -447,7 +447,7 @@ function innoBlock(data: Buffer, stored64: boolean): Buffer {
 const innoStr = (s: string, wide = true) => { const x = Buffer.from(s, wide ? 'utf16le' : 'latin1'); return cat(u32(x.length), x); };
 test('Inno Setup 6.7: launch table revision 2 (CRC), encryption header, segmented block, application, counters, [Code]', () => {
   const L = INNO_LAYOUTS['6.7.0'];
-  const values: Record<string, string> = { AppName: 'Revelix Test', AppVersion: '1.2.3', AppPublisher: 'Revelix', AppPublisherURL: 'https://example.invalid/', DefaultDirName: '{autopf}\\Test' };
+  const values: Record<string, string> = { AppName: 'Opsis Test', AppVersion: '1.2.3', AppPublisher: 'Opsis', AppPublisherURL: 'https://example.invalid/', DefaultDirName: '{autopf}\\Test' };
   const ifps = cat('IFPS', u32(23), u32(3), u32(2), u32(0), u32(0), u32(0), 'INITIALIZESETUP\0EXEC\0dll:urlmon.dll\0URLDownloadToFileW\0', Buffer.from('https://example.invalid/payload.bin', 'utf16le'));
   const ansi: Record<string, Buffer> = { LicenseText: Buffer.from('{\\rtf1 License}'), InfoBeforeText: Buffer.alloc(0), InfoAfterText: Buffer.alloc(0), CompiledCodeText: ifps };
   const header = cat(...L.strings.map((f) => innoStr(values[f] ?? '')), ...L.ansi.map((f) => cat(u32(ansi[f].length), ansi[f])), ...L.counts.map((c, k) => i32(c === 'NumFileEntries' ? 42 : k)));

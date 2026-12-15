@@ -13,7 +13,7 @@ export function nibArchive(d: Uint8Array): { objects: { cls: string; values: [st
   p = ok;
   const keys = Array.from({ length: nk }, () => { const n = vi(), s = Buffer.from(d.buffer, d.byteOffset + p, n).toString('utf8'); p += n; return s; });
   p = oc;
-  const classes = Array.from({ length: nc }, () => { const n = vi(), ex = vi(); p += ex * 4; const s = Buffer.from(d.buffer, d.byteOffset + p, n).toString('utf8').replace(/\0+$/, ''); p += n; return s; });
+  const classes = Array.from({ length: nc }, () => { const n = vi(), ex = vi(); p += ex * 4; const s = Buffer.from(d.buffer, d.byteOffset + p, n).toString('utf8').replace(/(?<!\0)\0+$/, ''); p += n; return s; });
   p = ov;
   const values: [string, any][] = Array.from({ length: nv }, () => {
     const k = keys[vi()], t = b.u8(p++);
@@ -91,7 +91,7 @@ export function bomStore(d: Uint8Array): { vars: Map<string, number>; block: (i:
   return { vars, block, tree };
 }
 export function assetsCar(d: Uint8Array): any {
-  const s = bomStore(d), txt = (u: Uint8Array) => Buffer.from(u.buffer, u.byteOffset, u.length).toString('utf8').replace(/\0+$/, ''), out: any = { format: 'Assets.car', blocks: [...s.vars.keys()] };
+  const s = bomStore(d), txt = (u: Uint8Array) => Buffer.from(u.buffer, u.byteOffset, u.length).toString('utf8').replace(/(?<!\0)\0+$/, ''), out: any = { format: 'Assets.car', blocks: [...s.vars.keys()] };
   const hi = s.vars.get('CARHEADER');
   if (hi === undefined) return { format: 'BOM (file list of an Apple package)', blocks: [...s.vars.keys()], files: cutList(bomPaths(s), 20000) };
   const h = new Bin(s.block(hi)), kf = s.vars.get('KEYFORMAT'), names = new Map<number, string>();
@@ -111,4 +111,4 @@ export function assetsCar(d: Uint8Array): any {
   out.total = out.images.length;
   return out;
 }
-function bomPaths(s: ReturnType<typeof bomStore>): string[] { const nodes = new Map<number, { n: string; p: number }>(); for (const { k, v } of s.tree('Paths')) { const kb = new Bin(k, false), vb = new Bin(v, false); nodes.set(vb.u32(0), { p: kb.u32(0), n: Buffer.from(k.buffer, k.byteOffset + 4, k.length - 4).toString('utf8').replace(/\0+$/, '') }); } const full = (i: number, d = 0): string => { const x = nodes.get(i); return !x || d > 64 ? '' : `${x.p ? full(x.p, d + 1) + '/' : ''}${x.n}`; }; return [...nodes.keys()].map((i) => full(i)).sort(); }
+function bomPaths(s: ReturnType<typeof bomStore>): string[] { const nodes = new Map<number, { n: string; p: number }>(); for (const { k, v } of s.tree('Paths')) { const kb = new Bin(k, false), vb = new Bin(v, false); nodes.set(vb.u32(0), { p: kb.u32(0), n: Buffer.from(k.buffer, k.byteOffset + 4, k.length - 4).toString('utf8').replace(/(?<!\0)\0+$/, '') }); } const full = (i: number, d = 0): string => { const x = nodes.get(i); return !x || d > 64 ? '' : `${x.p ? full(x.p, d + 1) + '/' : ''}${x.n}`; }; return [...nodes.keys()].map((i) => full(i)).sort(); }

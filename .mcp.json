@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "revelix": {
+    "opsis": {
       "command": "node",
-      "args": ["bin/revelix.mjs", "mcp"]
+      "args": ["bin/opsis.mjs", "mcp"]
     }
   }
 }

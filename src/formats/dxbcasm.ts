@@ -14,7 +14,7 @@ function find(b: Buffer): string | null {
 }
 function asm(b: Buffer): string {
   const W = (i: number) => b.readUInt32LE(i * 4), v = W(0), end = Math.min(W(1), b.length >> 2), out: string[] = [`${PROF[v >>> 16] ?? `type${v >>> 16}`}_${(v >> 4) & 15}_${v & 15}`], sm51 = (v & 0xff) >= 0x51;
-  const f32 = (x: number) => { const t = Buffer.alloc(4); t.writeUInt32LE(x >>> 0); const q = t.readFloatLE(0); return Number.isFinite(q) ? (Math.abs(q) > 1e-6 && Math.abs(q) < 1e9) || q === 0 ? Number(q.toPrecision(7)).toFixed(6).replace(/0+$/, '').replace(/\.$/, '.0') : `0x${x.toString(16)}` : `0x${x.toString(16)}`; };
+  const f32 = (x: number) => { const t = Buffer.alloc(4); t.writeUInt32LE(x >>> 0); const q = t.readFloatLE(0); return Number.isFinite(q) ? (Math.abs(q) > 1e-6 && Math.abs(q) < 1e9) || q === 0 ? Number(q.toPrecision(7)).toFixed(6).replace(/(?<!0)0+$/, '').replace(/\.$/, '.0') : `0x${x.toString(16)}` : `0x${x.toString(16)}`; };
   let p = 0;
   const operand = (): string => {
     const t = W(p++), nc = t & 3, sel = (t >> 2) & 3, kind = (t >> 12) & 255, dim = (t >> 20) & 3;

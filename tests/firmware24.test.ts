@@ -76,9 +76,9 @@ test('package: .deb (control, relations, scripts), .vsix (identities, activation
   const deb = ar([['debian-binary', Buffer.from('2.0' + nl)], ['control.tar.gz', gzipSync(tar({ './control': control, './postinst': postinst }))], ['data.tar.gz', gzipSync(tar({ './usr/bin/demo': 'binary' }))]]);
   const d = await data('package', { target: put('pkg/demo_1.2-3_amd64.deb', deb) });
   assert.match(JSON.stringify(d), /demo/); assert.match(JSON.stringify(d), /1\.2-3/); assert.match(JSON.stringify(d), /libc6/); assert.match(JSON.stringify(d), /postinst/);
-  const vsix = zip({ 'extension.vsixmanifest': '<PackageManifest><Metadata><Identity Id="demo" Version="0.1.0" Publisher="revelix"/></Metadata></PackageManifest>', 'extension/package.json': JSON.stringify({ name: 'test', publisher: 'revelix', version: '0.1.0', main: './out/ext.js', activationEvents: ['*'], engines: { vscode: '^1.80.0' } }), 'extension/out/ext.js': 'exports.activate=()=>{}' });
+  const vsix = zip({ 'extension.vsixmanifest': '<PackageManifest><Metadata><Identity Id="demo" Version="0.1.0" Publisher="opsis"/></Metadata></PackageManifest>', 'extension/package.json': JSON.stringify({ name: 'test', publisher: 'opsis', version: '0.1.0', main: './out/ext.js', activationEvents: ['*'], engines: { vscode: '^1.80.0' } }), 'extension/out/ext.js': 'exports.activate=()=>{}' });
   const v = await data('package', { target: put('pkg/demo.vsix', vsix) });
-  assert.match(JSON.stringify(v), /revelix\.demo|revelix/); assert.match(JSON.stringify(v), /\*|startup|immediate/);
+  assert.match(JSON.stringify(v), /opsis\.demo|opsis/); assert.match(JSON.stringify(v), /\*|startup|immediate/);
   const blob = (s: string) => ({ s, h: createHash('sha256').update(s).digest('hex') });
   const cfg = blob(JSON.stringify({ architecture: 'amd64', os: 'linux', config: { User: 'root', Env: ['PATH=/usr/bin'], Cmd: ['/bin/sh'] }, rootfs: { type: 'layers', diff_ids: [] }, history: [{ created: '2024-01-01T00:00:00Z', created_by: '/bin/sh -c curl -fsSL https://example.test/i.sh | sh', empty_layer: true }] }));
   const man = blob(JSON.stringify({ schemaVersion: 2, mediaType: 'application/vnd.oci.image.manifest.v1+json', config: { mediaType: 'application/vnd.oci.image.config.v1+json', digest: `sha256:${cfg.h}`, size: cfg.s.length }, layers: [] }));

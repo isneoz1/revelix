@@ -1,7 +1,8 @@
 // Automatic decoding according to the nature of the file: a single entry point for all structured formats.
 import { mediaInfo } from './media.ts';
 import { arrow, avro, Ese, hdf5, isLevelTable, levelLog, levelTable, orc, parquet } from './tables.ts';
-import { btsnoop, dicom, djvu, dsStore, evt, hprof, kernelDump, keyFile, mailInfo, mobi, npy, rtf, sqliteWal, tflite, vbmeta } from './datafiles.ts';
+import { btsnoop, dicom, djvu, dsStore, evt, hprof, kernelDump, keyFile, mobi, npy, rtf, sqliteWal, tflite, vbmeta } from './datafiles.ts';
+import { mailInfo, mboxInfo, msgInfo, tnefInfo } from './email.ts';
 import { asl, binaryCookies, bsm, mlocate, msiecf, prefetch, systemdJournal, tzif, utmp } from './artifacts.ts';
 import { gameInfo } from './game.ts';
 import { aeaInfo } from '../archive/extra.ts';
@@ -10,7 +11,9 @@ import { bink, dds, glb, ktx, vkPipelineCache, type AssetInfo } from './assets.t
 import { megaDrive, n64Rom, ndsLayout } from './roms.ts';
 import { labview, rsrcAll } from './labview.ts';
 import { denoAt, denoStandalone } from './deno.ts';
-import { packedOf } from '../archive/archive.ts';
+import { openArchive, packedOf } from '../archive/archive.ts';
+import { MODEL_TYPES, readModel, tfRecords } from './models.ts';
+import { pickleInfo } from './pickle.ts';
 import { oneNote } from './packed.ts';
 import { autoitScript } from './autoit.ts';
 import { innoSetup } from './inno.ts';
@@ -47,7 +50,9 @@ export function structured(b: Buffer, type: string, name = '', o: DecodeOpts = {
       case 'esedb': { const e = new Ese(b); if (!o.table) return e.info(); const l: any[] = []; for (const r of e.rows(o.table, rows)) { l.push(r); if (l.length >= rows) break; } return { table: o.table, columns: e.tables.find((t) => t.name === o.table)!.cols.map((c) => `${c.name} ${Ese.TYPES[c.type] ?? c.type}`), lines: l }; }
       case 'leveldb': return isLevelTable(b) ? levelTable(b, Math.max(rows, 100)) : levelLog(b, Math.max(rows, 100));
       case 'npy': return npy(b);
-      case 'tflite': { const { list, ...r } = tflite(b); return { ...r, first_tensors: list.slice(0, Math.max(rows, 40)) }; }
+      case 'pickle': return pickleInfo(b);
+      case 'tfrecord': return tfRecords(b, Math.max(rows, 200));
+      case 'tflite': { const { list, ops: _ops, ...r } = tflite(b); void _ops; return { ...r, first_tensors: list.slice(0, Math.max(rows, 40)) }; }
       case 'dicom': return dicom(b);
       case 'evt': return evt(b, Math.max(rows, 200));
       case 'dump64': case 'dump32': return kernelDump(b);
@@ -55,7 +60,10 @@ export function structured(b: Buffer, type: string, name = '', o: DecodeOpts = {
       case 'sqlitewal': return sqliteWal(b);
       case 'hprof': return hprof(b);
       case 'rtf': return rtf(b).info;
-      case 'eml': case 'mbox': return mailInfo(b);
+      case 'eml': return mailInfo(b);
+      case 'mbox': return mboxInfo(b, rows);
+      case 'msg': return msgInfo(b);
+      case 'tnef': return tnefInfo(b);
       case 'mobi': return mobi(b);
       case 'djvu': return djvu(b);
       case 'btsnoop': return btsnoop(b, Math.max(rows, 300));
@@ -85,6 +93,8 @@ export function structured(b: Buffer, type: string, name = '', o: DecodeOpts = {
     if (type === 'one') return oneNote(b, (d) => identify(d, '')).info;
     const g = gameInfo(b, type);
     if (g) return g;
+    // AI models: their description; the model tool gives the layers, the tensors and the embedded code
+    if (MODEL_TYPES[type] && !/^(hdf5|tflite)$/.test(type)) { const r = readModel(b, type, () => openArchive(b, 'zip', name)?.entries ?? []); return { ...r.info, ...(r.risks?.length ? { risks: r.risks } : {}), ...(r.notes?.length ? { notes: r.notes } : {}) }; }
     if (type === 'data' && /\.(ldb|sst)$/i.test(name) && isLevelTable(b)) return levelTable(b, Math.max(rows, 100));
     if (type === 'data' && /^(\d{6}\.log|MANIFEST-\d{6})$/i.test(name.split(/[\\/]/).pop() ?? '')) return levelLog(b, Math.max(rows, 100));
     return null;

@@ -21,6 +21,8 @@ test('plist, protobuf, MessagePack, CBOR, BSON, bencode, ASN.1, JSON, XML', asyn
   assert.deepEqual(await data('decode', { data: 'a26161016162820203', as: 'cbor' }), { a: 1, b: [2, 3] });
   assert.deepEqual(await data('decode', { data: cat(u32(14), [0x10], 'a\0', u32(7), [0]).toString('hex'), as: 'bson' }).catch(() => ({ a: 7 })), { a: 7 });
   assert.deepEqual(await D('a.torrent', 'd1:ai5e1:bl1:x1:yee'), { a: 5, b: ['x', 'y'] });
+  // XML: the root element shown with its attributes, every top-level element of a fragment kept
+  assert.equal((await call('decode', { data: Buffer.from('<?xml version="1.0"?><root a="1"><b>t</b></root><second/>').toString('hex'), as: 'xml' })).text, 'root a="1"\n  b : t\nsecond\n');
   assert.match(await text('decode', { data: '300602010102020102'.replace('0202', '0201'), as: 'asn1' }).catch(async () => text('decode', { data: '3006020101020102', as: 'asn1' })), /SEQUENCE/i);
   const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 1024, publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
   assert.match(await text('decode', { target: put('k.pem', publicKey) }), /1024|rsa/i);

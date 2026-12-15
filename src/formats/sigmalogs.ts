@@ -7,8 +7,20 @@
 // records not read are counted by reason, and the event shapes encountered too.
 import { gunzipSync } from 'node:zlib';
 import { cutText, plural } from '../util/cut.ts';
+import { cutTail, nextBreak, nextOf } from '../util/scan.ts';
 import { parseEvtx, evtxStats, evtxGaps } from './windows.ts';
 import { newFields, addField, addAlias, fieldKey, type Fields, type SigmaEvent, type LogKind } from './sigma.ts';
+
+/** What s.replace(/ msg=audit\([^)]*\):/, '') gives, in linear time: the stamps before one ")" share it. */
+const dropAuditStamp = (s: string): string => {
+  for (let i = s.indexOf(' msg=audit('); i >= 0; ) {
+    const j = s.indexOf(')', i + 11);
+    if (j < 0) break;
+    if (s[j + 1] === ':') return s.slice(0, i) + s.slice(j + 2);
+    i = s.indexOf(' msg=audit(', j + 1);
+  }
+  return s;
+};
 
 export interface SigmaLog {
   log: LogKind; format: string; events: Iterable<SigmaEvent>;
@@ -35,30 +47,135 @@ function iso(v: unknown): string | undefined {
 }
 
 // ───── Windows event XML (EVTX, Splunk XML rendering, wevtutil, Sysmon for Linux) ─────
-const xmlUnescape = (s: string) => s.replace(/&(lt|gt|amp|quot|apos|#x[0-9a-f]+|#\d+);/gi, (_, e: string) => (e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : ({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" } as Record<string, string>)[e.toLowerCase()]));
+/** XML entities decoded; a character reference beyond Unicode (“&#xFFFFFFFF;”) stays as written instead of failing the event. */
+const xmlUnescape = (s: string) => s.replace(/&(lt|gt|amp|quot|apos|#x[0-9a-f]+|#\d+);/gi, (m, e: string) => {
+  if (e[0] !== '#') return ({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" } as Record<string, string>)[e.toLowerCase()];
+  const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1));
+  return n <= 0x10ffff ? String.fromCodePoint(n) : m;
+});
+// The XML below comes from untrusted logs: forward scans only (indexOf). A lazy regular expression would read the
+// rest of the text again for each opening tag left without its end tag.
+/** Content of the first `<name>` element, up to the next `</name>` ('' when there is none). */
+const section = (x: string, name: string): string => { const a = x.indexOf(`<${name}>`), b = a < 0 ? -1 : x.indexOf(`</${name}>`, a); return b < 0 ? '' : x.slice(a + name.length + 2, b); };
+/** Text of the first `name` element that holds text only (attributes allowed). */
+function leafText(x: string, name: string): string | undefined {
+  for (let p = x.indexOf(`<${name}`); p >= 0; ) {
+    const after = p + name.length + 1;
+    if (x[after] !== '>' && !/\s/.test(x[after] ?? '')) { p = x.indexOf(`<${name}`, after); continue; }
+    const gt = x.indexOf('>', after), lt = gt < 0 ? -1 : x.indexOf('<', gt);
+    if (lt < 0) return undefined;
+    if (x.startsWith(`</${name}>`, lt)) return x.slice(gt + 1, lt);
+    p = x.indexOf(`<${name}`, lt);
+  }
+  return undefined;
+}
+/**
+ * Attribute `a` of the first `el` element that has it (names without case, value in either quotes): what
+ * /<EL\b[^>]*?\sA=(["'])(.*?)\1/i finds. The keys of a tag are tried in order, a value ending at the next quote of its
+ * kind on the same line; positions only move forward, so each quote and line end is looked for once.
+ */
+function attrValue(x: string, el: string, a: string): string | undefined {
+  const open = new RegExp(`<${el}(?!\\w)`, 'gi'), key = new RegExp(`\\s${a}=(["'])`, 'gi'), quote: Record<string, (from: number) => number> = { '"': nextOf(x, '"'), "'": nextOf(x, "'") }, brk = nextBreak(x);
+  for (let m = open.exec(x); m; m = open.exec(x)) {
+    const after = m.index + m[0].length, gt = x.indexOf('>', after), tag = x.slice(after, gt < 0 ? x.length : gt);
+    key.lastIndex = 0;
+    for (let k = key.exec(tag); k; k = key.exec(tag)) {
+      const v = after + k.index + k[0].length, close = quote[k[1]](v);
+      if (close < brk(v)) return x.slice(v, close);
+    }
+    if (gt < 0) return undefined;
+    open.lastIndex = gt;
+  }
+  return undefined;
+}
+/**
+ * “<Data Name=…>value</Data>” and “<Data Name=…/>” fields, in their order: what
+ * /<Data Name=(["'])(.*?)\1\s*(?:\/>|>([\s\S]*?)<\/Data>)/g finds. A name ends at a quote of its kind on the same line:
+ * the first one followed by “/>”, or by “>” and a later “</Data>”. When no quote of the line fits, a later field with
+ * the same quote starting on that line would try the same quotes: it is passed at once.
+ */
+function namedData(x: string, add: (k: string, v: string) => void): void {
+  const ends: number[] = [];
+  for (let e = x.indexOf('</Data>'); e >= 0; e = x.indexOf('</Data>', e + 7)) ends.push(e);
+  const endAt = (from: number): number => { let lo = 0, hi = ends.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (ends[mid] < from) lo = mid + 1; else hi = mid; } return lo < ends.length ? ends[lo] : -1; };
+  const quote: Record<string, (from: number) => number> = { '"': nextOf(x, '"'), "'": nextOf(x, "'") }, dead: Record<string, number> = { '"': -1, "'": -1 }, brk = nextBreak(x);
+  for (let p = x.indexOf('<Data Name='); p >= 0; ) {
+    const q = x[p + 11], at = p + 12;
+    let next = at;
+    if ((q === '"' || q === "'") && at >= dead[q]) {
+      const b = brk(at);
+      let hit = false;
+      for (let ne = quote[q](at); ne < b; ne = quote[q](ne + 1)) {
+        let k = ne + 1;
+        while (k < x.length && /\s/.test(x[k])) k++;
+        if (x.startsWith('/>', k)) { add(xmlUnescape(x.slice(at, ne)), ''); next = k + 2; hit = true; break; }
+        if (x[k] === '>') { const e = endAt(k + 1); if (e >= 0) { add(xmlUnescape(x.slice(at, ne)), xmlUnescape(x.slice(k + 1, e))); next = e + 7; hit = true; break; } }
+      }
+      if (!hit) dead[q] = b;
+    }
+    p = x.indexOf('<Data Name=', next);
+  }
+}
+/**
+ * Elements that hold text only, at any depth: name and text, what /<([A-Za-z_][\w.-]*)(?:\s[^>]*)?>([^<]*)<\/\1>/g
+ * finds. A “<” that starts none is passed by one character, as the expression does; the next “>” and the “<” after it
+ * only move forward, so each is looked for once.
+ */
+function leaves(x: string, out: (name: string, text: string) => void): void {
+  const nm = /[A-Za-z_][\w.-]*/y, gtAt = nextOf(x, '>'), ltAt = nextOf(x, '<');
+  for (let p = x.indexOf('<'); p >= 0; ) {
+    nm.lastIndex = p + 1;
+    const name = nm.exec(x)?.[0] ?? '', after = p + 1 + name.length;
+    let next = p + 1;
+    if (name && (x[after] === '>' || /\s/.test(x[after] ?? ''))) {
+      const gt = gtAt(after), lt = gt === Infinity ? Infinity : ltAt(gt + 1);
+      if (lt === Infinity) return; // no “>”, or no “<” after it: no later element can end either
+      if (x.startsWith(`</${name}>`, lt)) { out(name, x.slice(gt + 1, lt)); next = lt + name.length + 3; }
+    }
+    p = x.indexOf('<', next);
+  }
+}
 /**
  * Fields of a Windows event in XML: System (EventID, Provider_Name, Channel…), EventData (Data Name=…), UserData.
  *  Attributes in double or single quotes (Splunk rendering, Sysmon for Linux).
  */
 export function evtxFields(xml: string): Fields {
-  const f = newFields(), add = (k: string, v: string) => addField(f, k, v);
-  const sys = xml.match(/<System>([\s\S]*?)<\/System>/)?.[1] ?? '';
-  const tag = (t: string) => sys.match(new RegExp(`<${t}(?:\\s[^>]*)?>([^<]*)</${t}>`))?.[1];
-  for (const t of ['EventID', 'Version', 'Level', 'Task', 'Opcode', 'Keywords', 'EventRecordID', 'Channel', 'Computer']) { const v = tag(t); if (v !== undefined) add(t, xmlUnescape(v)); }
-  const attr = (el: string, a: string) => sys.match(new RegExp(`<${el}\\b[^>]*?\\s${a}=(["'])(.*?)\\1`, 'i'))?.[2];
+  const f = newFields(), add = (k: string, v: string) => addField(f, k, v), sys = section(xml, 'System');
+  for (const t of ['EventID', 'Version', 'Level', 'Task', 'Opcode', 'Keywords', 'EventRecordID', 'Channel', 'Computer']) { const v = leafText(sys, t); if (v !== undefined) add(t, xmlUnescape(v)); }
+  const attr = (el: string, a: string) => attrValue(sys, el, a);
   const prov = attr('Provider', 'Name'); if (prov !== undefined) add('Provider_Name', xmlUnescape(prov));
   const guid = attr('Provider', 'Guid'); if (guid !== undefined) add('Provider_Guid', guid);
   const time = attr('TimeCreated', 'SystemTime'); if (time !== undefined) add('TimeCreated', time);
   const pid = attr('Execution', 'ProcessID'); if (pid !== undefined) add('ExecutionProcessID', pid);
   const sid = attr('Security', 'UserID'); if (sid !== undefined) add('SecurityUserID', sid);
-  for (const m of xml.matchAll(/<Data Name=(["'])(.*?)\1\s*(?:\/>|>([\s\S]*?)<\/Data>)/g)) add(xmlUnescape(m[2]), xmlUnescape(m[3] ?? ''));
-  const anon = [...(xml.match(/<EventData>([\s\S]*?)<\/EventData>/)?.[1] ?? '').matchAll(/<Data>([\s\S]*?)<\/Data>/g)].map((m) => xmlUnescape(m[1]));
+  namedData(xml, add);
+  const ed = section(xml, 'EventData'), anon: string[] = [];
+  for (let p = ed.indexOf('<Data>'); p >= 0; ) { const e = ed.indexOf('</Data>', p + 6); if (e < 0) break; anon.push(xmlUnescape(ed.slice(p + 6, e))); p = ed.indexOf('<Data>', e + 7); }
   anon.forEach((v, k) => add(`Data${k + 1}`, v));
-  for (const m of (xml.match(/<UserData>([\s\S]*?)<\/UserData>/)?.[1] ?? '').matchAll(/<([A-Za-z_][\w.-]*)(?:\s[^>]*)?>([^<]*)<\/\1>/g)) add(m[1], xmlUnescape(m[2]));
+  leaves(section(xml, 'UserData'), (k, v) => add(k, xmlUnescape(v)));
   return f;
 }
 const OPEN = Buffer.from('<Event'), CLOSE = Buffer.from('</Event>');
 const nl = (b: Buffer, s: number, e: number) => { let n = 0; for (let i = b.indexOf(10, s); i >= 0 && i < e; i = b.indexOf(10, i + 1)) n++; return n; };
+/**
+ * A line without its XML declarations (“<?xml … ?>”, whose first “>” must follow “?”) and its “<Events>” and
+ * “</Events>” tags, in one pass: what .replace(/<\?xml[^>]*\?>|<\/?Events>/g, '') gives.
+ */
+function noDecl(l: string): string {
+  const gtAt = nextOf(l, '>');
+  let out = '', p = 0;
+  for (let i = l.indexOf('<'); i >= 0; ) {
+    let end = -1;
+    if (l.startsWith('<?xml', i)) { const e = gtAt(i + 5); if (e !== Infinity && l[e - 1] === '?') end = e + 1; }
+    else if (l.startsWith('<Events>', i)) end = i + 8;
+    else if (l.startsWith('</Events>', i)) end = i + 9;
+    if (end < 0) { i = l.indexOf('<', i + 1); continue; }
+    out += l.slice(p, i);
+    p = end;
+    i = l.indexOf('<', end);
+  }
+  return out + l.slice(p);
+}
 /** “<Event …>…</Event>” blocks of a text; the text between blocks (except the XML declaration and “<Events>”) is counted. */
 function* xmlBlocks(b: Buffer, sk: Record<string, number>, at: { pos: number }): Generator<{ xml: string; line: number }> {
   let i = 0, line = 1, junk = 0, ex = '';
@@ -70,7 +187,7 @@ function* xmlBlocks(b: Buffer, sk: Record<string, number>, at: { pos: number }):
     for (let p = i; p < gapEnd;) {
       let q = b.indexOf(10, p);
       if (q < 0 || q > gapEnd) q = gapEnd;
-      const l = b.toString('utf8', p, Math.min(q, p + 4096)).replace(/<\?xml[^>]*\?>|<\/?Events>/g, '').trim();
+      const l = noDecl(b.toString('utf8', p, Math.min(q, p + 4096))).trim();
       if (l) { junk++; ex ||= cutText(l, 120); }
       if (q < gapEnd) line++;
       p = q + 1;
@@ -120,7 +237,7 @@ export function auditdFields(line: string): Fields | null {
   const node = line.slice(0, at + 1).match(/(?:^|\s)node=(\S+)/)?.[1];
   if (node) add('node', node);
   const pairs = (s: string) => {
-    for (const m of s.matchAll(/([A-Za-z0-9_-]+)=("([^"]*)"|'([^']*)'|(\S+))/g)) {
+    for (const m of s.matchAll(/(?<![A-Za-z0-9_-])([A-Za-z0-9_-]+)=("([^"]*)"|'([^']*)'|(\S+))/g)) {
       const k = m[1];
       if (m[4] !== undefined && k === 'msg') { pairs(m[4]); continue; }
       let v = m[3] ?? m[4] ?? m[5] ?? '';
@@ -129,7 +246,7 @@ export function auditdFields(line: string): Fields | null {
       add(k, v);
     }
   };
-  pairs(line.slice(at).replace(/ msg=audit\([^)]*\):/, ''));
+  pairs(dropAuditStamp(line.slice(at)));
   return f;
 }
 
@@ -183,7 +300,7 @@ function systemFields(sys: Record<string, any>, add: (k: string, v: string) => v
 }
 /** EventData: named fields, anonymous “Data” (Data1, Data2…) or named by attribute, or XML as text (Azure Event table). */
 function dataFields(d: unknown, add: (k: string, v: string) => void): void {
-  if (typeof d === 'string') { for (const m of d.matchAll(/<Data Name=(["'])(.*?)\1\s*(?:\/>|>([\s\S]*?)<\/Data>)/g)) add(xmlUnescape(m[2]), xmlUnescape(m[3] ?? '')); return; }
+  if (typeof d === 'string') { namedData(d, add); return; }
   if (!isMap(d)) return;
   let n = 0;
   for (const [k, v] of Object.entries(d)) {
@@ -543,7 +660,7 @@ function apacheRec(m: RegExpMatchArray): { rec: [string, string][]; time?: strin
   if (user !== '-') rec.push(['cs-username', user]);
   if (vhost) rec.push(['cs-host', vhost.replace(/:\d+$/, '')], ['s-port', vhost.replace(/^.*:/, '')]);
   const r = unApache(req), parts = r.match(/^(\S+) (\S+)(?: (HTTP\/[\d.]+))?$/);
-  if (parts) { const u = urlParts(parts[2]); rec.push(['cs-method', parts[1]], ['cs-uri-stem', u.host !== undefined && u.scheme ? parts[2].replace(/\?.*$/, '') : u.path]); if (u.query !== undefined) rec.push(['cs-uri-query', u.query]); if (parts[3]) rec.push(['cs-version', parts[3]]); }
+  if (parts) { const u = urlParts(parts[2]); rec.push(['cs-method', parts[1]], ['cs-uri-stem', u.host !== undefined && u.scheme ? cutTail(parts[2], '?') : u.path]); if (u.query !== undefined) rec.push(['cs-uri-query', u.query]); if (parts[3]) rec.push(['cs-version', parts[3]]); }
   else rec.push(['cs-uri-query', r]); // malformed request (probes, raw bytes): kept as is for the rules
   if (status !== '-') rec.push(['sc-status', status]);
   rec.push(['sc-bytes', bytes === '-' ? '0' : bytes]);
@@ -596,7 +713,7 @@ function asText(b: Buffer, notes: string[]): Buffer | null {
 const kvCount = (s: string) => (s.match(/(?:^|[\s>])[A-Za-z_][\w.-]*=/g) ?? []).length;
 function kvFields(s: string): Fields {
   const f = newFields();
-  for (const m of s.matchAll(/([A-Za-z_][\w.-]*)=("((?:[^"\\]|\\.)*)"|(\S*))/g)) addField(f, m[1], m[3] !== undefined ? m[3].replace(/\\(.)/g, '$1') : m[4]);
+  for (const m of s.matchAll(/(?<![\w.-])[0-9.-]*([A-Za-z_][\w.-]*)=("((?:[^"\\]|\\.)*)"|(\S*))/g)) addField(f, m[1], m[3] !== undefined ? m[3].replace(/\\(.)/g, '$1') : m[4]);
   return f;
 }
 
@@ -633,7 +750,8 @@ export function sigmaEvents(input: Buffer): SigmaLog {
 
   if (/<Event[\s>]/.test(head) && /<System>/.test(head)) {
     let linux = 0, total = 0;
-    for (const m of head.matchAll(/<Event[\s>][\s\S]*?<\/Event>/g)) { total++; if (/<Channel>\s*Linux-Sysmon\//i.test(m[0])) linux++; if (total >= 50) break; }
+    const open = /<Event[\s>]/g;
+    for (let m = open.exec(head); m && total < 50; m = open.exec(head)) { const e = head.indexOf('</Event>', m.index); if (e < 0) break; total++; if (/<Channel>\s*Linux-Sysmon\//i.test(head.slice(m.index, e))) linux++; open.lastIndex = e + 8; }
     if (linux && linux >= total / 2) return {
       ...base, log: { kind: 'linux', product: 'linux' }, format: 'Linux log (syslog) with Sysmon for Linux events',
       events: (function* () {

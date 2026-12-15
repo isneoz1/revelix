@@ -10,7 +10,7 @@ export function isLinkMap(b: Uint8Array): boolean {
   if (b.length < 32 || b.length > 512 << 20) return false;
   const head = Buffer.from(b.subarray(0, Math.min(b.length, 65536))).toString('latin1');
   if (/[\0-\x08\x0e-\x1f]/.test(head.slice(0, 4096))) return false;
-  return /Publics by Value/.test(head) || /Linker script and memory map|^Memory Configuration/m.test(head) || /^\s+VMA\s+LMA\s+Size\s+Align\s+Out\s+In\s+Symbol/m.test(head) || /^# Path: .*\n# Arch: /m.test(head);
+  return /Publics by Value/.test(head) || /Linker script and memory map|^Memory Configuration/m.test(head) || /^(?:(?=.)\s)*\sVMA\s+LMA\s+Size\s+Align\s+Out\s+In\s+Symbol/m.test(head) || /^# Path: .*\n# Arch: /m.test(head);
 }
 
 const HEX = (s: string) => parseInt(s, 16);
@@ -37,23 +37,23 @@ export function parseLinkMap(text: string): LinkMap {
       if (/^# Symbols:/.test(l)) { inSyms = true; continue; }
       if (/^# Dead Stripped Symbols:/.test(l)) inSyms = false;
       if (!inSyms) continue;
-      const m = l.match(/^0x([0-9a-f]+)\s+0x([0-9a-f]+)\s+\[\s*\d+\]\s+(.+?)\s*$/i);
-      if (m && !/^(literal string|CFString|ltmp\d|l_|L)/.test(m[3])) entries.push({ name: m[3], va: HEX(m[1]), size: HEX(m[2]) });
+      const m = /^0x([0-9a-f]+)\s+0x([0-9a-f]+)\s+\[\s*\d+\]\s+/i.exec(l), name = m ? l.slice(m[0].length).trim() : '';
+      if (m && name && !/(?!.)[\s\S]/.test(name) && !/^(literal string|CFString|ltmp\d|l_|L)/.test(name)) entries.push({ name, va: HEX(m[1]), size: HEX(m[2]) });
     }
     return { kind: 'ld64', entries, segs };
   }
   // LLVM lld: VMA LMA Size Align columns, then output / input / symbol according to the indentation
-  if (/^\s+VMA\s+LMA\s+Size\s+Align\s+Out\s+In\s+Symbol/m.test(text)) {
+  if (/^(?:(?=.)\s)*\sVMA\s+LMA\s+Size\s+Align\s+Out\s+In\s+Symbol/m.test(text)) {
     for (const l of lines) {
-      const m = l.match(/^\s*([0-9a-f]+)\s+([0-9a-f]+)\s+([0-9a-f]+)\s+(\d+)( +)(\S.*?)\s*$/i);
-      if (!m || m[5].length < 16 || /:\(|^\.|=/.test(m[6])) continue;
-      entries.push({ name: m[6], va: HEX(m[1]), size: HEX(m[3]) || undefined });
+      const m = /^\s*([0-9a-f]+)\s+([0-9a-f]+)\s+([0-9a-f]+)\s+(\d+)( +)(?=\S)/i.exec(l), name = m ? l.slice(m[0].length).trimEnd() : '';
+      if (!m || m[5].length < 16 || /:\(|^\.|=/.test(name) || /(?!.)[\s\S]/.test(name)) continue;
+      entries.push({ name, va: HEX(m[1]), size: HEX(m[3]) || undefined });
     }
     return { kind: 'lld', entries, segs };
   }
   // GNU ld (BFD): “0xADDRESS  name” alone on its line, under an input section
   for (const l of lines) {
-    const m = l.match(/^\s{8,}0x([0-9a-f]{4,16})\s+([A-Za-z_.$?@][\w.$@?<>:,~ -]*?)\s*$/i);
+    const m = l.match(/^\s{8,}0x([0-9a-f]{4,16})\s+([A-Za-z_.$?@][\w.$@?<>:,~-]*)\s*$/i); // a name with a blank was never kept: the lazy form with a space scanned the blanks again at every character
     if (!m || /=|PROVIDE|ASSERT|\bALIGN\b|^\./.test(m[2]) || /\s/.test(m[2])) continue;
     entries.push({ name: m[2], va: HEX(m[1]) });
   }

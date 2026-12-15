@@ -15,12 +15,12 @@ import { dataDir } from '../util/paths.ts';
 import { uiApi } from './api.ts';
 
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
-const MAX_BODY = 8 << 20, maxUpload = () => Number(process.env.REVELIX_MAX_FILE) || 2 ** 31 - 1;
+const MAX_BODY = 8 << 20, maxUpload = () => Number(process.env.OPSIS_MAX_FILE) || 2 ** 31 - 1;
 const json = (_k: string, v: any) => (typeof v === 'bigint' ? '0x' + v.toString(16) : v instanceof Uint8Array ? Buffer.from(v).toString('hex') : v);
 
 /** Access token, kept from one run to the next. */
 export function httpToken(): string {
-  if (process.env.REVELIX_TOKEN) return process.env.REVELIX_TOKEN;
+  if (process.env.OPSIS_TOKEN) return process.env.OPSIS_TOKEN;
   const f = join(dataDir(), 'http-token');
   try { const s = readFileSync(f, 'utf8').trim(); if (s.length >= 32) return s; } catch { /* created below */ }
   const s = randomBytes(24).toString('base64url');
@@ -39,7 +39,7 @@ export async function serveHttp(srv: McpServer, reg: Registry, session: Session,
   let port = o.port;
   const okHost = (h?: string) => !!h && [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`].includes(h.toLowerCase());
   const okOrigin = (h?: string) => !h || [`http://127.0.0.1:${port}`, `http://localhost:${port}`, `http://[::1]:${port}`].includes(h.toLowerCase());
-  const authed = (req: IncomingMessage) => { const h = req.headers; const t = h.authorization?.startsWith('Bearer ') ? h.authorization.slice(7) : ((h['x-revelix-token'] ?? h['x-rea2-token']) as string | undefined); return !!t && same(t, token); };
+  const authed = (req: IncomingMessage) => { const h = req.headers; const t = h.authorization?.startsWith('Bearer ') ? h.authorization.slice(7) : ((h['x-opsis-token'] ?? h['x-revelix-token'] ?? h['x-rea2-token']) as string | undefined); return !!t && same(t, token); };
   const head = (res: ServerResponse, code: number, type: string, extra: Record<string, string> = {}) => res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-resource-policy': 'same-origin', 'cross-origin-opener-policy': 'same-origin', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", ...extra });
   const send = (res: ServerResponse, code: number, v: any) => { head(res, code, 'application/json; charset=utf-8'); res.end(JSON.stringify(v, json)); };
   const fail = (res: ServerResponse, e: any) => send(res, e instanceof InputError ? 400 : e instanceof PolicyError ? 403 : 500, { error: e.message ?? String(e), policy: e instanceof PolicyError ? e.perm : undefined });
@@ -104,7 +104,7 @@ export async function serveHttp(srv: McpServer, reg: Registry, session: Session,
           res.end(readFileSync(join(dir, f)));
           return;
         }
-        if (!authed(req)) { head(res, 401, 'application/json; charset=utf-8', { 'www-authenticate': 'Bearer realm="revelix"' }); res.end('{"error":"Token required: use the link shown by “revelix ui”."}'); return; }
+        if (!authed(req)) { head(res, 401, 'application/json; charset=utf-8', { 'www-authenticate': 'Bearer realm="opsis"' }); res.end('{"error":"Token required: use the link shown by “opsis ui”."}'); return; }
         if (p === '/mcp') { await mcp(req, res); return; }
         if (p === '/api/call' && req.method === 'POST') { await call(req, res); return; }
         if (p === '/api/hello') { send(res, 200, { version: VERSION, groups: GROUPS, policy: session.policy, cwd: session.cwd, tools: reg.list().map((x) => ({ name: x.name, group: x.group, title: x.title, desc: x.desc, perm: x.perm, writes: x.writes, slow: x.slow, schema: reg.schema(x) })) }); return; }
@@ -125,7 +125,7 @@ export async function serveHttp(srv: McpServer, reg: Registry, session: Session,
   try { await listen(port); } catch (e: any) { if (e.code !== 'EADDRINUSE') throw e; await listen(0); }
   port = (server.address() as any).port;
   const url = `http://127.0.0.1:${port}/#${token}`;
-  if (!o.quiet) process.stderr.write(`Revelix — interface: ${url}\n           MCP HTTP: http://127.0.0.1:${port}/mcp   (Authorization header: Bearer <token>)\nCtrl+C to stop.\n`);
+  if (!o.quiet) process.stderr.write(`Opsis — interface: ${url}\n           MCP HTTP: http://127.0.0.1:${port}/mcp   (Authorization header: Bearer <token>)\nCtrl+C to stop.\n`);
   if (o.open) openBrowser(url);
   const stop = () => { server.close(); server.closeAllConnections(); session.dispose(); process.exit(0); };
   if (!o.quiet) { process.once('SIGINT', stop); process.once('SIGTERM', stop); }

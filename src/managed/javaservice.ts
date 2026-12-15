@@ -4,6 +4,9 @@ import { decompileJava } from './vineflower.ts';
 import { fallbackMethod, shortSig } from './javafallback.ts';
 import { cutText } from '../util/cut.ts';
 
+/** What s.replace(/<.*>/s, '') gives, in linear time: from the first "<" to the last ">" after it. */
+const dropGenerics = (s: string): string => { const a = s.indexOf('<'), b = s.lastIndexOf('>'); return a >= 0 && b > a ? s.slice(0, a) + s.slice(b + 1) : s; };
+
 export interface JavaProvider {
   /** Bytes of a class (internal name); `variant` offers another conversion of some methods. */
   bytes(name: string, variant?: Map<string, number>): Uint8Array | null;
@@ -25,13 +28,13 @@ function failures(code: string): { start: number; end: number; header: string; n
     const ind = lines[h].match(/^\s*/)![0];
     let e = i;
     while (e < lines.length && lines[e] !== `${ind}}`) e++;
-    const head = lines[h].trim(), m = head.match(/([\w$<>]+)\s*\((.*)\)[^()]*\{$/s);
+    const head = lines[h].trim(), m = /\)[^()]*\{$/.test(head) ? head.match(/(?<![\w$<>])([\w$<>]+)\s*\((.*)\)[^()]*\{$/s) : null;
     const inner = m?.[2].trim() ?? '';
     const types: string[] = [];
     if (inner) { let d = 0, cur = ''; for (const ch of inner) { if (ch === '<' || ch === '(') d++; else if (ch === '>' || ch === ')') d--; if (ch === ',' && d === 0) { types.push(cur); cur = ''; } else cur += ch; } types.push(cur); }
     let n = 0;
     for (let q = i; q < e; q++) if (/^\s*\/\/ [0-9a-f]+: /.test(lines[q])) n++;
-    out.push({ start: h, end: e, header: head, name: m?.[1] ?? (head === 'static {' ? '<clinit>' : ''), params: types.length, types: types.map((t) => t.trim().replace(/^(@\S+\s+|final\s+)*/, '').replace(/<.*>/s, '').replace(/\s+\S+$/, '').replace(/\.\.\.$/, '[]').split('.').pop()!), bytecodes: n, indent: ind });
+    out.push({ start: h, end: e, header: head, name: m?.[1] ?? (head === 'static {' ? '<clinit>' : ''), params: types.length, types: types.map((t) => dropGenerics(t.trim().replace(/^(@\S+\s+|final\s+)*/, '')).replace(/(?<!\s)\s+\S+$/, '').replace(/\.\.\.$/, '[]').split('.').pop()!), bytecodes: n, indent: ind });
   }
   return out;
 }
@@ -75,7 +78,7 @@ export async function decompileClass(name: string, p: JavaProvider, o: JavaOpts 
       const r2 = await decompileJava(list, (n) => p.bytes(n, prev), o);
       const c2 = r2.code[name] ?? '';
       const b2 = c2 ? failures(c2) : bad;
-      if (c2 && b2.length < bad.length) { for (const f of bad) if (!b2.some((g) => g.header === f.header)) failed.push({ method: f.header.replace(/\s*\{$/, ''), how: `converted by variant ${v}` }); code = c2; bad = b2; }
+      if (c2 && b2.length < bad.length) { for (const f of bad) if (!b2.some((g) => g.header === f.header)) failed.push({ method: f.header.replace(/(?<!\s)\s*\{$/, ''), how: `converted by variant ${v}` }); code = c2; bad = b2; }
     } catch (e: any) { if (o.signal?.aborted) throw e; }
   }
   if (bad.length) {
@@ -83,9 +86,9 @@ export async function decompileClass(name: string, p: JavaProvider, o: JavaOpts 
     for (const f of bad.reverse()) {
       const l = locate(f);
       let body: string, how = 'fallback decompiler';
-      try { if (!l) throw new Error('method not found'); body = fallbackMethod(l.c, l.m, f.indent); const brace = body.indexOf('{'); if (brace >= 0) body = `${body.slice(0, brace + 1)} // rebuilt by the Revelix fallback decompiler${body.slice(brace + 1)}`; } catch (e: any) { how = `bytecode only (${e.message})`; if (!l) continue; body = `${f.indent}${f.header}\n${l.c.asm(l.m).split('\n').map((x) => `${f.indent}    // ${x}`).join('\n')}\n${f.indent}}`; }
+      try { if (!l) throw new Error('method not found'); body = fallbackMethod(l.c, l.m, f.indent); const brace = body.indexOf('{'); if (brace >= 0) body = `${body.slice(0, brace + 1)} // rebuilt by the Opsis fallback decompiler${body.slice(brace + 1)}`; } catch (e: any) { how = `bytecode only (${e.message})`; if (!l) continue; body = `${f.indent}${f.header}\n${l.c.asm(l.m).split('\n').map((x) => `${f.indent}    // ${x}`).join('\n')}\n${f.indent}}`; }
       lines.splice(f.start, f.end - f.start + 1, ...body.split('\n'));
-      failed.push({ method: f.header.replace(/\s*\{$/, ''), how });
+      failed.push({ method: f.header.replace(/(?<!\s)\s*\{$/, ''), how });
     }
     code = lines.join('\n');
   }

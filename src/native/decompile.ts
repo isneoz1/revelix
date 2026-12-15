@@ -12,6 +12,7 @@ import { panicArity } from '../rust/protos.ts';
 import type { CType, FuncType } from './ctypes.ts';
 import { escapeRegExp } from '../util/bin.ts';
 import { cutText, plural } from '../util/cut.ts';
+import { cutTail } from '../util/scan.ts';
 
 export interface DecLine { text: string; addr?: number }
 export interface Decompiled {
@@ -349,7 +350,7 @@ export class Decompiler {
     const st = this.buildFor(f, opts.notes, opts.rawNames, tables);
     const alias = fnAlias(this.prog.va(f.addr));
     const vars = st.notes?.vars ?? [];
-    const fold = process.env.REVELIX_NO_FOLD ? [] : ['option readonly on'];
+    const fold = process.env.OPSIS_NO_FOLD ? [] : ['option readonly on'];
     pre = [...fold, ...pre];
     const cmds = ['restore /state.xml', ...pre, ...st.cmds, `load function ${alias}`, 'decompile'], base = 1 + pre.length;
     const first = cmds.length;
@@ -417,7 +418,7 @@ export class Decompiler {
       if (close) {
         if (tag === 'funcproto') inProto = 0;
         if (tag === 'return_type') inRet = false;
-        if (tag === 'vardecl') { const name = declVar, type = decl.join('').replace(/;.*$/, '').trim(); const t = name ? type.replace(new RegExp(`\\b${escapeRegExp(name)}\\b`), '').trim() : type; (inProto ? params : locals).push({ name, type: t }); inDecl = false; }
+        if (tag === 'vardecl') { const name = declVar, type = cutTail(decl.join(''), ';').trim(); const t = name ? type.replace(new RegExp(`\\b${escapeRegExp(name)}\\b`), '').trim() : type; (inProto ? params : locals).push({ name, type: t }); inDecl = false; }
         if (body.trim()) cur.text += unescapeXml(body);
         continue;
       }
@@ -439,7 +440,7 @@ export class Decompiler {
     while (lines.length && !lines[lines.length - 1].text.trim()) lines.pop();
     for (let i = lines.length - 1; i >= 0; i--) if (/^\s*setISAMode\(.*\);\s*$/.test(lines[i].text)) lines.splice(i, 1);
     for (const l of lines) {
-      l.text = l.text.replace(/\s+$/, '').replace(/&@"/g, '@"').replace(/\bjoin\{([0-9a-fx,]+)\}/g, (_x, v: string) => 'join_' + v.replace(/0x0*/g, '').replace(/,/g, '_'));
+      l.text = l.text.trimEnd().replace(/&@"/g, '@"').replace(/\bjoin\{([0-9a-fx,]+)\}/g, (_x, v: string) => 'join_' + v.replace(/0x0*/g, '').replace(/,/g, '_'));
       l.text = l.text.replace(/\bF([0-9a-f]{4,16})\b/g, (x, h) => { const a = p.toOff(BigInt('0x' + h)); refs.add(a); if (rawNames) return x; const g = this.an.funcs.get(a); return g ? shortName(g.name) : x; });
     }
     if (p.arch.lang.startsWith('RISCV')) for (const l of lines) if (l.text.includes('csreg')) l.text = l.text.replace(/\b[A-Za-z]*csreg([0-9a-f]{8,16})\b/g, (x, h) => riscvCsr(parseInt(h, 16) / 8) ?? riscvCsr(parseInt(h, 16)) ?? x);
@@ -491,9 +492,9 @@ export class Decompiler {
     while (a > 0 && !/^\s*\/\*|\*\/\s*$|^\s*\/\//.test(lines[a - 1].text)) a--;
     let t = lines.slice(a, b).map((l) => l.text).join(' ').replace(/\s+/g, ' ').trim();
     if (!/\)$/.test(t)) return;
-    if (/\snoreturn\s*\(/.test(t)) { t = t.replace(/\s+noreturn\s*\(/, '('); never = true; }
+    if (/\snoreturn\s*\(/.test(t)) { t = t.replace(/(?<!\s)\s+noreturn\s*\(/, '('); never = true; }
     if (never) t = `noreturn ${t}`;
-    t = t.replace(/\(\s+/g, '(').replace(/\s+\(/, '(').replace(/,(?=\S)/g, ', ');
+    t = t.replace(/\(\s+/g, '(').replace(/(?<!\s)\s+\(/, '(').replace(/,(?=\S)/g, ', ');
     const out: DecLine[] = [], addr = lines.slice(a, b).find((l) => l.addr !== undefined)?.addr, at = t.indexOf('(');
     if (t.length <= 110) out.push({ text: t, addr });
     else { const pad = ' '.repeat(Math.min(24, at + 1)); let cur = ''; for (const p of t.split(/(?<=,) /)) { if (cur && cur.length + p.length > 108) { out.push({ text: cur, addr }); cur = pad + p; } else cur = cur ? `${cur} ${p}` : p; } out.push({ text: cur, addr }); }

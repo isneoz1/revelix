@@ -15,10 +15,10 @@ function syscallName(arch: string, nr: number): string {
 const UNSET = '4294967295';
 /** Fields that auditd writes in hexadecimal when they contain spaces, quotes or control characters. */
 const ENCODED = /^(comm|exe|name|cwd|proctitle|acct|path|ocomm|data|key|grp|old_root|root_dir|a\d+|a\d+\[\d+\])$/;
-const unhex = (v: string, sep = ' ') => Buffer.from(v, 'hex').toString('utf8').replace(/\0+$/, '').replace(/\0/g, sep);
+const unhex = (v: string, sep = ' ') => Buffer.from(v, 'hex').toString('utf8').replace(/(?<!\0)\0+$/, '').replace(/\0/g, sep);
 /** key=value pairs of a record (values in double quotes, single quotes, or bare). */
 function fields(s: string): Record<string, string> {
-  const out: Record<string, string> = {}, re = /([\w\[\]-]+)=("[^"]*"|'[^']*'|\S*)/g;
+  const out: Record<string, string> = {}, re = /(?<![\w\[\]-])([\w\[\]-]+)=("[^"]*"|'[^']*'|\S*)/g;
   for (let m; (m = re.exec(s));) {
     const k = m[1], raw = m[2];
     if (raw.startsWith('"')) out[k] = raw.slice(1, -1);

@@ -64,7 +64,7 @@ function fromBase64(b: Buffer, alphabet?: string): Buffer {
     for (const ch of s) { if (ch === pad) { o += '='; continue; } const i = alphabet.indexOf(ch); if (i < 0) throw new TransformError(`character “${ch}” outside the supplied Base64 alphabet`); o += STD64[i]; }
     s = o;
   } else s = s.replace(/-/g, '+').replace(/_/g, '/');
-  s = s.replace(/=+$/, '');
+  s = s.replace(/(?<!=)=+$/, '');
   if (!/^[A-Za-z0-9+/]*$/.test(s)) throw new TransformError('characters outside the Base64 alphabet');
   if (s.length % 4 === 1) throw new TransformError('invalid Base64 length');
   return Buffer.from(s, 'base64');

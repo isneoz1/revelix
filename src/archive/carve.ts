@@ -6,6 +6,8 @@ import { minixVersion, ufsAt, lvmAt, isYaffs } from './fwfs.ts';
 import { vendorKind, vendorArchive } from './vendor.ts';
 import { crc32, jffs2Head } from './crc.ts';
 import { unlzw } from './lz.ts';
+import { blocks } from '../util/xml.ts';
+import { plural } from '../util/cut.ts';
 
 export interface Found { offset: number; type: string; size?: number }
 /** Length of the content starting at the start of “b”; null: false positive; 0: unknown size. */
@@ -102,7 +104,7 @@ const cpioBin: Extent = (b) => { const le = b.readUInt16LE(0) === 0o070707, u = 
 const tarX: Extent = (b) => { let p = 0, n = 0; for (; p + 512 <= b.length; n++) { const h = b.subarray(p, p + 512); if (h.every((x) => !x)) { let e = p; while (e + 512 <= b.length && b.subarray(e, e + 512).every((x) => !x)) e += 512; return n ? Math.min(e, p + pad(e - p, 512)) : null; } const sum = h.reduce((q, v, i) => q + (i >= 148 && i < 156 ? 32 : v), 0); if (sum !== parseInt(asc(h, 148, 8).replace(/\0.*/s, '').trim() || '-1', 8)) return n ? p : null; const sz = h[124] & 0x80 ? Number(h.readBigUInt64BE(128)) : parseInt(asc(h, 124, 12).replace(/\0.*/s, '').trim() || '0', 8); p += 512 + pad(sz, 512); } return n ? Math.min(p, b.length) : null; };
 const lhaX: Extent = (b) => { let p = 0, n = 0; while (p + 24 <= b.length && b[p]) { if (!/^-l[hz][0-9sd]-$/.test(asc(b, p + 2, 5)) || b[p + 20] > 3) break; const lv = b[p + 20], cs = b.readUInt32LE(p + 7); let d: number; if (lv <= 1) d = p + b[p] + 2; else if (lv === 2) d = p + b.readUInt16LE(p); else d = p + b.readUInt32LE(p + 24); if (d <= p + 20 || d + cs > b.length) return n ? p : null; p = d + cs; n++; } return n ? Math.min(b.length, p + (b[p] === 0 ? 1 : 0)) : null; };
 const arjX: Extent = (b) => { let p = 0, n = 0; for (; p + 4 <= b.length && b.readUInt16LE(p) === 0xea60; n++) { const s = b.readUInt16LE(p + 2); if (!s) return n > 1 ? p + 4 : null; if (s > 2600 || p + 8 + s > b.length || crc32(b.subarray(p + 4, p + 4 + s)) !== b.readUInt32LE(p + 4 + s)) return null; let q = p + 8 + s; for (let k = 0; k < 16; k++) { const x = b.readUInt16LE(q); q += 2; if (!x) break; q += x + 4; } p = q + (n ? b.readUInt32LE(p + 16) : 0); } return null; };
-const xarX: Extent = (b) => { const h = b.readUInt16BE(4), v = b.readUInt16BE(6), c = Number(b.readBigUInt64BE(8)), u = Number(b.readBigUInt64BE(16)); if (h < 28 || h > 64 || v !== 1 || c > b.length || u > 1 << 28) return null; try { const t = C.inflateTolerant(b.subarray(h, h + c), 'zlib').toString('utf8'); let e = 0; for (const m of t.matchAll(/<data>[\s\S]*?<\/data>/g)) { const o = Number(m[0].match(/<offset>(\d+)/)?.[1] ?? 0), l = Number(m[0].match(/<length>(\d+)/)?.[1] ?? 0); e = Math.max(e, o + l); } return Math.min(b.length, h + c + e); } catch { return null; } };
+const xarX: Extent = (b) => { const h = b.readUInt16BE(4), v = b.readUInt16BE(6), c = Number(b.readBigUInt64BE(8)), u = Number(b.readBigUInt64BE(16)); if (h < 28 || h > 64 || v !== 1 || c > b.length || u > 1 << 28) return null; try { const t = C.inflateTolerant(b.subarray(h, h + c), 'zlib').toString('utf8'); let e = 0; for (const d of blocks(t, '<data>', '</data>')) { const o = Number(d.match(/<offset>(\d+)/)?.[1] ?? 0), l = Number(d.match(/<length>(\d+)/)?.[1] ?? 0); e = Math.max(e, o + l); } return Math.min(b.length, h + c + e); } catch { return null; } };
 const ole: Extent = (b) => { const sh = b.readUInt16LE(30), nf = b.readUInt32LE(44); if (b.readUInt16LE(28) !== 0xfffe || (sh !== 9 && sh !== 12) || nf > 1 << 20) return null; const ss = 1 << sh; let max = 0; for (let i = 0; i < Math.min(nf, 109); i++) { const s = b.readUInt32LE(76 + i * 4); if (s >= 0xfffffff0) break; const at = (s + 1) * ss; for (let k = 0; k < ss / 4; k++) { if (at + k * 4 + 4 > b.length) return 0; if (b.readUInt32LE(at + k * 4) !== 0xffffffff) max = Math.max(max, i * (ss / 4) + k); } } return Math.min(b.length, (max + 2) * ss); };
 // ---------- File systems ----------
 const squash: Extent = (b) => { if (!isSquash(b)) return null; const l = b.readUInt16LE(28), le = l >= 1 && l <= 4, mj = le ? l : b.readUInt16BE(28), n = mj === 4 ? Number(le ? b.readBigUInt64LE(40) : b.readBigUInt64BE(40)) : mj === 3 ? Number(le ? b.readBigUInt64LE(63) : b.readBigUInt64BE(63)) : le ? b.readUInt32LE(8) : b.readUInt32BE(8), bl = mj === 4 ? (le ? b.readUInt32LE(12) : b.readUInt32BE(12)) : mj === 1 ? (le ? b.readUInt16LE(32) : b.readUInt16BE(32)) : le ? b.readUInt32LE(51) : b.readUInt32BE(51); return n > 96 && n <= b.length + 4096 && bl >= 512 && bl <= 1 << 24 ? Math.min(b.length, n) : null; };
@@ -161,26 +163,33 @@ const SIGS: [Buffer, string, number, Extent][] = [
   [h('89504e470d0a1a0a'), 'png', 0, png], [h('ffd8ff'), 'jpeg', 0, jpeg], [t('GIF8'), 'gif', 0, gif], [t('RIFF'), 'riff', 0, riff], [t('qoif'), 'qoi', 0, qoi], [t('%PDF-'), 'pdf', 0, pdf], [t('SQLite format 3\0'), 'sqlite', 0, sqlite], [t('-----BEGIN '), 'pem', 0, (b) => { const e = b.indexOf('-----END ', 11, 'latin1'); if (e < 0 || e > 1 << 16) return null; const f = b.indexOf('-----', e + 9, 'latin1'); return f < 0 ? null : f + 5; }],
 ];
 /** Complete search: each signature is validated; contents located inside another one are not repeated. */
-export function scan(b: Buffer, max = 500, nested = false): Found[] {
-  const cand: { at: number; type: string; f: Extent }[] = [];
+/**
+ * Contents found in `b`, in the order of their offsets. What bounds the search is said in `cuts` when given: a
+ * signature met more often than the occurrences tried, the number of items found, the time budget.
+ */
+export function scan(b: Buffer, max = 500, nested = false, cuts?: string[]): Found[] {
+  const cand: { at: number; type: string; f: Extent }[] = [], many = new Set<string>();
   for (const [sig, type, back, f] of SIGS) {
     // Two-byte signatures: a cap avoids trying everything in a random file
     const lim = sig.length <= 2 ? 60_000 : 400_000;
-    let n = 0;
-    for (let p = b.indexOf(sig); p >= 0 && n < lim; p = b.indexOf(sig, p + 1), n++) {
+    let n = 0, p = b.indexOf(sig);
+    for (; p >= 0 && n < lim; p = b.indexOf(sig, p + 1), n++) {
       const at = p - back;
       if (at < 0) continue;
       if (sig.length <= 2 && type === 'minix' && at % 16) continue;
       cand.push({ at, type, f });
     }
+    if (p >= 0) many.add(type);
   }
+  if (many.size) cuts?.push(`signatures met more often than tried (the first 60,000 occurrences of a two-byte signature, 400,000 of a longer one): ${[...many].join(', ')}`);
   cand.sort((x, y) => x.at - y.at);
   const out: Found[] = [];
   let end = 0;
   const t0 = Date.now();
   if (isYaffs(b)) { out.push({ offset: 0, type: 'yaffs', size: b.length }); end = b.length; }
   for (const c of cand) {
-    if (out.length >= max || Date.now() - t0 > 60_000) break;
+    if (out.length >= max) { cuts?.push(`${plural(max, 'item')} found (bound): the search stopped at 0x${c.at.toString(16)}`); break; }
+    if (Date.now() - t0 > 60_000) { cuts?.push(`time budget (60 s) spent: the search stopped at 0x${c.at.toString(16)}`); break; }
     if (!nested && c.at < end) continue;
     let n: number | null;
     try { n = c.f(b.subarray(c.at)); } catch { n = null; }

@@ -1,4 +1,4 @@
-# Original tool (REA 6.10.1, then the additions of REA 7.0.0) → Revelix.  “=”: tool(s) and view; “~”: only through federation or an external software; “-”: not carried over.
+# Original tool (REA 6.10.1, then the additions of REA 7.0.0) → Opsis.  “=”: tool(s) and view; “~”: only through federation or an external software; “-”: not carried over.
 annotate_native_function = annotate
 inspect_native_load_image = inspect, address
 inspect_native_data_type = types

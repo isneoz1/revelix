@@ -10,6 +10,7 @@ import { parseXml, walkXml, type XNode } from '../util/xml.ts';
 import { certInfo } from './asn1.ts';
 import { cutList, cutText, plural } from '../util/cut.ts';
 import { openNested } from '../native/sbom.ts';
+import { followedBy } from '../util/scan.ts';
 
 type Entry = Archive['entries'][number];
 const clean = (p: string) => p.replace(/^\.?\/+/, '');
@@ -202,7 +203,7 @@ export function ociReport(src: BlobSource, o: { envValues?: boolean; maxDepth?: 
   if (index) { indexes.push({ digest: 'index.json', entries: (index.manifests ?? []).length, depth: 0 }); for (const m of index.manifests ?? []) manifest(m, 1); }
   const unref = src.list().filter((d) => !referenced.has(d));
   if (unref.length) findings.push(`${plural(unref.length, 'blob')} present but referenced by nothing`);
-  const alerts = images.flatMap((i) => [...(i.user === '(root by default)' || /^(?:0|root)(?::|$)/.test(i.user) ? [`${i.platform ?? 'image'}: runs as root`] : []), ...(i.sensitive_variables.length ? [`${i.platform ?? 'image'}: secret-looking variables (${i.sensitive_variables.join(', ')})`] : []), ...(i.history.some((h: any) => /\b(?:curl|wget)\b[^|]*\|\s*(?:ba)?sh\b/.test(h.created_by)) ? [`${i.platform ?? 'image'}: script downloaded then executed during the build`] : [])]);
+  const alerts = images.flatMap((i) => [...(i.user === '(root by default)' || /^(?:0|root)(?::|$)/.test(i.user) ? [`${i.platform ?? 'image'}: runs as root`] : []), ...(i.sensitive_variables.length ? [`${i.platform ?? 'image'}: secret-looking variables (${i.sensitive_variables.join(', ')})`] : []), ...(i.history.some((h: any) => followedBy(String(h.created_by), /\b(?:curl|wget)\b/g, /\|\s*(?:ba)?sh\b/g, /[^|]*/y)) ? [`${i.platform ?? 'image'}: script downloaded then executed during the build`] : [])]);
   return { format: 'OCI image', layout_version: layout?.imageLayoutVersion ?? null, index: indexes, images, blobs: { references: referenced.size, verified: [...checked.values()].filter((v) => v === 'verified').length, unreferenced: cutList(unref, 200) }, findings: findings, alerts: alerts };
 }
 /** Blob source: archive (OCI layout tar) or folder. */
@@ -246,12 +247,12 @@ export const ociKind = (z: Archive): 'oci' | 'docker' | null => { const n = new 
 
 // ───── macOS installer package (“flat package”, xar) ─────
 /** What malicious installer scripts often do: download, indirect execution, persistence. */
-const PKG_RISK: [RegExp, string][] = [
-  [/\b(curl|wget)\b[^\n]*https?:\/\//, 'download'], [/\bosascript\b/, 'AppleScript'], [/\blaunchctl\s+(load|bootstrap|submit)/, 'launchd service loaded'],
+const PKG_RISK: [{ test(s: string): boolean }, string][] = [
+  [{ test: (s: string) => followedBy(s, /\b(?:curl|wget)\b/g, /https?:\/\//g, /[^\n]*/y) }, 'download'], [/\bosascript\b/, 'AppleScript'], [/\blaunchctl\s+(load|bootstrap|submit)/, 'launchd service loaded'],
   [/\/Library\/Launch(Agents|Daemons)\//, 'launchd persistence'], [/\bbase64\s+(-d|--decode|-D)\b/, 'base64 decoding'], [/\b(python3?|perl|ruby)\s+-[ce]\b/, 'inline interpreter'],
   [/\b(bash|sh|zsh)\s+-c\b/, 'inline shell'], [/\bchmod\s+[+0-7]*[x7]/, 'made executable'], [/\bxattr\s+-[dr]+\s+com\.apple\.quarantine/, 'quarantine removed'],
   [/\bspctl\s+--master-disable|\bcsrutil\b/, 'system protections'], [/\/tmp\/|\/private\/tmp\//, 'temporary files'], [/\bsudo\b|\bsetuid\b|chmod\s+[0-7]*4[0-7]{3}/, 'privileges'],
-  [/\bdscl\b[^\n]*-create/, 'account created'], [/\bsecurity\s+(add-trusted-cert|import)/, 'trusted certificate added'], [/\bkillall\b|\bpkill\b/, 'processes killed'],
+  [{ test: (s: string) => followedBy(s, /\bdscl\b/g, /-create/g, /[^\n]*/y) }, 'account created'], [/\bsecurity\s+(add-trusted-cert|import)/, 'trusted certificate added'], [/\bkillall\b|\bpkill\b/, 'processes killed'],
 ];
 export function macPkgReport(z: Archive, file: Buffer): any {
   const byPath = new Map(z.entries.map((e) => [clean(e.path), e])), read = (p: string) => { const e = byPath.get(p); try { return e && !e.dir ? e.read() : undefined; } catch { return undefined; } };

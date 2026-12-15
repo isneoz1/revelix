@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
 import { parseProto } from './serial.ts';
 import { cutList, cutText, plural } from '../util/cut.ts';
-import { certInfo, parseAsn1, asn1Text } from './asn1.ts';
+import { certInfo, parseAsn1, asn1Text, pemBlocks } from './asn1.ts';
 
 // ---------- Models ----------
 export function parseGguf(b: Buffer): any {
@@ -23,16 +23,6 @@ export function parseGguf(b: Buffer): any {
   return { format: `GGUF v${ver}`, architecture: meta['general.architecture'], name: meta['general.name'], parameters: params, tensors: nt, types, metadata: meta, list: tensors };
 }
 export function parseSafetensors(b: Buffer): any { const n = Number(b.readBigUInt64LE(0)); if (n > 100 << 20 || n + 8 > b.length) throw new Error('safetensors expected'); const j = JSON.parse(b.toString('utf8', 8, 8 + n)), meta = j.__metadata__; delete j.__metadata__; let params = 0; const types: any = {}, list = Object.entries<any>(j).map(([name, t]) => { const c = t.shape.reduce((a: number, x: number) => a * x, 1); params += c; types[t.dtype] = (types[t.dtype] ?? 0) + 1; return { name, dims: t.shape.join('×'), type: t.dtype, bytes: t.data_offsets[1] - t.data_offsets[0] }; }); return { format: 'safetensors', parameters: params, tensors: list.length, types, metadata: meta, list }; }
-export function parseOnnx(b: Buffer): any {
-  const f = parseProto(b) ?? [];
-  const s = (l: any[], n: number) => l.find((x) => x.n === n)?.value?.toString?.('utf8'), all = (l: any[], n: number) => l.filter((x) => x.n === n), sub = (x: any) => parseProto(x.value) ?? [];
-  const g = all(f, 7)[0], gf = g ? sub(g) : [], ops: any = {};
-  for (const nd of all(gf, 1)) { const o = s(sub(nd), 4) ?? '?'; ops[o] = (ops[o] ?? 0) + 1; }
-  const vi = (x: any) => { const l = sub(x); return s(l, 1); };
-  const T = ['', 'float', 'uint8', 'int8', 'uint16', 'int16', 'int32', 'int64', 'string', 'bool', 'float16', 'double', 'uint32', 'uint64', 'complex64', 'complex128', 'bfloat16'];
-  const init = all(gf, 5).map((x) => { const l = sub(x); return { name: s(l, 8), type: T[Number(l.find((q) => q.n === 2)?.value ?? 0)], dims: l.filter((q) => q.n === 1).map((q) => (typeof q.value === 'bigint' ? String(q.value) : '')).join('×') }; });
-  return { format: 'ONNX', ir_version: Number(f.find((x) => x.n === 1)?.value ?? 0), producer: `${s(f, 2) ?? ''} ${s(f, 3) ?? ''}`.trim(), graph: s(gf, 2), nodes: all(gf, 1).length, operators: ops, entries: all(gf, 11).map(vi), outputs: all(gf, 12).map(vi), weight: init.length, opset: all(f, 8).map((x) => { const l = sub(x); return `${s(l, 1) || 'ai.onnx'} ${l.find((q) => q.n === 2)?.value}`; }), list: cutList(init, 2000) };
-}
 
 // ---------- Web ----------
 export function harSummary(t: string): any {
@@ -48,7 +38,7 @@ export function playwrightTrace(files: Map<string, () => Buffer>): any { const l
 // ---------- Cryptography ----------
 export function cryptoObject(b: Buffer): any {
   const t = b.toString('latin1');
-  if (t.includes('-----BEGIN ')) { const out: any[] = []; for (const m of t.matchAll(/-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END \1-----/g)) { const body = m[2].replace(/^[\w-]+:.*$/gm, '').replace(/\s/g, ''), der = Buffer.from(body, 'base64'); out.push({ type: m[1], bytes: der.length, ...(one(der, m[1]) ?? {}), encrypted: /ENCRYPTED/.test(m[0]) || undefined }); } return out; }
+  if (t.includes('-----BEGIN ')) { const out: any[] = []; for (const m of pemBlocks(t)) { const body = m.body.replace(/^[\w-]+:.*$/gm, '').replace(/\s/g, ''), der = Buffer.from(body, 'base64'); out.push({ type: m.type, bytes: der.length, ...(one(der, m.type) ?? {}), encrypted: /ENCRYPTED/.test(m.whole) || undefined }); } return out; }
   return one(b, '') ?? { asn1: asn1Text(parseAsn1(b), 0, 400) };
 }
 function one(der: Buffer, kind: string): any { if (/CERTIFICATE$/.test(kind) || !kind) { try { new X509Certificate(der); return certInfo(der); } catch { /* not a certificate */ } } if (/PUBLIC KEY/.test(kind)) { try { const k = createPublicKey({ key: der, format: 'der', type: kind.startsWith('RSA') ? 'pkcs1' : 'spki' }); return { key: k.asymmetricKeyType, details: k.asymmetricKeyDetails && { modulusLength: k.asymmetricKeyDetails.modulusLength, curve: k.asymmetricKeyDetails.namedCurve } }; } catch { /* unreadable */ } } if (/PRIVATE KEY/.test(kind)) return { attention: 'private key: content not shown' }; try { return { asn1: asn1Text(parseAsn1(der), 0, 200) }; } catch { return null; } }

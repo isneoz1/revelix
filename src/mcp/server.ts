@@ -10,7 +10,7 @@ import { VERSION } from '../core/version.ts';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05', '2024-10-07'];
 export type Send = (msg: any) => void;
 
-const INSTRUCTIONS = `Revelix: universal reverse engineering (native, .NET, Java, Android, iOS, Rust, Go, Python, WebAssembly, JavaScript, firmware, network). Everything is local.
+const INSTRUCTIONS = `Opsis: universal reverse engineering (native, .NET, Java, Android, iOS, Rust, Go, Python, WebAssembly, JavaScript, firmware, network). Everything is local.
 Approach: 1) open {path} gives the file's identity, the possible views and the suggested next steps; 2) inspect for structures, functions/decompile/xrefs/strings for code.
 The current target is implicit (optional “target” parameter). Addresses: 0x…, name, name+0x10, file:0x400, rva:0x1000.
 More tools: find_tools {query} then call_tool {name, args}. Every result carries an “ev_…” evidence id, reusable with evidence.
@@ -22,7 +22,7 @@ export class McpServer {
   #log: string = 'warning';
   clientInfo: any;
   extra: Tool[] = [];
-  constructor(reg: Registry, session: Session, profile = process.env.REVELIX_PROFILE ?? 'core') { this.reg = reg; this.session = session; this.profile = profile; }
+  constructor(reg: Registry, session: Session, profile = process.env.OPSIS_PROFILE ?? 'core') { this.reg = reg; this.session = session; this.profile = profile; }
 
   #visible(): Tool[] {
     const all = this.reg.list();
@@ -35,8 +35,8 @@ export class McpServer {
     if (this.profile === 'full') return [];
     const groups = Object.entries(GROUPS).map(([k, v]) => `${k} (${v})`).join(', ');
     return [
-      { name: 'find_tools', title: 'Find a tool', description: `Searches the ${this.reg.list().length} Revelix tools (by keyword or by group: ${groups}). Returns their description and parameters, to use with call_tool.`, inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'keywords, name or group' }, limit: { type: 'integer', default: 12 } }, required: ['query'], additionalProperties: false }, annotations: { readOnlyHint: true, openWorldHint: false } },
-      { name: 'call_tool', title: 'Call a tool', description: 'Calls any Revelix tool by its name (see find_tools).', inputSchema: { type: 'object', properties: { name: { type: 'string' }, args: { type: 'object' } }, required: ['name'], additionalProperties: false } },
+      { name: 'find_tools', title: 'Find a tool', description: `Searches the ${this.reg.list().length} Opsis tools (by keyword or by group: ${groups}). Returns their description and parameters, to use with call_tool.`, inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'keywords, name or group' }, limit: { type: 'integer', default: 12 } }, required: ['query'], additionalProperties: false }, annotations: { readOnlyHint: true, openWorldHint: false } },
+      { name: 'call_tool', title: 'Call a tool', description: 'Calls any Opsis tool by its name (see find_tools).', inputSchema: { type: 'object', properties: { name: { type: 'string' }, args: { type: 'object' } }, required: ['name'], additionalProperties: false } },
     ];
   }
   static search(reg: Registry, q: string, limit = 12): { tool: Tool; score: number }[] {
@@ -66,7 +66,7 @@ export class McpServer {
         case 'initialize': {
           this.clientInfo = params?.clientInfo;
           const v = PROTOCOLS.includes(params?.protocolVersion) ? params.protocolVersion : PROTOCOLS[0];
-          return ok({ protocolVersion: v, capabilities: { tools: { listChanged: true }, resources: { subscribe: false, listChanged: false }, logging: {}, completions: {} }, serverInfo: { name: 'revelix', title: 'Revelix', version: VERSION }, instructions: INSTRUCTIONS });
+          return ok({ protocolVersion: v, capabilities: { tools: { listChanged: true }, resources: { subscribe: false, listChanged: false }, logging: {}, completions: {} }, serverInfo: { name: 'opsis', title: 'Opsis', version: VERSION }, instructions: INSTRUCTIONS });
         }
         case 'ping': return ok({});
         case 'logging/setLevel': this.#log = params?.level ?? 'warning'; return ok({});
@@ -76,8 +76,8 @@ export class McpServer {
           return ok({ tools: page, ...(at + 200 < all.length ? { nextCursor: Buffer.from(String(at + 200)).toString('base64url') } : {}) });
         }
         case 'tools/call': return ok(await this.#call(id, params, send));
-        case 'resources/list': return ok({ resources: [{ uri: 'revelix://targets', name: 'Known targets', mimeType: 'application/json' }, { uri: 'revelix://tools', name: 'Tool catalog', mimeType: 'text/markdown' }, ...[...this.session.targets.values()].map((t) => ({ uri: `revelix://target/${t.id}`, name: t.name, mimeType: 'application/json' })), ...this.session.db.listEvidence(undefined, 30).map((e) => ({ uri: `revelix://evidence/${e.id}`, name: `${e.tool} ${e.id}`, description: cutText(e.summary, 120), mimeType: 'application/json' }))] });
-        case 'resources/templates/list': return ok({ resourceTemplates: [{ uriTemplate: 'revelix://evidence/{id}', name: 'Evidence', mimeType: 'application/json' }, { uriTemplate: 'revelix://target/{id}', name: 'Target', mimeType: 'application/json' }] });
+        case 'resources/list': return ok({ resources: [{ uri: 'opsis://targets', name: 'Known targets', mimeType: 'application/json' }, { uri: 'opsis://tools', name: 'Tool catalog', mimeType: 'text/markdown' }, ...[...this.session.targets.values()].map((t) => ({ uri: `opsis://target/${t.id}`, name: t.name, mimeType: 'application/json' })), ...this.session.db.listEvidence(undefined, 30).map((e) => ({ uri: `opsis://evidence/${e.id}`, name: `${e.tool} ${e.id}`, description: cutText(e.summary, 120), mimeType: 'application/json' }))] });
+        case 'resources/templates/list': return ok({ resourceTemplates: [{ uriTemplate: 'opsis://evidence/{id}', name: 'Evidence', mimeType: 'application/json' }, { uriTemplate: 'opsis://target/{id}', name: 'Target', mimeType: 'application/json' }] });
         case 'resources/read': return ok({ contents: [this.#resource(String(params?.uri))] });
         case 'completion/complete': { const v = String(params?.argument?.value ?? '').toLowerCase(); const names = this.session.current?.analyzed && /func|addr|name/.test(params?.argument?.name ?? '') ? this.session.current.analysis.list.map((f) => f.name) : [...this.session.targets.values()].map((t) => t.name); const all = names.filter((n) => n.toLowerCase().includes(v)); return ok({ completion: { values: all.slice(0, 100), total: all.length, hasMore: all.length > 100 } }); }
         default: return err(-32601, `Unknown method: ${method}`);
@@ -85,7 +85,8 @@ export class McpServer {
     } catch (e: any) { err(e instanceof InputError ? -32602 : -32603, e.message ?? String(e)); }
   }
   #resource(uri: string): any {
-    const m = uri.match(/^revelix:\/\/(\w+)(?:\/(.+))?$/);
+    // opsis:// (revelix:// of the previous name still read)
+    const m = uri.match(/^(?:opsis|revelix):\/\/(\w+)(?:\/(.+))?$/);
     if (!m) throw new InputError(`Unknown resource: ${uri}`);
     if (m[1] === 'targets') return { uri, mimeType: 'application/json', text: JSON.stringify(this.session.db.targets(), null, 1) };
     if (m[1] === 'tools') return { uri, mimeType: 'text/markdown', text: this.reg.list().map((t) => `- **${t.name}** (${t.group}) — ${t.desc}`).join('\n') };
@@ -112,7 +113,7 @@ export class McpServer {
       const r = await this.reg.call(real, realArgs, this.session, { signal: ac.signal, progress });
       return this.#result(r);
     } catch (e: any) {
-      if (process.env.REVELIX_DEBUG) process.stderr.write(`${e.stack}\n`);
+      if (process.env.OPSIS_DEBUG) process.stderr.write(`${e.stack}\n`);
       return { isError: true, content: [{ type: 'text', text: e instanceof InputError || e instanceof PolicyError ? e.message : `Error in “${name}”: ${e.message ?? e}` }] };
     } finally { this.#running.delete(id); }
   }
@@ -121,7 +122,7 @@ export class McpServer {
     const content: any[] = [];
     if (r.out.image) content.push({ type: 'image', data: r.out.image.data, mimeType: r.out.image.mime });
     content.push({ type: 'text', text });
-    return { content, _meta: { 'revelix/untrusted': r.tool.group !== 'session', ...(r.evidence ? { 'revelix/evidence': r.evidence } : {}) } };
+    return { content, _meta: { 'opsis/untrusted': r.tool.group !== 'session', ...(r.evidence ? { 'opsis/evidence': r.evidence } : {}) } };
   }
 
   /** stdio transport: one JSON message per line. */

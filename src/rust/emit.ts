@@ -3,6 +3,7 @@
 import { mapExpr, walkExpr, walkStmts, subs, exprsOf, type CFunc, type Expr, type Stmt, type Decl } from './cparse.ts';
 import { resolve, untangle, mapSub, ends, isTrue, has } from './control.ts';
 import { plural } from '../util/cut.ts';
+import { cutTail } from '../util/scan.ts';
 
 export interface RustCtx {
   /** Panic location at an address. */
@@ -157,7 +158,7 @@ class Emitter {
     const callee = e.f.k === 'id' ? this.c.fnName(e.f.n) : '';
     const at = l ? `${l.file.replace(/\\/g, '/')}:${l.line}:${l.col}` : '';
     const lit = (i: number): string | null => { const a = addrOf(e.a[i]), n = e.a[i + 1] ? num(e.a[i + 1]) : null; return a !== null && n !== null ? this.c.str(a, n) : null; };
-    const K = callee.replace(/::<.*$/, '');
+    const K = cutTail(callee, '::<');
     if (/panic_const::panic_const_|panic_const_/.test(K)) return { text: `panic!("${K.split('panic_const_')[1].replace(/_/g, ' ')}")`, loc: at };
     if (/panic_bounds_check$/.test(K)) return { text: `panic!("index out of bounds: the len is {} but the index is {}", ${this.x(e.a[1])}, ${this.x(e.a[0])})`, loc: at };
     if (/option::unwrap_failed$/.test(K)) return { text: 'panic!("called `Option::unwrap()` on a `None` value")', loc: at };
@@ -454,7 +455,7 @@ class Emitter {
       if (/^POPCOUNT$/.test(raw)) return `${args[0]}.count_ones()`;
       if (/^LZCOUNT$/.test(raw)) return `${args[0]}.leading_zeros()`;
       if ((m = raw.match(/^atomic_(\w+)$/))) return `(*${args[0]}).${m[1]}(${args[1]}, Ordering::SeqCst)`;
-      const n = this.c.role?.(raw) ?? this.c.fnName(raw), k = n.replace(/::<.*$/, '');
+      const n = this.c.role?.(raw) ?? this.c.fnName(raw), k = cutTail(n, '::<');
       if (/(^|::)(memcpy|memcpy_s)$/.test(k) && args.length >= 3) return `ptr::copy_nonoverlapping(${args[1]}, ${args[0]}, ${args[2]})`;
       if (/(^|::)memmove$/.test(k) && args.length >= 3) return `ptr::copy(${args[1]}, ${args[0]}, ${args[2]})`;
       if (/(^|::)memset$/.test(k) && args.length >= 3) return `ptr::write_bytes(${args[0]}, ${args[1]}, ${args[2]})`;

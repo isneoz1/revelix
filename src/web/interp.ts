@@ -1,5 +1,7 @@
 // Miniature, isolated JavaScript interpreter: evaluates untrusted code without ever running it in Node.
-// No input/output, no access to the host; bounded number of steps and memory.
+// No input/output, no access to the host; bounded number of steps and memory, and the program's regular expressions
+// under a time budget.
+import { duration, linearFallback, timeboxed, TimeUp, untrustedRegexMs } from '../util/regexguard.ts';
 export class InterpError extends Error {}
 class Throw { v: any; constructor(v: any) { this.v = v; } }
 const BREAK = Symbol('break'), CONT = Symbol('continue'), RET = Symbol('return');
@@ -150,7 +152,16 @@ export class Interp {
     }
     throw new InterpError(`expression ${n.type} not supported`);
   }
-  rx(p: string, f: string): RegExp { if (p.length > 2000 || /(\([^)]*[+*][^)]*\))[+*]/.test(p)) throw new InterpError('regular expression refused (cost)'); return new RegExp(p, f); }
+  /** A regular expression of the program: any pattern is accepted, its matches go through rxRun. */
+  rx(p: string, f: string): RegExp { return new RegExp(p, f); }
+  /**
+   * A match by an expression of the program, which may be built never to finish: under a time budget, unless V8's
+   * linear-time fallback can take the expression over and the text is short (the cost then stays small).
+   */
+  rxRun<T>(r: RegExp, s: string, f: () => T): T {
+    if (s.length <= 256 && linearFallback(r)) return f();
+    try { return timeboxed(f, untrustedRegexMs()); } catch (e) { if (e instanceof TimeUp) throw new InterpError(`regular expression /${r.source.length > 60 ? r.source.slice(0, 60) + '…' : r.source}/${r.flags} stopped after ${duration(e.ms)}`); throw e; }
+  }
   doEval(code: string, s: Scope): any { this.evals.push(code); return this.onEval ? this.onEval(code, s) : undefined; }
   evalFn!: Fn; globalObj = new Obj(); strM = new Map<string, Fn>(); numM = new Map<string, Fn>(); arrM = new Map<string, Fn>(); objM = new Map<string, Fn>(); fnM = new Map<string, Fn>(); rxM = new Map<string, Fn>();
   #builtins() {
@@ -159,10 +170,10 @@ export class Interp {
     for (const m of ['charAt', 'charCodeAt', 'codePointAt', 'indexOf', 'lastIndexOf', 'slice', 'substring', 'substr', 'toUpperCase', 'toLowerCase', 'trim', 'trimStart', 'trimEnd', 'startsWith', 'endsWith', 'includes', 'at', 'concat', 'normalize', 'localeCompare', 'toString', 'valueOf']) this.strM.set(m, F(m, (s, a) => (String.prototype as any)[m].apply(S(s), a.map((x) => (x instanceof Obj ? S(x) : x)))));
     this.strM.set('repeat', F('repeat', (s, a) => { const n = N(a[0]); if (S(s).length * n > 1 << 24) throw new InterpError('string too long'); return S(s).repeat(n); }));
     for (const m of ['padStart', 'padEnd'] as const) this.strM.set(m, F(m, (s, a) => S(s)[m](Math.min(N(a[0]), 1 << 20), a[1] === undefined ? ' ' : S(a[1]))));
-    this.strM.set('split', F('split', (s, a) => new Arr(a[0] === undefined ? [S(s)] : S(s).split(rxOf(a[0]), a[1] === undefined ? undefined : N(a[1])))));
-    this.strM.set('match', F('match', (s, a) => { const m = S(s).match(a[0] instanceof Rx ? a[0].r : new RegExp(S(a[0]))); if (!m) return null; const r = new Arr([...m]); if (m.index !== undefined) r.p.set('index', m.index); return r; }));
-    this.strM.set('search', F('search', (s, a) => S(s).search(rxOf(a[0]))));
-    for (const m of ['replace', 'replaceAll'] as const) this.strM.set(m, F(m, (s, a) => { const fn = a[1]; return (S(s) as any)[m](rxOf(a[0]), fn instanceof Fn ? (...x: any[]) => S(this.call(fn, undefined, x.filter((y) => typeof y !== 'object'))) : S(fn)); }));
+    this.strM.set('split', F('split', (s, a) => { if (a[0] === undefined) return new Arr([S(s)]); const t = S(s), sep = rxOf(a[0]), n = a[1] === undefined ? undefined : N(a[1]); return new Arr(sep instanceof RegExp ? this.rxRun(sep, t, () => t.split(sep, n)) : t.split(sep, n)); }));
+    this.strM.set('match', F('match', (s, a) => { const t = S(s), re = a[0] instanceof Rx ? a[0].r : this.rx(S(a[0]), ''), m = this.rxRun(re, t, () => t.match(re)); if (!m) return null; const r = new Arr([...m]); if (m.index !== undefined) r.p.set('index', m.index); return r; }));
+    this.strM.set('search', F('search', (s, a) => { const t = S(s), re = a[0] instanceof Rx ? a[0].r : this.rx(S(a[0]), ''); return this.rxRun(re, t, () => t.search(re)); }));
+    for (const m of ['replace', 'replaceAll'] as const) this.strM.set(m, F(m, (s, a) => { const fn = a[1], t = S(s), p = rxOf(a[0]), by = fn instanceof Fn ? (...x: any[]) => S(this.call(fn, undefined, x.filter((y) => typeof y !== 'object'))) : S(fn), go = () => (t as any)[m](p, by); return p instanceof RegExp ? this.rxRun(p, t, go) : go(); }));
     for (const [m, f] of [['toString', (s: any, a: any[]) => Number(s).toString(a[0] === undefined ? 10 : N(a[0]))], ['toFixed', (s: any, a: any[]) => Number(s).toFixed(N(a[0] ?? 0))], ['valueOf', (s: any) => s]] as const) this.numM.set(m, F(m, f as any));
     const A = (s: any): any[] => { if (s instanceof Arr) return s.a; throw new Throw(this.err('TypeError', 'not an array')); }, cb = (f: any, self?: any) => (v: any, i: number, _a?: any) => { this.tick(); return this.call(f, self, [v, i]); };
     for (const m of ['push', 'unshift', 'indexOf', 'lastIndexOf', 'includes', 'pop', 'shift', 'at'] as const) this.arrM.set(m, F(m, (s, a) => { const l = A(s); if (l.length > 1 << 24) throw new InterpError('array too large'); return (l as any)[m](...a); }));
@@ -171,7 +182,7 @@ export class Interp {
     this.arrM.set('map', F('map', (s, a) => new Arr(A(s).map(cb(a[0]))))); this.arrM.set('filter', F('filter', (s, a) => new Arr(A(s).filter((v, i) => this.truthy(cb(a[0])(v, i)))))); this.arrM.set('forEach', F('forEach', (s, a) => { A(s).forEach(cb(a[0])); })); this.arrM.set('some', F('some', (s, a) => A(s).some((v, i) => this.truthy(cb(a[0])(v, i))))); this.arrM.set('every', F('every', (s, a) => A(s).every((v, i) => this.truthy(cb(a[0])(v, i))))); this.arrM.set('find', F('find', (s, a) => A(s).find((v, i) => this.truthy(cb(a[0])(v, i))))); this.arrM.set('findIndex', F('findIndex', (s, a) => A(s).findIndex((v, i) => this.truthy(cb(a[0])(v, i))))); this.arrM.set('reduce', F('reduce', (s, a) => { const f = (p: any, v: any, i: number) => { this.tick(); return this.call(a[0], undefined, [p, v, i]); }; return a.length > 1 ? A(s).reduce(f, a[1]) : A(s).reduce(f); })); this.arrM.set('sort', F('sort', (s, a) => { A(s).sort(a[0] instanceof Fn ? (x, y) => N(this.call(a[0], undefined, [x, y])) : (x, y) => (S(x) < S(y) ? -1 : S(x) > S(y) ? 1 : 0)); return s; })); this.arrM.set('fill', F('fill', (s, a) => { A(s).fill(a[0], a[1], a[2]); return s; })); this.arrM.set('flat', F('flat', (s) => new Arr(A(s).flatMap((x) => (x instanceof Arr ? x.a : [x]))))); this.arrM.set('keys', F('keys', (s) => new Arr(A(s).map((_, i) => i)))); this.arrM.set('entries', F('entries', (s) => new Arr(A(s).map((v, i) => new Arr([i, v])))));
     this.objM.set('hasOwnProperty', F('hasOwnProperty', (s, a) => (s instanceof Arr && /^\d+$/.test(S(a[0])) ? Number(S(a[0])) < s.a.length : s instanceof Obj && s.p.has(S(a[0]))))); this.objM.set('toString', this.objToString); this.objM.set('valueOf', F('valueOf', (s) => s));
     this.fnM.set('call', F('call', (s, a) => this.call(s, a[0], a.slice(1)))); this.fnM.set('apply', F('apply', (s, a) => this.call(s, a[0], a[1] instanceof Arr ? a[1].a : []))); this.fnM.set('bind', F('bind', (s, a) => F('bound', (_x, b) => this.call(s, a[0], [...a.slice(1), ...b])))); this.fnM.set('toString', F('toString', (s) => S(s)));
-    this.rxM.set('test', F('test', (s, a) => (s as Rx).r.test(S(a[0])))); this.rxM.set('exec', F('exec', (s, a) => { const m = (s as Rx).r.exec(S(a[0])); if (!m) return null; const r = new Arr([...m]); r.p.set('index', m.index); return r; })); this.rxM.set('toString', F('toString', (s) => S(s)));
+    this.rxM.set('test', F('test', (s, a) => { const re = (s as Rx).r, t = S(a[0]); return this.rxRun(re, t, () => re.test(t)); })); this.rxM.set('exec', F('exec', (s, a) => { const re = (s as Rx).r, t = S(a[0]), m = this.rxRun(re, t, () => re.exec(t)); if (!m) return null; const r = new Arr([...m]); r.p.set('index', m.index); return r; })); this.rxM.set('toString', F('toString', (s) => S(s)));
     const ns = (n: string, o: Record<string, any>, f?: Fn['call']) => { const x = f ? F(n, f) : new Obj(); for (const [k, v] of Object.entries(o)) x.p.set(k, v); g.decl(n, x); this.globalObj.p.set(n, x); return x; };
     const plain = (v: any, d = 0): any => (d > 50 ? null : v instanceof Arr ? v.a.map((x) => plain(x, d + 1)) : v instanceof Fn ? undefined : v instanceof Obj ? Object.fromEntries([...v.p].map(([k, x]) => [k, plain(x, d + 1)])) : v), wrap = (v: any): any => (Array.isArray(v) ? new Arr(v.map(wrap)) : v && typeof v === 'object' ? (() => { const o = new Obj(); for (const [k, x] of Object.entries(v)) o.p.set(k, wrap(x)); return o; })() : v);
     ns('String', { fromCharCode: F('fromCharCode', (_s, a) => String.fromCharCode(...a.map(N))), fromCodePoint: F('fromCodePoint', (_s, a) => String.fromCodePoint(...a.map(N))), raw: F('raw', (_s, a) => S(a[0])) }, (_s, a) => (a.length ? S(a[0]) : ''));

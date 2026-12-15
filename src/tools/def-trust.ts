@@ -20,6 +20,7 @@ import { DotNet } from '../managed/dotnet.ts';
 import { disassemble } from '../native/disasm.ts';
 import { writeNew } from '../util/write.ts';
 import { plural } from '../util/cut.ts';
+import { cutTail } from '../util/scan.ts';
 
 const ZIPLIKE = /^(?:zip|jar|apk|aab|aar|war|ear|xapk|apks|ipa|nupkg|whl|egg|crx|xpi|vsix|appx|msix)$/;
 function zipOf(x: Target): ReturnType<typeof openArchive> | null {
@@ -308,7 +309,7 @@ export const trustTools: Tool[] = [
         return { ...row, ...cells };
       });
       const by: Record<string, number> = {};
-      for (const q of inv.comps) by[q.source.replace(/\s*\(.*$/, '')] = (by[q.source.replace(/\s*\(.*$/, '')] ?? 0) + 1;
+      for (const q of inv.comps) { const k = cutTail(q.source, '(', true); by[k] = (by[k] ?? 0) + 1; }
       const os = inv.comps.find((q) => q.type === 'operating-system'), osName = os ? os.source.replace(/^operating system \((.*)\)$/, '$1') : '';
       const head = a.path
         ? { folder: { name: inv.main.name, files: files, ...(os ? { system: osName } : {}) } }

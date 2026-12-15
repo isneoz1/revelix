@@ -3,6 +3,15 @@ import * as acorn from 'acorn';
 import { generate } from 'astring';
 import { Interp, Arr, Fn, Obj, Scope } from './interp.ts';
 import { cutList, cutText, plural } from '../util/cut.ts';
+import { cutTail } from '../util/scan.ts';
+import { duration, timeboxed, TimeUp } from '../util/regexguard.ts';
+
+/**
+ * Time budget of one run of the interpreter over the analyzed code (packer, string-array decoding). Its step limit
+ * already bounds the work (60 million steps take about a second); this stops what steps do not count: a slow native
+ * operation repeated, a regular expression that backtracks.
+ */
+const JS_RUN_MS = 60_000;
 
 export type Node = any;
 export function parseJs(src: string): Node {
@@ -144,7 +153,7 @@ export function deobfuscate(src: string, o: { rounds?: number } = {}): { code: s
   for (let g = 0; g < 5; g++) {
     if (!/\beval\s*\(|Function\s*\(|^[\s\[\]()!+]{100,}/.test(src.slice(0, 200_000))) break;
     let got = '';
-    try { const it: any = new Interp(8_000_000); it.source = src; it.onEval = () => { throw new Error('stop'); }; try { it.run(parseJs(src)); } catch { /* only the captured code is kept */ } got = it.evals.sort((a: string, b: string) => b.length - a.length)[0] ?? ''; } catch { break; }
+    try { const it: any = new Interp(8_000_000); it.source = src; it.onEval = () => { throw new Error('stop'); }; try { timeboxed(() => it.run(parseJs(src)), JS_RUN_MS); } catch (e) { if (e instanceof TimeUp) steps.push(`packer evaluation stopped after ${duration(JS_RUN_MS)}: the code captured until then is kept`); /* otherwise only the captured code is kept */ } got = it.evals.sort((a: string, b: string) => b.length - a.length)[0] ?? ''; } catch { break; }
     if (got.length < 20 || got === src || got.length < src.length * 0.05) break;
     try { parseJs(got); } catch { break; }
     src = got;
@@ -153,7 +162,9 @@ export function deobfuscate(src: string, o: { rounds?: number } = {}): { code: s
   let ast = parseJs(src);
   const it0 = inlineTables(ast);
   if (it0) steps.push(`${plural(it0, 'constant array read')} replaced`);
-  const sa = stringArray(ast, src);
+  let sa: ReturnType<typeof stringArray> = null;
+  // Stopped by time, the decoding keeps what it already rewrote (each call replaced in place by its string)
+  try { sa = timeboxed(() => stringArray(ast, src), JS_RUN_MS); } catch (e) { if (!(e instanceof TimeUp)) throw e; steps.push(`string-array decoding stopped after ${duration(JS_RUN_MS)}: the strings decoded until then are kept`); }
   if (sa) { ast = sa.ast; steps.push(...sa.steps); }
   for (let r = 0; r < (o.rounds ?? 6); r++) {
     const n = { folds: 0, props: 0, dead: 0, proxy: 0, seq: 0, flat: 0, vars: 0 };
@@ -306,7 +317,7 @@ const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 export function* mappings(m: SourceMap): Generator<{ line: number; col: number; src?: string; sl?: number; sc?: number; name?: string }> { let src = 0, sl = 0, sc = 0, nm = 0, line = 0; for (const l of m.mappings.split(';')) { line++; let col = 0; for (const seg of l.split(',')) { if (!seg) continue; const f: number[] = []; let v = 0, s = 0; for (const ch of seg) { const d = B64.indexOf(ch); v += (d & 31) * 2 ** s; s += 5; if (!(d & 32)) { f.push(v & 1 ? -Math.floor(v / 2) : Math.floor(v / 2)); v = 0; s = 0; } } col += f[0]; if (f.length > 1) { src += f[1]; sl += f[2]; sc += f[3]; } if (f.length > 4) nm += f[4]; yield { line, col, ...(f.length > 1 ? { src: m.sources[src], sl: sl + 1, sc } : {}), ...(f.length > 4 ? { name: m.names?.[nm] } : {}) }; } } }
 export function original(m: SourceMap, line: number, col: number) { let best: any; for (const x of mappings(m)) { if (x.line === line && x.col <= col && x.src) best = x; if (x.line > line) break; } return best; }
 /** Safe path for a source of a map. */
-export const safeSource = (p: string) => p.replace(/^webpack:\/\/\/?|^[a-z]+:\/\//i, '').replace(/[?#].*$/, '').split('/').filter((x) => x && x !== '.' && x !== '..').map((x) => x.replace(/[<>:"|?*\\\u0000-\u001f]/g, '_')).join('/') || 'source.js';
+export const safeSource = (p: string) => cutTail(p.replace(/^webpack:\/\/\/?|^[a-z]+:\/\//i, ''), ['?', '#']).split('/').filter((x) => x && x !== '.' && x !== '..').map((x) => x.replace(/[<>:"|?*\\\u0000-\u001f]/g, '_')).join('/') || 'source.js';
 
 // ---------- Comparison ----------
 /** Normalized shape of a function: independent of names and layout. */

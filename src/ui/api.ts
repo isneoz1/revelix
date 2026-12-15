@@ -36,13 +36,15 @@ export function viewsFor(x: Target): any {
     case 'js': case 'ts': return { kind: 'js', tree: tree('js', { view: 'modules' }, 'id', { view: 'module' }, 'name', false, 'js'), tabs: [V('Analysis', 'js'), V('Functions', 'js', { view: 'functions', limit: 5000 }), V('Graph', 'js', { view: 'graph', limit: 5000 }), V('Imports', 'js', { view: 'imports', limit: 5000 }), V('Exports', 'js', { view: 'exports', limit: 5000 }), V('Formatted', 'js', { view: 'beautify' }, { lang: 'js' }), V('Deobfuscated', 'js', { view: 'deobfuscate' }, { lang: 'js' })] };
     case 'sqlite': return { kind: 'sqlite', tree: tree('sqlite', {}, 'name', {}, 'table'), tabs: [V('Overview', 'sqlite')] };
     case 'pdf': return { kind: 'pdf', tabs: [V('Overview', 'pdf'), V('Objects', 'pdf', { view: 'objects', limit: 2000 }), V('Scripts', 'pdf', { view: 'scripts' }), V('Text', 'pdf', { view: 'text' })] };
-    case 'ole': case 'doc': case 'xls': case 'ppt': case 'msg': case 'docx': case 'xlsx': case 'pptx': return { kind: 'ole', tabs: [V('Overview', 'ole'), V('Macros', 'ole', { view: 'macros' }, { lang: 'vb' }), V('Streams', 'ole', { view: 'streams' })] };
+    case 'eml': case 'mbox': case 'msg': case 'tnef': return { kind: 'mail', tree: tree('unpack', { action: 'list' }, 'path', { action: 'read' }, 'path'), tabs: [V('Message', 'decode'), V('Content', 'unpack', { limit: 5000 }), ...(ty === 'msg' ? [V('Streams', 'ole', { view: 'streams' })] : []), V('Identity', 'identify')] };
+    case 'ole': case 'doc': case 'xls': case 'ppt': case 'docx': case 'xlsx': case 'pptx': return { kind: 'ole', tabs: [V('Overview', 'ole'), V('Macros', 'ole', { view: 'macros' }, { lang: 'vb' }), V('Streams', 'ole', { view: 'streams' })] };
     case 'pcap': case 'pcapng': return { kind: 'pcap', tree: tree('pcap', { view: 'flows' }, 'flow', { view: 'stream' }, 'flow'), tabs: [V('Overview', 'pcap'), V('Packets', 'pcap', { view: 'packets', limit: 2000 }), V('DNS', 'pcap', { view: 'dns' }), V('TLS', 'pcap', { view: 'tls' }), V('HTTP', 'pcap', { view: 'http' })] };
     case 'uefi': return { kind: 'uefi', tree: tree('uefi', { view: 'modules' }, 'name', { view: 'open' }, 'name'), tabs: [V('Overview', 'uefi'), V('NVRAM', 'uefi', { view: 'nvram', limit: 500 })] };
-    case 'evtx': case 'lnk': case 'regf': case 'minidump': case 'ips': case 'crash': return { kind: 'windows', tabs: [V('Content', 'windows_artifact')] };
-    case 'gguf': case 'safetensors': case 'onnx': return { kind: 'model', tabs: [V('Overview', 'model'), V('Tensors', 'model', { view: 'tensors', limit: 5000 })] };
+    case 'evtx': case 'lnk': case 'regf': case 'minidump': case 'ips': case 'crash': case 'mft': case 'jumplist': case 'recycle': return { kind: 'windows', tabs: [V('Content', 'windows_artifact')] };
+    case 'tfrecord': return { kind: 'data', tabs: [V('Decoding', 'decode'), V('Identity', 'identify')] };
+    case 'pickle': return { kind: 'model', tabs: [V('Content', 'decode'), V('Python source', 'model', { view: 'source' }, { lang: 'py' }), V('Arrays', 'model', { view: 'tensors', limit: 5000 }), V('Embedded code', 'model', { view: 'code' }, { lang: 'py' })] };
     case 'har': case 'openapi': case 'graphql': case 'pwtrace': case 'mitm': case 'qlog': case 'saz': return { kind: 'har', tabs: [V('Overview', 'har')] };
-    case 'bplist': case 'plist': case 'pem': case 'cbor': case 'javaser': case 'pickle': case 'json': case 'xml': return { kind: 'data', tabs: [V('Decoding', 'decode'), V('Identity', 'identify')] };
+    case 'bplist': case 'plist': case 'pem': case 'cbor': case 'javaser': case 'json': case 'xml': return { kind: 'data', tabs: [V('Decoding', 'decode'), V('Identity', 'identify')] };
     case 'spirv': return { kind: 'gpu', tabs: [V('Overview', 'gpu'), V('Source', 'gpu', { view: 'source' }, { lang: 'c' }), V('Disassembly', 'gpu', { view: 'code' })] };
     case 'dxbc': return { kind: 'gpu', tabs: [V('Overview', 'gpu'), V('Code', 'gpu', { view: 'code' }, { lang: 'c' })] };
     case 'metallib': case 'gpuobj': case 'fatbin': case 'ptx': return { kind: 'gpu', tabs: [V('Overview', 'gpu')] };
@@ -54,7 +56,8 @@ export function viewsFor(x: Target): any {
     case 'axml': return { kind: 'android', tabs: [V('XML', 'android', {}, { lang: 'xml' })] };
     case 'arsc': return { kind: 'android', tabs: [V('Resources', 'android', { limit: 5000 })] };
   }
-  if (['archive', 'filesystem', 'firmware'].includes(x.ident.category) || /^(asar|ipa|apks|hap|whl|nupkg|vsix|xpi|crx|epub|odf|msi|appx|pt|npz|saz|pck|aab)$/.test(ty)) return { kind: 'archive', tree: tree('unpack', { action: 'list' }, 'path', { action: 'read' }, 'path'), tabs: [V('Content', 'unpack', { limit: 5000 }), V('Embedded content', 'scan_embedded')] };
+  if (x.ident.category === 'model') return { kind: 'model', ...(/^(pt|keras|mlpackage|mlnet|dl4j|npz|mar)$/.test(ty) ? { tree: tree('unpack', { action: 'list' }, 'path', { action: 'read' }, 'path') } : {}), tabs: [V('Overview', 'model'), V('Layers', 'model', { view: 'layers', limit: 5000 }), V('Tensors', 'model', { view: 'tensors', limit: 5000 }), V('Embedded code', 'model', { view: 'code' }, { lang: 'py' }), ...(ty === 'pt' ? [V('Python source', 'model', { view: 'source' }, { lang: 'py' })] : [])] };
+  if (['archive', 'filesystem', 'firmware'].includes(x.ident.category) || /^(asar|ipa|apks|hap|whl|nupkg|vsix|xpi|crx|epub|odf|msi|appx|saz|pck|aab)$/.test(ty)) return { kind: 'archive', tree: tree('unpack', { action: 'list' }, 'path', { action: 'read' }, 'path'), tabs: [V('Content', 'unpack', { limit: 5000 }), V('Embedded content', 'scan_embedded')] };
   return { kind: 'data', tabs: [V('Identity', 'identify'), V('Decoding', 'decode'), V('Embedded content', 'scan_embedded')] };
 }
 

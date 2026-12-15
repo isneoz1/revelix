@@ -13,6 +13,7 @@ import { emitRust } from './emit.ts';
 import { verify, verdictLine, type Verdict } from './verify.ts';
 import { disassemble, formatAsm } from '../native/disasm.ts';
 import type { Decompiled } from '../native/decompile.ts';
+import { replaceDelimited } from '../util/scan.ts';
 
 /** Rust information of a target (computed once). */
 export function rustInfo(t: Target): RustInfo { return t.slot('rust', () => { const i = analyzeRust(t.program, t.analysis); if (i.isRust) hook(t, i); return i; }); }
@@ -103,7 +104,7 @@ export async function decompileRust(t: Target, f: Func, opts: { signal?: AbortSi
       loc: (a) => info.locs.get(p.toOff(BigInt(Math.trunc(a)))) ?? info.locs.get(a),
       str: (a, n) => strSlice(p, a, n),
       pieces: (a) => info.pieces.get(a) ?? null,
-      fnName: (n) => { const slot = t.decompiler.aliasSlot(n), im = slot !== undefined ? p.importAt.get(slot) : undefined; if (im) return (demangle(im.name) ?? im.name).replace(/<impl ([^>]+)>/g, '$1'); const g = fnOf(n); if (!g) return n; const q = rustPath(t, g, info); return q.includes('::') ? q.replace(/::\{\{closure\}\}/g, '::closure').replace(/<impl ([^>]+)>/g, '$1') : q; },
+      fnName: (n) => { const slot = t.decompiler.aliasSlot(n), im = slot !== undefined ? p.importAt.get(slot) : undefined; if (im) return replaceDelimited(demangle(im.name) ?? im.name, '<impl ', '>', (_m, x) => x); const g = fnOf(n); if (!g) return n; const q = rustPath(t, g, info); return q.includes('::') ? replaceDelimited(q.replace(/::\{\{closure\}\}/g, '::closure'), '<impl ', '>', (_m, x) => x) : q; },
       noreturn: (n) => { const slot = t.decompiler.aliasSlot(n); if (slot !== undefined) return an.noreturn(slot); const g = fnOf(n); return g ? g.noreturn || an.noreturn(g.addr) : false; },
       name: localName(path), module: src?.primary.module ?? '', doc, ptr: p.psize,
     });
@@ -140,7 +141,7 @@ export async function exportProject(t: Target, out: string, opts: { deps: boolea
     file = file.replace(/\.\.+/g, '_').replace(/[<>:"|?*]/g, '_').replace(/^\/+/, '');
     files.set(file, [...(files.get(file) ?? []), { line: s?.line ?? 0, code: r.code }]);
   }
-  const prelude = '// Code rebuilt automatically by Revelix from the binary: to be reviewed, it does not compile as is.\n#![allow(unused, non_snake_case, unsafe_op_in_unsafe_fn)]\nuse core::ptr;\nuse core::sync::atomic::Ordering;\nuse std::alloc::{alloc, alloc_zeroed, dealloc, realloc, Layout};\n';
+  const prelude = '// Code rebuilt automatically by Opsis from the binary: to be reviewed, it does not compile as is.\n#![allow(unused, non_snake_case, unsafe_op_in_unsafe_fn)]\nuse core::ptr;\nuse core::sync::atomic::Ordering;\nuse std::alloc::{alloc, alloc_zeroed, dealloc, realloc, Layout};\n';
   for (const [file, fns] of files) { const full = join(out, file); mkdirSync(dirname(full), { recursive: true }); writeFileSync(full, prelude + '\n' + fns.sort((a, b) => a.line - b.line).map((x) => x.code).join('\n\n') + '\n'); }
   const name = (t.name.replace(/\.(exe|dll|so|dylib|node)$/i, '').replace(/[^A-Za-z0-9_-]/g, '-') || 'rebuilt').toLowerCase();
   const direct = info.crates.filter((c) => !/^(core|std|alloc|hashbrown|rustc-demangle|addr2line|gimli|object|miniz_oxide|adler2?|memchr|cfg-if|compiler_builtins)$/.test(c.name));

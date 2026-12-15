@@ -56,7 +56,7 @@ export function assembleX86(code: string, bits: number, base: bigint): Assembled
   const { I, pick } = table(bits), out: Buffer[] = [], lines: Assembled['lines'] = [];
   let ip = base;
   for (const raw of code.split(/[;\n]/)) {
-    const line = raw.replace(/\/\/.*$/, '').trim();
+    const cmt = raw.indexOf('//'), line = (cmt < 0 ? raw : raw.slice(0, cmt)).trim(); // a “\r” (CRLF text) no longer keeps the comment
     if (!line) continue;
     const db = line.match(/^db\s+(.*)$/i);
     if (db) { const b = Buffer.from(db[1].split(/[\s,]+/).filter(Boolean).map((x) => Number(num(x) ?? parseInt(x, 16)))); out.push(b); lines.push({ text: line, hex: b.toString('hex') }); ip += BigInt(b.length); continue; }
@@ -145,7 +145,7 @@ export function assembleA64(code: string, base: bigint): Assembled {
   const N = (s: string): bigint => { const v = num(s.trim().replace(/^#/, '')); if (v === null) throw new Error(`Number expected: ${s}`); return v; };
   const isReg = (s: string) => /^([wx]\d+|sp|wsp|[wx]zr|lr|fp)$/i.test(s.trim());
   for (const raw of code.split(/[;\n]/)) {
-    const line = raw.replace(/\/\/.*$/, '').trim();
+    const cmt = raw.indexOf('//'), line = (cmt < 0 ? raw : raw.slice(0, cmt)).trim(); // a “\r” (CRLF text) no longer keeps the comment
     if (!line) continue;
     const m = line.match(/^([a-z][\w.]*)\s*(.*)$/i);
     if (!m) throw new Error(`Unreadable instruction: ${line}`);

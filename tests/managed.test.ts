@@ -75,7 +75,7 @@ test('EVM: selector and pseudo-code', async () => {
   assert.match(await text('evm', { target: f }), /a9059cbb/);
   assert.match(await text('evm', { target: f, view: 'disassemble' }), /PUSH1/);
 });
-test('LLVM, portable PDB, Hermes, .NET: real files (REVELIX_SAMPLES)', { skip: !sample('rlib') && 'samples missing' }, () => {
+test('LLVM, portable PDB, Hermes, .NET: real files (OPSIS_SAMPLES)', { skip: !sample('rlib') && 'samples missing' }, () => {
   const dir = sample('rlib', 'aarch64-apple-darwin')!, f = readdirSync(dir, { recursive: true }).map(String).find((x) => /liballoc.*\.rlib$/.test(x))!, m = new LlvmModule(findBitcode(readFileSync(join(dir, f)))[0].data);
   let bad = 0; for (const fn of m.funcs) if (/; record|unreadable/.test(m.func(fn))) bad++;
   assert.ok(m.funcs.length > 50); assert.equal(bad, 0);
@@ -83,7 +83,7 @@ test('LLVM, portable PDB, Hermes, .NET: real files (REVELIX_SAMPLES)', { skip: !
 // Real .NET assembly: Newtonsoft.Json (MIT, provided by the continuous integration on all systems) or, under
 // Windows, a DLL of the installed .NET Framework.
 const realNet = sample('nuget', 'Newtonsoft.Json.dll') ?? (process.platform === 'win32' && existsSync('C:/Windows/Microsoft.NET/Framework64/v4.0.30319/System.Configuration.dll') ? 'C:/Windows/Microsoft.NET/Framework64/v4.0.30319/System.Configuration.dll' : null);
-test('real .NET assembly: lossless C#', { skip: !realNet && 'assembly missing (REVELIX_SAMPLES or Windows)' }, async () => {
+test('real .NET assembly: lossless C#', { skip: !realNet && 'assembly missing (OPSIS_SAMPLES or Windows)' }, async () => {
   const f = realNet!;
   assert.match(await text('dotnet', { target: f }), /Newtonsoft\.Json|System\.Configuration/);
   const { DotNet } = await import('../src/managed/dotnet.ts'), n = new DotNet(readFileSync(f));

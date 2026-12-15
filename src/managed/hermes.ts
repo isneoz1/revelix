@@ -22,6 +22,16 @@ export function regexLiteral(src: string, flags: string): string {
   }
   return `/${o || '(?:)'}/${flags}`;
 }
+/** Object of a member expression, split at the earliest place: “a.b.c” gives “a.b”, “a[x]” gives “a” (scans from the end). */
+function memberObject(c: string): string | undefined {
+  let e = c.length;
+  while (e > 0 && /[\w$]/.test(c[e - 1])) e--;
+  const dot = e < c.length && e > 0 && c[e - 1] === '.' ? e - 1 : -1;
+  let br = -1;
+  if (c.endsWith(']')) { br = c.indexOf('[', c.lastIndexOf(']', c.length - 2) + 1); if (br >= c.length - 1) br = -1; }
+  const i = dot < 0 ? br : br < 0 ? dot : Math.min(dot, br);
+  return i < 0 ? undefined : c.slice(0, i);
+}
 function opsFor(v: number): { ops: Op[]; used: number } {
   T ??= JSON.parse(readFileSync(join(enginesDir(), 'types', 'hermes-opcodes.json'), 'utf8'));
   const l = Object.keys(T!.versions).map(Number).sort((a, b) => a - b), used = l.includes(v) ? v : l.filter((x) => x <= v && (v > 96 || x !== 90)).pop() ?? l[0];
@@ -175,7 +185,7 @@ export class Hermes {
     const bin = (sy: string, p: number) => R({ uses: [a[1], a[2]], need: [p, p + 1], p, text: (x) => `${x[0]} ${sy} ${x[1]}`, read: false });
     const B: Record<string, [string, number]> = { Add: ['+', 12], AddN: ['+', 12], AddS: ['+', 12], Sub: ['-', 12], SubN: ['-', 12], Mul: ['*', 13], MulN: ['*', 13], Div: ['/', 13], DivN: ['/', 13], Mod: ['%', 13], LShift: ['<<', 11], RShift: ['>>', 11], URshift: ['>>>', 11], BitAnd: ['&', 8], BitXor: ['^', 7], BitOr: ['|', 6], Eq: ['==', 9], Neq: ['!=', 9], StrictEq: ['===', 9], StrictNeq: ['!==', 9], Less: ['<', 10], LessEq: ['<=', 10], Greater: ['>', 10], GreaterEq: ['>=', 10], InstanceOf: ['instanceof', 10], IsIn: ['in', 10] };
     if (B[i.op.name]) return bin(...B[i.op.name]);
-    const call = (callee: number, args: number[], nw = false): RIns => R({ uses: [callee, ...args], effect: true, need: [18], text: (x) => { const [c, th, ...rest] = x, as = rest.join(', '); if (nw) return `new ${c}(${as})`; const m = c.match(/^(.*?)(?:\.([\w$]+)|\[[^\]]*\])$/s); if (m && m[1] === th) return `${c}(${as})`; if (th === 'undefined' || th === undefined) return `${c}(${as})`; return `${c}.call(${[th, ...rest].join(', ')})`; } });
+    const call = (callee: number, args: number[], nw = false): RIns => R({ uses: [callee, ...args], effect: true, need: [18], text: (x) => { const [c, th, ...rest] = x, as = rest.join(', '); if (nw) return `new ${c}(${as})`; const obj = memberObject(c); if (obj !== undefined && obj === th) return `${c}(${as})`; if (th === 'undefined' || th === undefined) return `${c}(${as})`; return `${c}.call(${[th, ...rest].join(', ')})`; } });
     const spill = (k: number) => Array.from({ length: k }, (_, q) => f.frame - (this.version >= 97 ? 8 : 7) - q);
     switch (n) {
       case 'Mov': case 'MovLong': return R({ uses: [a[1]], text: (x) => x[0] });

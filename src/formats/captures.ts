@@ -20,7 +20,7 @@ function tnet(b: Buffer, p: number): [any, number] {
     default: throw new Error(`tnetstring: unknown type ${t}`);
   }
 }
-export const isMitm = (b: Uint8Array): boolean => { const s = Buffer.from(b.buffer, b.byteOffset, Math.min(b.length, 4096)).toString('latin1'); return /^\d{2,9}:/.test(s) && /\d+:(version|intercepted|client_conn|server_conn|request|type);/.test(s) || (/^\d{2,9}:/.test(s) && /\d+:(version|intercepted|client_conn|server_conn),/.test(s)); };
+export const isMitm = (b: Uint8Array): boolean => { const s = Buffer.from(b.buffer, b.byteOffset, Math.min(b.length, 4096)).toString('latin1'); return /^\d{2,9}:/.test(s) && /(?<!\d)\d+:(version|intercepted|client_conn|server_conn|request|type);/.test(s) || (/^\d{2,9}:/.test(s) && /(?<!\d)\d+:(version|intercepted|client_conn|server_conn),/.test(s)); };
 const S = (v: any): string => (Buffer.isBuffer(v) ? v.toString('utf8') : v === null || v === undefined ? '' : String(v));
 const heads = (l: any): { name: string; value: string }[] => (Array.isArray(l) ? l.map((h) => ({ name: S(h[0]), value: S(h[1]) })) : []);
 const hget = (l: { name: string; value: string }[], k: string) => l.find((h) => h.name.toLowerCase() === k)?.value;

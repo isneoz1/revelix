@@ -18,7 +18,8 @@ const hex = (s: string) => Buffer.from(s.replace(/\s/g, ''), 'hex');
 const b64sha = (d: string | Buffer) => createHash('sha256').update(d).digest('base64');
 
 // ───── Reference signatures, made once with openssl (test RSA-2048 key, self-signed certificate
-// “O=Revelix tests, CN=Revelix test signing key”, valid for a hundred years). The private key is not kept.
+// “O=Revelix tests, CN=Revelix test signing key”, valid for a hundred years). The private key is not kept, so the
+// signed bytes below keep the project's former name (Revelix): changing one would break its signature.
 const CERT_SIG = 'MIIFEwYJKoZIhvcNAQcCoIIFBDCCBQACAQExDTALBglghkgBZQMEAgEwCwYJKoZIhvcNAQcBoIIDXTCCA1kwggJBoAMCAQICFHEAN/k1gsKCyLTOP9QO7MNr70DKMA0GCSqGSIb3DQEBCwUAMDsxFjAUBgNVBAoMDVJldmVsaXggdGVzdHMxITAfBgNVBAMMGFJldmVsaXggdGVzdCBzaWduaW5nIGtleTAgFw0yNjExMjkxMzQ0NDVaGA8yMTI2MTEwNTEzNDQ0NVowOzEWMBQGA1UECgwNUmV2ZWxpeCB0ZXN0czEhMB8GA1UEAwwYUmV2ZWxpeCB0ZXN0IHNpZ25pbmcga2V5MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApzoO9Sx6RvkeoqNILrb9dF2HqpKRWxC+YAnjYyU856JLopTbsxukyybkUBoDwVyunbrboNT7HIEgkNpYUUdfT6J27pK2npsMx3i1hkkv25/JDDyJk+AdUCXEt4zcFW5UHKxLhKKO8hCET4T6ekVzvIFqEJ/A0iVfpze4ju60Tb8alx0kIQtnF9bLZzNrlFFiNLulco+PX3MZlj98KrVFrShR+xwFrgTnSM4LhS5MyirxZMatRU3DbUnd0LbCkQOYaFPHD8dmqkynjPACNFyT2IT7G7TWB65SR5AbeeXlnKowbaZPnLAV1Co7b+RHoIRpoy9Jof8eEX2UGmyC9DpdAwIDAQABo1MwUTAdBgNVHQ4EFgQUKacPn3qN1qNsV7GGbzroEUwyemYwHwYDVR0jBBgwFoAUKacPn3qN1qNsV7GGbzroEUwyemYwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEAX7tqkaevMEl5bJ562ERV19Ufazi4gJfZv9xq8FYufJnfQWKgLOTFs7TctISUK+2ozo5p1mAu1Q4P9NRL+sQmZQFOquI1iDl5CsMb+pIyO739os0grAJp5YKKT7Qd3Uknp34sYVlrTo2oKtiTkEtsWGGwwDD5fC9lchXLnc6k6b7petJpblIve9/RRh2siHaUVSbWaR5Y8RE7yfrhE6oFfNQRnKZYqJ1CVEzrUUAr7Obtv/uCpu0npKRZ9evMSvs4N8xtiQevgrv2UNhaxjEY4VaKxnWQhqAYd9giv06GLR+dCEhEorZlLljoJNNR8PDId2SrJja9aQMUsclK72x/EzGCAXwwggF4AgEBMFMwOzEWMBQGA1UECgwNUmV2ZWxpeCB0ZXN0czEhMB8GA1UEAwwYUmV2ZWxpeCB0ZXN0IHNpZ25pbmcga2V5AhRxADf5NYLCgsi0zj/UDuzDa+9AyjALBglghkgBZQMEAgEwDQYJKoZIhvcNAQEBBQAEggEAKd60NzJJPdF+yIG3SWIpl5/mcmpx6E7tFQEhIm6otiUXklCu2QxfMSU/XC2ZpLyyFfDOgWKyUY9tpCaOnt1EYCjw4osMV+Fi+lvyVqOI5ykCdUd84zrGlVSWQ31lwGJYOlQXOLyUe/1y2JGLvPpCoJwgABQBB9T6SQJ3RGg7XgcvGg1XpQBWBIfAMVsnJAvu6TrHEN+wAFiTaGhKXZ4SQHDjSRbfv4lr1RV89NoXmTMUa9u0JdAzlvoUpY+7cZ7PAI0xLWn+y7zpFYRBvdvJYLjMK5G+EapDmwmTBZwKRlJ1CzNigFQRjAPSptEz0yNArt3JAbKbPHAOkoWicIHmRA==';
 const NOCERT_SIG = 'MIIBsgYJKoZIhvcNAQcCoIIBozCCAZ8CAQExDTALBglghkgBZQMEAgEwCwYJKoZIhvcNAQcBMYIBfDCCAXgCAQEwUzA7MRYwFAYDVQQKDA1SZXZlbGl4IHRlc3RzMSEwHwYDVQQDDBhSZXZlbGl4IHRlc3Qgc2lnbmluZyBrZXkCFHEAN/k1gsKCyLTOP9QO7MNr70DKMAsGCWCGSAFlAwQCATANBgkqhkiG9w0BAQEFAASCAQAp3rQ3Mkk90X7IgbdJYimXn+ZyanHoTu0VASEibqi2JReSUK7ZDF8xJT9cLZmkvLIV8M6BYrJRj22kJo6e3URgKPDiiwxX4WL6W/JWo4jnKQJ1R3zjOsaVVJZDfWXAYlg6VBc4vJR7/XLYkYu8+kKgnCAAFAEH1PpJAndEaDteBy8aDVelAFYEh8AxWyckC+7pOscQ37AAWJNoaEpdnhJAcONJFt+/iWvVFXz02heZMxRr27Ql0DOW+hSlj7txns8AjTEtaf7LvOkVhEG928lguMwrkb4RqkObCZMFnApGUnULM2KAVBGMA9Km0TPTI0Cu3ckBsps8cA6ShaJwgeZE';
 const JAR_SIG = 'MIIFfgYJKoZIhvcNAQcCoIIFbzCCBWsCAQExDTALBglghkgBZQMEAgEwCwYJKoZIhvcNAQcBoIIDXTCCA1kwggJBoAMCAQICFHEAN/k1gsKCyLTOP9QO7MNr70DKMA0GCSqGSIb3DQEBCwUAMDsxFjAUBgNVBAoMDVJldmVsaXggdGVzdHMxITAfBgNVBAMMGFJldmVsaXggdGVzdCBzaWduaW5nIGtleTAgFw0yNjExMjkxMzQ0NDVaGA8yMTI2MTEwNTEzNDQ0NVowOzEWMBQGA1UECgwNUmV2ZWxpeCB0ZXN0czEhMB8GA1UEAwwYUmV2ZWxpeCB0ZXN0IHNpZ25pbmcga2V5MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApzoO9Sx6RvkeoqNILrb9dF2HqpKRWxC+YAnjYyU856JLopTbsxukyybkUBoDwVyunbrboNT7HIEgkNpYUUdfT6J27pK2npsMx3i1hkkv25/JDDyJk+AdUCXEt4zcFW5UHKxLhKKO8hCET4T6ekVzvIFqEJ/A0iVfpze4ju60Tb8alx0kIQtnF9bLZzNrlFFiNLulco+PX3MZlj98KrVFrShR+xwFrgTnSM4LhS5MyirxZMatRU3DbUnd0LbCkQOYaFPHD8dmqkynjPACNFyT2IT7G7TWB65SR5AbeeXlnKowbaZPnLAV1Co7b+RHoIRpoy9Jof8eEX2UGmyC9DpdAwIDAQABo1MwUTAdBgNVHQ4EFgQUKacPn3qN1qNsV7GGbzroEUwyemYwHwYDVR0jBBgwFoAUKacPn3qN1qNsV7GGbzroEUwyemYwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEAX7tqkaevMEl5bJ562ERV19Ufazi4gJfZv9xq8FYufJnfQWKgLOTFs7TctISUK+2ozo5p1mAu1Q4P9NRL+sQmZQFOquI1iDl5CsMb+pIyO739os0grAJp5YKKT7Qd3Uknp34sYVlrTo2oKtiTkEtsWGGwwDD5fC9lchXLnc6k6b7petJpblIve9/RRh2siHaUVSbWaR5Y8RE7yfrhE6oFfNQRnKZYqJ1CVEzrUUAr7Obtv/uCpu0npKRZ9evMSvs4N8xtiQevgrv2UNhaxjEY4VaKxnWQhqAYd9giv06GLR+dCEhEorZlLljoJNNR8PDId2SrJja9aQMUsclK72x/EzGCAecwggHjAgEBMFMwOzEWMBQGA1UECgwNUmV2ZWxpeCB0ZXN0czEhMB8GA1UEAwwYUmV2ZWxpeCB0ZXN0IHNpZ25pbmcga2V5AhRxADf5NYLCgsi0zj/UDuzDa+9AyjALBglghkgBZQMEAgGgaTAYBgkqhkiG9w0BCQMxCwYJKoZIhvcNAQcBMBwGCSqGSIb3DQEJBTEPFw0yNjExMjkxMzQ0NDVaMC8GCSqGSIb3DQEJBDEiBCCIpExwVpap0SJ79l2ECES7nyXmyyL6b6+myKj8VJSQ+TANBgkqhkiG9w0BAQEFAASCAQBZkZ1j5hsZYyaGnJw/Zs1nltpAENlRpZbtjLs8+TlApsWlMcN1Wa4UqVTjoCCuE0lPqn7QNmeGudmZZD+wEEe7DWBtlx+2EuisApx1ILmlWDXzqFpC24hf1izhOqIa318B5ubX1Fm3T0dcACH8PMKXgAB46VULB+Pu8/1tnY7uH4iZDC+QHVtdjT/835RB4i3sko7ZfVGOUGFPdcPhAacGUf3vM3CEWihiyzVSwHBUE/wDFffsEWVaKOB+uEMEucIT0kh0QhpAwpzcjGzFExRDQEk/S6SxWOyt6UXwRbnTGId4EIqyyi/pPTKAd8FPpzVpVbfWYjry/n2hkLVE7i2A';
@@ -92,7 +93,7 @@ test('verify_signature: APK v2 (sha256 and verity digests, signature, certificat
 });
 
 // Reference Windows catalog: certificate trust list (CTL) signed by OpenSSL with the test key, listing the
-// SHA-256 hash of the file “revelix catalog test\n” under the name revelix-test.txt.
+// SHA-256 hash of the file “revelix catalog test\n” under the name revelix-test.txt (signed: former name kept).
 const CAT = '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';
 
 test('verify_signature: signature by catalog (listed file, modified file, the catalog itself; system files under Windows)', async () => {
@@ -119,14 +120,14 @@ test('verify_signature: whole folder, alerts first, formats not concerned set ap
   const dir = join(home, 'f', 'sigdir'); mkdirSync(dir, { recursive: true });
   const bad = Buffer.from(KBODY); bad[40] ^= 1;
   writeFileSync(join(dir, 'ok.ko'), kmod(CERT_SIG)); writeFileSync(join(dir, 'bad.ko'), kmod(CERT_SIG, bad));
-  writeFileSync(join(dir, 'prog'), elf64(62, hex('31c0c3'), { syms: { main: 0 } })); writeFileSync(join(dir, 'run'), '#!/bin/sh\necho revelix\n');
+  writeFileSync(join(dir, 'prog'), elf64(62, hex('31c0c3'), { syms: { main: 0 } })); writeFileSync(join(dir, 'run'), '#!/bin/sh\necho opsis\n');
   const d = await data('verify_signature', { path: dir });
   assert.deepEqual(d.summary, { ALERT: 1, valid: 1, 'unsigned': 1, 'not applicable (format without code signing)': 1 });
   assert.equal(d.files[0].file, 'bad.ko');
 });
 
 const net = sample('nuget', 'Newtonsoft.Json.dll');
-test('verify_signature: real Authenticode (Newtonsoft.Json 13.0.3), chain, timestamp, altered copy', { skip: !net && 'sample missing (REVELIX_SAMPLES)' }, async () => {
+test('verify_signature: real Authenticode (Newtonsoft.Json 13.0.3), chain, timestamp, altered copy', { skip: !net && 'sample missing (OPSIS_SAMPLES)' }, async () => {
   const s = await sig(net!);
   assert.equal(s.verdict, 'valid signature, file intact');
   assert.match(s.signer, /O=Json\.NET \(\.NET Foundation\)/);
@@ -138,7 +139,7 @@ test('verify_signature: real Authenticode (Newtonsoft.Json 13.0.3), chain, times
 });
 
 const rl = sample('rlib', 'aarch64-apple-darwin', 'rust-std-1.90.0-aarch64-apple-darwin', 'rust-std-aarch64-apple-darwin', 'lib', 'rustlib', 'aarch64-apple-darwin', 'lib');
-test('verify_signature: Apple code signature (ad hoc), every page checked, universal Mach-O, altered page', { skip: !rl && 'sample missing (REVELIX_SAMPLES)' }, async () => {
+test('verify_signature: Apple code signature (ad hoc), every page checked, universal Mach-O, altered page', { skip: !rl && 'sample missing (OPSIS_SAMPLES)' }, async () => {
   const std = join(rl!, readdirSync(rl!).find((n) => /^libstd-.*\.dylib$/.test(n))!), s = await sig(std);
   assert.equal(s.verdict, 'ad hoc signature (no identity), code intact');
   const [, n, m] = /(\d+)\/(\d+) pages matching/.exec(s.integrity) ?? [];
@@ -176,7 +177,7 @@ test('sbom: archive (Maven, AndroidX, npm, native library, JavaScript), CycloneD
   assert.equal(cdx.components.length, d.components);
   assert.equal(new Set(cdx.components.map((q: any) => q['bom-ref'])).size, d.components);
   assert.equal(cdx.metadata.component.hashes[0].content, createHash('sha256').update(readFileSync(f)).digest('hex'));
-  assert.deepEqual(cdx.metadata.tools.components[0], { type: 'application', author: 'Revelix', name: 'revelix', version: VERSION });
+  assert.deepEqual(cdx.metadata.tools.components[0], { type: 'application', author: 'Opsis', name: 'opsis', version: VERSION });
   assert.equal(cdx.dependencies[0].dependsOn.length, d.components);
   assert.deepEqual(cdx.components.find((q: any) => q.name === 'lodash').licenses, [{ license: { id: 'MIT' } }]);
   const out = join(home, 'f', 'sbom', 'app.spdx.json');
@@ -252,7 +253,7 @@ test('api_hashes: published values, shellcode, native binary (immediates), confi
 });
 
 test('command line: booleans “--x”, “--x true”, “--x no”, “--no-x”, “--x=yes”', () => {
-  const f = put('cli/sc.bin', SC), bin = join(ROOT, 'bin', 'revelix.mjs');
+  const f = put('cli/sc.bin', SC), bin = join(ROOT, 'bin', 'opsis.mjs');
   for (const a of [['--all'], ['--all', 'true'], ['--all', 'no'], ['--no-all'], ['--all=yes']]) {
     const r = spawnSync(process.execPath, [bin, 'api_hashes', f, ...a, '--json'], { encoding: 'utf8', timeout: 120_000 });
     assert.equal(r.status, 0, `${a.join(' ')}: ${r.stderr}`);

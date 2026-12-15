@@ -181,7 +181,7 @@ function amdgpu(d: Uint8Array, e: ReturnType<typeof parseElf>): any {
     for (let p = off; p + 12 <= off + size && p + 12 <= buf.length;) {
       const ns = buf.readUInt32LE(p), ds = buf.readUInt32LE(p + 4), ty = buf.readUInt32LE(p + 8), q = p + 12 + ((ns + 3) & ~3);
       if (ns > 256 || q + ds > buf.length) break;
-      if (buf.toString('latin1', p + 12, p + 12 + ns).replace(/\0+$/, '') === 'AMDGPU' && ty === 32 && !meta) { try { meta = parseMsgpack(buf.subarray(q, q + ds)); } catch (x: any) { notes.push(`unreadable AMDGPU metadata: ${x.message}`); } }
+      if (buf.toString('latin1', p + 12, p + 12 + ns).replace(/(?<!\0)\0+$/, '') === 'AMDGPU' && ty === 32 && !meta) { try { meta = parseMsgpack(buf.subarray(q, q + ds)); } catch (x: any) { notes.push(`unreadable AMDGPU metadata: ${x.message}`); } }
       p = q + ((ds + 3) & ~3);
     }
     if (meta) break;

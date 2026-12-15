@@ -7,7 +7,7 @@ export interface Ext {
   id: string; name: string; cat: string; what: string; url: string; free: boolean;
   /** Executables to look for in the PATH and the usual folders. */ bin: string[]; dirs?: string[]; env?: string;
   win?: string[]; pip?: string; npm?: string; brew?: string; apt?: string;
-  /** Equivalent already built into Revelix. */ builtin?: string;
+  /** Equivalent already built into Opsis. */ builtin?: string;
   /** Argument templates: {in} file, {out} output. */ run?: Record<string, string[]>;
   /** Interactive session. */ repl?: string[];
 }
@@ -15,7 +15,7 @@ const W = (id: string): string[] => ['winget', 'install', '--id', id, '-e', '--a
 const PF = process.env.ProgramFiles ?? 'C:\\Program Files', PF86 = process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', LA = process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local');
 export const CATALOG: Ext[] = [
   // Native disassemblers and decompilers
-  { id: 'ghidra', name: 'Ghidra', cat: 'native', what: 'Complete NSA suite; projects, debugger, scripts', url: 'https://ghidra-sre.org', free: true, bin: ['analyzeHeadless', 'analyzeHeadless.bat', 'support/analyzeHeadless.bat', 'support/analyzeHeadless'], env: 'GHIDRA_INSTALL_DIR', dirs: [join(PF, 'ghidra*'), join(homedir(), 'ghidra*'), 'C:\\ghidra*', '/opt/ghidra*', '/usr/share/ghidra'], brew: 'ghidra', apt: 'ghidra', builtin: 'embedded Ghidra decompiler (180 processors)', run: { analyze: ['{out}', 'revelix', '-import', '{in}', '-deleteProject'] } },
+  { id: 'ghidra', name: 'Ghidra', cat: 'native', what: 'Complete NSA suite; projects, debugger, scripts', url: 'https://ghidra-sre.org', free: true, bin: ['analyzeHeadless', 'analyzeHeadless.bat', 'support/analyzeHeadless.bat', 'support/analyzeHeadless'], env: 'GHIDRA_INSTALL_DIR', dirs: [join(PF, 'ghidra*'), join(homedir(), 'ghidra*'), 'C:\\ghidra*', '/opt/ghidra*', '/usr/share/ghidra'], brew: 'ghidra', apt: 'ghidra', builtin: 'embedded Ghidra decompiler (180 processors)', run: { analyze: ['{out}', 'opsis', '-import', '{in}', '-deleteProject'] } },
   { id: 'ida', name: 'IDA Pro / IDA Free', cat: 'native', what: 'Disassembler and Hex-Rays decompiler', url: 'https://hex-rays.com', free: false, bin: ['idat64', 'idat', 'ida64', 'ida'], dirs: [join(PF, 'IDA*')], run: { analyze: ['-A', '-B', '{in}'] } },
   { id: 'binja', name: 'Binary Ninja', cat: 'native', what: 'Disassembler with an intermediate representation', url: 'https://binary.ninja', free: false, bin: ['binaryninja'], dirs: [join(PF, 'Vector35', 'BinaryNinja'), join(LA, 'Programs', 'Vector35', 'BinaryNinja')] },
   { id: 'hopper', name: 'Hopper', cat: 'native', what: 'macOS / Linux disassembler', url: 'https://www.hopperapp.com', free: false, bin: ['hopper'] },

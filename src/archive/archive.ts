@@ -1,8 +1,8 @@
 // Containers: safe reading and extraction (anti “zip slip”, anti bomb), without any external tool.
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, extname, join, resolve, sep } from 'node:path';
 import zlib from 'node:zlib';
-import { Bin, Cursor } from '../util/bin.ts';
+import { Bin, Cursor, human } from '../util/bin.ts';
 import * as C from './codecs.ts';
 import { Lzx, unlzw, szdd, inflate64 } from './lz.ts';
 import { identify } from '../formats/identify.ts';
@@ -23,7 +23,8 @@ import { carArchive } from '../formats/car.ts';
 import { Swf } from '../managed/swf.ts';
 import { lzfse } from './lzfse.ts';
 import * as F from './fs.ts';
-import { amiCapsule, bethesda, dfuse, exfat, f2fs, fmod, gecko, iconArchive, img3, intelFlash, mailArchive, n3ds, palmArchive, pciRom, rtfArchive, ttcArchive, vdex, woffArchive, wwise, xfs, zoo } from './extra.ts';
+import { amiCapsule, bethesda, dfuse, exfat, f2fs, fmod, gecko, iconArchive, img3, intelFlash, n3ds, palmArchive, pciRom, rtfArchive, ttcArchive, vdex, woffArchive, wwise, xfs, zoo } from './extra.ts';
+import { mailArchive, msgArchive, tnefArchive } from '../formats/email.ts';
 import { Uefi } from '../formats/uefi.ts';
 import { Pdf, Ole } from '../formats/docs.ts';
 import { ndsLayout, mdImage, n64Image } from '../formats/roms.ts';
@@ -36,6 +37,8 @@ import { autoitScript } from '../formats/autoit.ts';
 import { innoSetup, isInnoUninstaller } from '../formats/inno.ts';
 import { DotNet } from '../managed/dotnet.ts';
 import { plural } from '../util/cut.ts';
+import { WalkGaps } from './walk.ts';
+import { followedBy } from '../util/scan.ts';
 
 export interface Entry { path: string; size: number; dir?: boolean; link?: string; encrypted?: boolean; method?: string; mode?: number; mtime?: number; read: () => Buffer }
 export interface Archive { type: string; entries: Entry[]; notes: string[]; meta?: any }
@@ -64,7 +67,7 @@ export function openArchive(b: Buffer, type: string, name = '', o: OpenOpts = {}
 }
 function openAny(b: Buffer, type: string, name: string, o: OpenOpts): Archive | null {
   switch (type) {
-    case 'zip': case 'apk': case 'aab': case 'apks': case 'ipa': case 'hap': case 'jar': case 'war': case 'docx': case 'xlsx': case 'pptx': case 'ooxml': case 'nupkg': case 'appx': case 'vsix': case 'whl': case 'epub': case 'odf': case 'xpi': case 'pt': case 'pwtrace': case 'saz': case 'npz': case 'sigrok': return zip(b, o.password);
+    case 'zip': case 'apk': case 'aab': case 'apks': case 'ipa': case 'hap': case 'jar': case 'war': case 'docx': case 'xlsx': case 'pptx': case 'ooxml': case 'nupkg': case 'appx': case 'vsix': case 'whl': case 'epub': case 'odf': case 'xpi': case 'pt': case 'keras': case 'mlpackage': case 'mlnet': case 'dl4j': case 'pwtrace': case 'saz': case 'npz': case 'sigrok': return zip(b, o.password);
     case 'crx': { const n = b.readUInt32LE(4) === 3 ? 12 + b.readUInt32LE(8) : 16 + b.readUInt32LE(8) + b.readUInt32LE(12); return zip(b.subarray(n), o.password); }
     case 'tar': return tar(b);
     case 'gzip': return single('gzip', name.replace(/\.(gz|tgz)$/i, (m) => (/tgz/i.test(m) ? '.tar' : '')) || 'content', () => C.gunzip(b), b);
@@ -136,6 +139,8 @@ function openAny(b: Buffer, type: string, name: string, o: OpenOpts): Archive | 
     case 'ncch': case 'ncsd': return n3ds(b);
     case 'eml': return mailArchive(b, false);
     case 'mbox': return mailArchive(b, true);
+    case 'msg': return msgArchive(b);
+    case 'tnef': return tnefArchive(b);
     case 'rtf': return rtfArchive(b);
     case 'woff': return woffArchive(b);
     case 'ttc': return ttcArchive(b);
@@ -213,9 +218,10 @@ export function zip(b: Buffer, password?: string): Archive {
   };
   if (e >= 0) {
     let n = b.readUInt16LE(e + 10), off = b.readUInt32LE(e + 16), size = b.readUInt32LE(e + 12), endCd = e;
-    if ((n === 0xffff || off === 0xffffffff) && e >= 20 && b.readUInt32LE(e - 20) === 0x07064b50) { let z = Number(b.readBigUInt64LE(e - 12)); if (!(z + 56 <= b.length && b.readUInt32LE(z) === 0x06064b50) && e >= 76 && b.readUInt32LE(e - 76) === 0x06064b50) z = e - 76; if (z + 56 <= b.length && b.readUInt32LE(z) === 0x06064b50) { endCd = z; n = Number(b.readBigUInt64LE(z + 32)); size = Number(b.readBigUInt64LE(z + 40)); off = Number(b.readBigUInt64LE(z + 48)); } }
-    // Prefixed data (self-extracting executable)
-    const shift = endCd - size - off > 0 && endCd - size - off < b.length ? endCd - size - off : 0;
+    // The 64-bit record can be there even when the 32-bit fields are enough (PyTorch writes it always)
+    if (e >= 20 && b.readUInt32LE(e - 20) === 0x07064b50) { let z = Number(b.readBigUInt64LE(e - 12)); if (!(z + 56 <= b.length && b.readUInt32LE(z) === 0x06064b50) && e >= 76 && b.readUInt32LE(e - 76) === 0x06064b50) z = e - 76; if (z + 56 <= b.length && b.readUInt32LE(z) === 0x06064b50) { endCd = z; n = Number(b.readBigUInt64LE(z + 32)); size = Number(b.readBigUInt64LE(z + 40)); off = Number(b.readBigUInt64LE(z + 48)); } }
+    // Prefixed data (self-extracting executable): the directory is then not at the announced offset
+    const there = off + 4 <= b.length && b.readUInt32LE(off) === 0x02014b50, before = endCd - size - off, shift = !there && before > 0 && before < b.length ? before : 0;
     if (shift) notes.push(`${plural(shift, 'byte')} precede the archive`);
     let p = off + shift;
     for (let i = 0; i < n && p + 46 <= b.length && b.readUInt32LE(p) === 0x02014b50; i++) {
@@ -377,7 +383,7 @@ export function ar(b: Buffer): Archive {
     let at = p + 60, n = size, nested: number | undefined;
     const table = nm === '//' || nm === '/' || nm === '/SYM64/';
     if (nm === '//') names = b.subarray(at, at + size);
-    else if (nm.startsWith('#1/')) { const l = Number(nm.slice(3)); nm = b.toString('utf8', at, at + l).replace(/\0+$/, ''); at += l; n -= l; }
+    else if (nm.startsWith('#1/')) { const l = Number(nm.slice(3)); nm = b.toString('utf8', at, at + l).replace(/(?<!\0)\0+$/, ''); at += l; n -= l; }
     else if (/^\/\d+(:\d+)?$/.test(nm)) { const m = nm.match(/^\/(\d+)(?::(\d+))?$/)!, ln = longName(Number(m[1])); if (m[2] !== undefined) { nested = Number(m[2]); nestedRefs++; } nm = ln ?? nm; if (ln === undefined) notes.push(`long name ${nm} outside the name table`); }
     else nm = nm.replace(/\/$/, '');
     const isSym = table && nm !== '//' || /^__\.SYMDEF( SORTED)?$|^__\.SYMDEF_64( SORTED)?$/.test(nm);
@@ -425,9 +431,9 @@ function rpm(b: Buffer): Archive {
 export function asar(b: Buffer): Archive {
   const hs = b.readUInt32LE(4), js = b.readUInt32LE(12), base = 8 + hs, entries: Entry[] = [];
   const root = JSON.parse(b.toString('utf8', 16, 16 + js));
-  const walk = (n: any, path: string, d: number) => { if (d > 64) return; for (const [k, v] of Object.entries<any>(n.files ?? {})) { const p = path ? `${path}/${k}` : k; if (v.files) walk(v, p, d + 1); else if (v.link) entries.push({ path: p, size: 0, link: v.link, read: () => Buffer.alloc(0) }); else { const o = base + Number(v.offset ?? 0), sz = Number(v.size ?? 0); entries.push({ path: p, size: sz, method: v.unpacked ? 'outside the archive' : undefined, read: () => { if (v.unpacked) throw new C.CodecError('file stored alongside (app.asar.unpacked)'); return b.subarray(o, o + sz); } }); } } };
+  const wg = new WalkGaps(64), walk = (n: any, path: string, d: number) => { if (!wg.enter(d)) return; for (const [k, v] of Object.entries<any>(n.files ?? {})) { const p = path ? `${path}/${k}` : k; if (v.files) walk(v, p, d + 1); else if (v.link) entries.push({ path: p, size: 0, link: v.link, read: () => Buffer.alloc(0) }); else { const o = base + Number(v.offset ?? 0), sz = Number(v.size ?? 0); entries.push({ path: p, size: sz, method: v.unpacked ? 'outside the archive' : undefined, read: () => { if (v.unpacked) throw new C.CodecError('file stored alongside (app.asar.unpacked)'); return b.subarray(o, o + sz); } }); } } };
   walk(root, '', 0);
-  return { type: 'asar', entries, notes: root.files && JSON.stringify(root).includes('"integrity"') ? ['integrity hashes present'] : [] };
+  return { type: 'asar', entries, notes: [...(root.files && JSON.stringify(root).includes('"integrity"') ? ['integrity hashes present'] : []), ...wg.notes()] };
 }
 // ---------- CAB ----------
 function cab(b: Buffer): Archive {
@@ -500,7 +506,7 @@ export function dtsText(n: DtNode, d = 0): string {
 }
 function fit(b: Buffer): Archive {
   const r = parseDtb(b), im = r.kids.find((k) => k.name === 'images'), entries: Entry[] = [];
-  for (const k of im?.kids ?? []) { const s = (n: string) => k.props[n]?.toString('latin1').replace(/\0+$/, ''); let d = k.props.data; const pos = k.props['data-position'], off = k.props['data-offset'], sz = k.props['data-size']; if (!d && sz) { const at = pos ? pos.readUInt32BE(0) : Math.ceil(b.readUInt32BE(4) / 4) * 4 + (off?.readUInt32BE(0) ?? 0); d = b.subarray(at, at + sz.readUInt32BE(0)); } if (d) entries.push({ path: k.name.replace(/[^\w.@-]+/g, '_'), size: d.length, method: s('compression'), read: () => (s('compression') === 'gzip' ? C.inflateTolerant(d!, 'gzip') : s('compression') === 'lzma' ? C.lzmaAlone(d!) : s('compression') === 'lz4' ? C.lz4Frame(d!) : s('compression') === 'bzip2' ? C.bunzip2(d!) : d!) }); }
+  for (const k of im?.kids ?? []) { const s = (n: string) => k.props[n]?.toString('latin1').replace(/(?<!\0)\0+$/, ''); let d = k.props.data; const pos = k.props['data-position'], off = k.props['data-offset'], sz = k.props['data-size']; if (!d && sz) { const at = pos ? pos.readUInt32BE(0) : Math.ceil(b.readUInt32BE(4) / 4) * 4 + (off?.readUInt32BE(0) ?? 0); d = b.subarray(at, at + sz.readUInt32BE(0)); } if (d) entries.push({ path: k.name.replace(/[^\w.@-]+/g, '_'), size: d.length, method: s('compression'), read: () => (s('compression') === 'gzip' ? C.inflateTolerant(d!, 'gzip') : s('compression') === 'lzma' ? C.lzmaAlone(d!) : s('compression') === 'lz4' ? C.lz4Frame(d!) : s('compression') === 'bzip2' ? C.bunzip2(d!) : d!) }); }
   return { type: im ? 'fit' : 'dtb', entries, notes: [], meta: im ? undefined : { model: r.props.model?.toString('latin1').replace(/\0.*/, ''), compatible: r.props.compatible?.toString('latin1').split('\0').filter(Boolean) } };
 }
 function bootimg(b: Buffer): Archive {
@@ -531,33 +537,44 @@ function place(chunks: { a: number; d: Buffer }[], entry?: number) { if (!chunks
 export function ihex(b: Buffer) { const ch: { a: number; d: Buffer }[] = []; let base = 0, entry: number | undefined, bad = 0; for (const l of b.toString('latin1').split(/\r?\n/)) { if (!l.startsWith(':')) continue; const r = Buffer.from(l.slice(1), 'hex'); if (r.length < 5) continue; if (r.reduce((s, x) => s + x, 0) & 0xff) bad++; const n = r[0], a = r.readUInt16BE(1), d = r.subarray(4, 4 + n); if (r[3] === 0) ch.push({ a: base + a, d }); else if (r[3] === 2) base = d.readUInt16BE(0) * 16; else if (r[3] === 4) base = d.readUInt16BE(0) * 65536; else if (r[3] === 3) entry = d.readUInt16BE(0) * 16 + d.readUInt16BE(2); else if (r[3] === 5) entry = d.readUInt32BE(0); else if (r[3] === 1) break; } const o = place(ch, entry); return { ...o, meta: { ...o.meta, bad_checksums: bad } }; }
 export function srec(b: Buffer) { const ch: { a: number; d: Buffer }[] = []; let entry: number | undefined; for (const l of b.toString('latin1').split(/\r?\n/)) { const m = l.match(/^S([0-9])([0-9A-Fa-f]+)/); if (!m) continue; const r = Buffer.from(m[2], 'hex'), w = { 1: 2, 2: 3, 3: 4, 7: 4, 8: 3, 9: 2 }[Number(m[1]) as 1]; if (!w) continue; const a = r.readUIntBE(1, w); if (Number(m[1]) <= 3) ch.push({ a, d: r.subarray(1 + w, r[0]) }); else entry = a; } return place(ch, entry); }
 export function uf2(b: Buffer) { const ch: { a: number; d: Buffer }[] = []; let fam = 0; for (let p = 0; p + 512 <= b.length; p += 512) { if (b.readUInt32LE(p) !== 0x0a324655 || b.readUInt32LE(p + 4) !== 0x9e5d5157) continue; const fl = b.readUInt32LE(p + 8); if (fl & 1) continue; if (fl & 0x2000) fam = b.readUInt32LE(p + 28); ch.push({ a: b.readUInt32LE(p + 12), d: b.subarray(p + 32, p + 32 + Math.min(476, b.readUInt32LE(p + 16))) }); } const F: Record<number, string> = { 0xe48bff56: 'RP2040', 0xe48bff59: 'RP2350 ARM', 0xe48bff5a: 'RP2350 RISC-V', 0x1c5f21b0: 'ESP32', 0xbfdd4eee: 'ESP32-S2', 0xc47e5767: 'ESP32-S3', 0xd42ba06c: 'ESP32-C3', 0x68ed2b88: 'SAMD21', 0x55114460: 'SAMD51', 0xada52840: 'nRF52840', 0x5ee21072: 'STM32F1', 0x57755a57: 'STM32F4' }; const o = place(ch); return { ...o, meta: { ...o.meta, family: F[fam] ?? (fam ? '0x' + fam.toString(16) : '') } }; }
-function iso(b: Buffer): Archive { const entries: Entry[] = []; let joliet = false, root = 0, len = 0; for (let s = 16; s < 64; s++) { const p = s * 2048; if (p + 2048 > b.length || b.toString('latin1', p + 1, p + 6) !== 'CD001') break; if (b[p] === 255) break; if (b[p] === 1 && !joliet) { root = b.readUInt32LE(p + 158); len = b.readUInt32LE(p + 166); } if (b[p] === 2 && /%\/[@CE]/.test(b.toString('latin1', p + 88, p + 91))) { joliet = true; root = b.readUInt32LE(p + 158); len = b.readUInt32LE(p + 166); } } const walk = (at: number, n: number, path: string, d: number) => { if (d > 24) return; for (let p = at * 2048, e = p + n; p < e && p < b.length;) { const l = b[p]; if (!l) { p = Math.ceil((p + 1) / 2048) * 2048; continue; } const lba = b.readUInt32LE(p + 2), sz = b.readUInt32LE(p + 10), fl = b[p + 25], nl = b[p + 32], raw = b.subarray(p + 33, p + 33 + nl); p += l; if (nl === 1 && raw[0] < 2) continue; const nm = (joliet ? Buffer.from(raw).swap16().toString('utf16le') : raw.toString('latin1')).replace(/;\d+$/, ''), q = path ? `${path}/${nm}` : nm; if (fl & 2) walk(lba, sz, q, d + 1); else entries.push({ path: q, size: sz, read: () => b.subarray(lba * 2048, lba * 2048 + sz) }); } }; walk(root, len, '', 0); return { type: 'iso', entries, notes: joliet ? ['Joliet'] : [] }; }
-function godot(b: Buffer): Archive { const c = new Cursor(b); c.pos = 4; const v = c.ru32(), eng = `${c.ru32()}.${c.ru32()}.${c.ru32()}`; let fl = 0, base = 0; if (v >= 2) { fl = c.ru32(); base = c.rn64(); } if (v >= 3) { const dir = c.rn64(); c.pos = dir; } else c.pos += 64; const n = c.ru32(), entries: Entry[] = []; for (let i = 0; i < n && !c.eof; i++) { const l = c.ru32(), nm = c.rbytes(l).toString('utf8').replace(/\0+$/, ''), off = c.rn64() + (v >= 2 && (fl & 2 || v >= 3) ? base : 0), sz = c.rn64(); c.pos += 16; const f = v >= 2 ? c.ru32() : 0; entries.push({ path: nm.replace(/^res:\/\//, ''), size: sz, encrypted: !!(f & 1), read: () => b.subarray(off, off + sz) }); } return { type: 'pck', entries, notes: fl & 1 ? ['encrypted directory'] : [], meta: { format: v, engine: eng } }; }
+function iso(b: Buffer): Archive { const entries: Entry[] = []; let joliet = false, root = 0, len = 0; for (let s = 16; s < 64; s++) { const p = s * 2048; if (p + 2048 > b.length || b.toString('latin1', p + 1, p + 6) !== 'CD001') break; if (b[p] === 255) break; if (b[p] === 1 && !joliet) { root = b.readUInt32LE(p + 158); len = b.readUInt32LE(p + 166); } if (b[p] === 2 && /%\/[@CE]/.test(b.toString('latin1', p + 88, p + 91))) { joliet = true; root = b.readUInt32LE(p + 158); len = b.readUInt32LE(p + 166); } } const wg = new WalkGaps(24), seen = new Set<number>([root]), walk = (at: number, n: number, path: string, d: number) => { if (!wg.enter(d)) return; for (let p = at * 2048, e = p + n; p < e && p < b.length;) { const l = b[p]; if (!l) { p = Math.ceil((p + 1) / 2048) * 2048; continue; } const lba = b.readUInt32LE(p + 2), sz = b.readUInt32LE(p + 10), fl = b[p + 25], nl = b[p + 32], raw = b.subarray(p + 33, p + 33 + nl); p += l; if (nl === 1 && raw[0] < 2) continue; const nm = (joliet ? Buffer.from(raw).swap16().toString('utf16le') : raw.toString('latin1')).replace(/;\d+$/, ''), q = path ? `${path}/${nm}` : nm; if (fl & 2) { if (!wg.again(seen, lba)) walk(lba, sz, q, d + 1); } else entries.push({ path: q, size: sz, read: () => b.subarray(lba * 2048, lba * 2048 + sz) }); } }; walk(root, len, '', 0); return { type: 'iso', entries, notes: [...(joliet ? ['Joliet'] : []), ...wg.notes()] }; }
+function godot(b: Buffer): Archive { const c = new Cursor(b); c.pos = 4; const v = c.ru32(), eng = `${c.ru32()}.${c.ru32()}.${c.ru32()}`; let fl = 0, base = 0; if (v >= 2) { fl = c.ru32(); base = c.rn64(); } if (v >= 3) { const dir = c.rn64(); c.pos = dir; } else c.pos += 64; const n = c.ru32(), entries: Entry[] = []; for (let i = 0; i < n && !c.eof; i++) { const l = c.ru32(), nm = c.rbytes(l).toString('utf8').replace(/(?<!\0)\0+$/, ''), off = c.rn64() + (v >= 2 && (fl & 2 || v >= 3) ? base : 0), sz = c.rn64(); c.pos += 16; const f = v >= 2 ? c.ru32() : 0; entries.push({ path: nm.replace(/^res:\/\//, ''), size: sz, encrypted: !!(f & 1), read: () => b.subarray(off, off + sz) }); } return { type: 'pck', entries, notes: fl & 1 ? ['encrypted directory'] : [], meta: { format: v, engine: eng } }; }
 
-/** Writes an archive into a new folder, without ever leaving it. */
-export function extractTo(a: Archive, out: string, opts: { filter?: RegExp; maxFiles?: number; maxBytes?: number } = {}): { files: number; bytes: number; errors: string[]; skipped: number } {
+/**
+ * Writes an archive into a new folder, without ever leaving it and without ever writing over a file: an entry whose
+ * name is taken already (a duplicate, or a name differing only in case on a case-blind disk) gets a ~N suffix. What is
+ * not written is said: unreadable entries (the first 50 named, the others counted), entries left out by the bounds,
+ * names without a usable part.
+ */
+export function extractTo(a: Archive, out: string, opts: { filter?: RegExp; maxFiles?: number; maxBytes?: number } = {}): { files: number; bytes: number; errors: string[]; notes: string[]; skipped: number } {
   if (existsSync(out)) throw new Error(`The folder “${out}” already exists.`);
   const root = resolve(out);
   mkdirSync(root, { recursive: true });
-  let files = 0, bytes = 0, skipped = 0;
-  const errors: string[] = [], maxF = opts.maxFiles ?? 100_000, maxB = opts.maxBytes ?? 4 * 2 ** 30;
-  for (const e of a.entries) {
+  let files = 0, bytes = 0, skipped = 0, failed = 0, unnamed = 0, renamed = 0;
+  const errors: string[] = [], notes: string[] = [], maxF = opts.maxFiles ?? 100_000, maxB = opts.maxBytes ?? 4 * 2 ** 30;
+  const wanted = (e: Entry) => !e.dir && e.link === undefined && (!opts.filter || opts.filter.test(e.path)), rest = (k: number) => plural(a.entries.slice(k).filter(wanted).length, 'entry', 'entries');
+  for (let k = 0; k < a.entries.length; k++) {
+    const e = a.entries[k];
     if (opts.filter && !opts.filter.test(e.path)) continue;
     if (e.dir) continue;
     if (e.link !== undefined) { skipped++; continue; } // links are never created
-    const clean = e.path.replace(/\\/g, '/').split('/').filter((x) => x && x !== '.' && x !== '..').map((x) => x.replace(/[<>:"|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '_')).map((x) => (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(x) ? '_' + x : x)).join(sep);
-    if (!clean) continue;
-    const full = resolve(join(root, clean));
+    const clean = e.path.replace(/\\/g, '/').split('/').filter((x) => x && x !== '.' && x !== '..').map((x) => x.replace(/[<>:"|?*\u0000-\u001f]/g, '_').replace(/(?<![. ])[. ]+$/, '_')).map((x) => (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(x) ? '_' + x : x)).join(sep);
+    if (!clean) { unnamed++; continue; }
+    let full = resolve(join(root, clean));
     if (!full.startsWith(root + sep)) { errors.push(`dangerous path ignored: ${e.path}`); continue; }
-    if (files >= maxF || bytes + e.size > maxB) { errors.push('file count or size limit reached'); break; }
-    try { const d = e.read(); mkdirSync(dirname(full), { recursive: true }); writeFileSync(full, d); files++; bytes += d.length; if (bytes > maxB) { errors.push('size limit reached'); break; } } catch (x: any) { if (errors.length < 50) errors.push(`${e.path}: ${x.message}`); }
+    if (files >= maxF || bytes + e.size > maxB) { errors.push(`bound reached (${plural(maxF, 'file')}, ${human(maxB)}): ${rest(k)} not extracted`); break; }
+    if (existsSync(full)) { const x = extname(full), stem = full.slice(0, full.length - x.length); let n = 2; while (existsSync(`${stem}~${n}${x}`)) n++; full = `${stem}~${n}${x}`; renamed++; }
+    try { const d = e.read(); mkdirSync(dirname(full), { recursive: true }); writeFileSync(full, d, { flag: 'wx' }); files++; bytes += d.length; if (bytes > maxB) { errors.push(`size bound reached (${human(maxB)}): ${rest(k + 1)} not extracted`); break; } } catch (x: any) { if (++failed <= 50) errors.push(`${e.path}: ${x.message}`); }
   }
-  return { files, bytes, errors, skipped };
+  if (failed > 50) errors.push(`${plural(failed - 50, 'more entry', 'more entries')} not written (the first 50 are named above)`);
+  if (unnamed) errors.push(`${plural(unnamed, 'entry', 'entries')} without a usable name (only dots or separators): not extracted`);
+  if (renamed) notes.push(`${plural(renamed, 'entry', 'entries')} whose name was taken already (a duplicate, or a name differing only in case): written with a ~N suffix`);
+  return { files, bytes, errors, notes, skipped };
 }
 
 // ---------- Search for embedded contents ----------
-export function scanEmbedded(b: Buffer, max = 500, nested = false): { offset: number; type: string; desc: string; size?: number }[] {
-  return scan(b, max, nested).map((f) => { const id = identify(b.subarray(f.offset, f.offset + Math.min(f.size ?? 70_000, 70_000))); return { ...f, desc: id.type === f.type || !['data', 'text'].includes(id.type) ? id.desc : f.type }; });
+export function scanEmbedded(b: Buffer, max = 500, nested = false, cuts?: string[]): { offset: number; type: string; desc: string; size?: number }[] {
+  return scan(b, max, nested, cuts).map((f) => { const id = identify(b.subarray(f.offset, f.offset + Math.min(f.size ?? 70_000, 70_000))); return { ...f, desc: id.type === f.type || !['data', 'text'].includes(id.type) ? id.desc : f.type }; });
 }
 
 /**
@@ -586,7 +603,7 @@ export function packedOf(b: Buffer, type: string): Packed | null {
     const man = pe.resources.find((r) => r.type === 'MANIFEST'), mtext = man && man.off >= 0 && man.off + man.size <= b.length ? b.toString('utf8', man.off, man.off + man.size) : '';
     let version: Record<string, string> = {};
     try { version = peVersion(b, pe); } catch { /* no version resource */ }
-    const ps = ps2exe(types, mres, us, { gui: pe.subsystem === 'Windows GUI', ...(mtext ? { admin: /requestedExecutionLevel[^>]*level=["']requireAdministrator/.test(mtext) } : {}), version });
+    const ps = ps2exe(types, mres, us, { gui: pe.subsystem === 'Windows GUI', ...(mtext ? { admin: followedBy(mtext, /requestedExecutionLevel/g, /level=["']requireAdministrator/g, /[^>]*/y) } : {}), version });
     if (ps) return ps;
   }
   if (!mres.length) return null;

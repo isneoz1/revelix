@@ -103,30 +103,51 @@ export function ewf(b: Buffer): Disk {
 const MBR: Record<number, string> = { 1: 'FAT12', 4: 'FAT16', 6: 'FAT16', 7: 'NTFS/exFAT', 0x0b: 'FAT32', 0x0c: 'FAT32', 0x0e: 'FAT16', 0x11: 'hidden FAT12', 0x27: 'Windows recovery', 0x82: 'Linux swap', 0x83: 'Linux', 0x8e: 'LVM', 0xa5: 'FreeBSD', 0xa8: 'macOS UFS', 0xaf: 'HFS+', 0xda: 'data', 0xee: 'GPT', 0xef: 'EFI', 0xfd: 'Linux RAID' };
 const GPT: Record<string, string> = { 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b': 'EFI', 'e3c9e316-0b5c-4db8-817d-f92df00215ae': 'Microsoft reserved', 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7': 'data', 'de94bba4-06d1-4d40-a16a-bfd50179d6ac': 'Windows recovery', '0fc63daf-8483-4772-8e79-3d69d8477de4': 'Linux', '0657fd6d-a4ab-43c4-84e5-0933c84b4f4f': 'Linux swap', 'e6d6d379-f507-44c2-a23c-238f2a3df928': 'LVM', '48465300-0000-11aa-aa11-00306543ecac': 'HFS+', '7c3457ef-0000-11aa-aa11-00306543ecac': 'APFS', 'fe3a2a5d-4f32-41a7-b725-accc3285a309': 'ChromeOS kernel', '3cb8e202-3b7e-47dd-8a3c-7ff2a13cfcec': 'ChromeOS root', '21686148-6449-6e6f-744e-656564454649': 'BIOS boot', '4f68bce3-e8cd-4db1-96e7-fbcaf984b709': 'Linux x86-64 root' };
 export interface Part { name: string; type: string; start: number; size: number }
-export function partitions(d: Disk): Part[] {
-  const out: Part[] = [], s0 = d.read(0, 512);
+/**
+ * Partitions of a medium (GPT, Apple Partition Map, MBR with its extended partitions). What is left out or cut is said
+ * in `notes`: entries beyond the bounds, a partition starting or running past the end of the image (truncated image),
+ * an extended partition chain looping back or nested too deep.
+ */
+export function partitions(d: Disk): Part[] & { notes: string[] } {
+  const out = Object.assign([] as Part[], { notes: [] as string[] }), s0 = d.read(0, 512);
+  const size = (n: number) => (n >= 2 ** 30 ? `${(n / 2 ** 30).toFixed(1)} GiB` : n >= 2 ** 20 ? `${(n / 2 ** 20).toFixed(1)} MiB` : plural(n, 'byte'));
+  const add = (p: Part) => {
+    if (p.start >= d.size) { out.notes.push(`${p.name} (${p.type}) starts past the end of the image (truncated image?): not listed`); return; }
+    if (p.start + p.size > d.size) { out.notes.push(`${p.name} (${p.type}) runs past the end of the image: cut to the ${size(d.size - p.start)} present of ${size(p.size)}`); p = { ...p, size: d.size - p.start }; }
+    out.push(p);
+  };
   for (const ss of [512, 4096]) {
     const h = d.read(ss, 512);
     if (h.toString('latin1', 0, 8) !== 'EFI PART') continue;
     const at = n64(h, 72) * ss, n = Math.min(1024, h.readUInt32LE(80)), es = h.readUInt32LE(84);
     if (es < 128 || es > 4096) break;
+    if (h.readUInt32LE(80) > n) out.notes.push(`${plural(h.readUInt32LE(80), 'GPT entry', 'GPT entries')} announced: the first 1,024 read`);
     const t = d.read(at, n * es);
-    for (let i = 0; i < n; i++) { const e = i * es; if (t.readBigUInt64LE(e) === 0n && t.readBigUInt64LE(e + 8) === 0n) continue; const a = n64(t, e + 32), z = n64(t, e + 40), g = guid(t, e), name = t.toString('utf16le', e + 56, e + 128).replace(/\0.*/s, ''); if (z >= a) out.push({ name: name || `partition${i + 1}`, type: GPT[g] ?? g, start: a * ss, size: (z - a + 1) * ss }); }
+    for (let i = 0; i < n; i++) { const e = i * es; if (t.readBigUInt64LE(e) === 0n && t.readBigUInt64LE(e + 8) === 0n) continue; const a = n64(t, e + 32), z = n64(t, e + 40), g = guid(t, e), name = t.toString('utf16le', e + 56, e + 128).replace(/\0.*/s, ''); if (z >= a) add({ name: name || `partition${i + 1}`, type: GPT[g] ?? g, start: a * ss, size: (z - a + 1) * ss }); }
     return out;
   }
   if (s0.toString('latin1', 0, 2) === 'ER') { // Apple Partition Map
     const bs = s0.readUInt16BE(2) || 512;
-    for (let i = 1, n = 1; i <= n && i < 128; i++) { const e = d.read(i * bs, 512); if (e.toString('latin1', 0, 2) !== 'PM') break; n = e.readUInt32BE(4); const z = (o: number) => e.toString('latin1', o, o + 32).replace(/\0.*/s, ''); out.push({ name: z(16) || z(48), type: z(48), start: e.readUInt32BE(8) * bs, size: e.readUInt32BE(12) * bs }); }
+    let n = 1;
+    for (let i = 1; i <= n && i < 128; i++) { const e = d.read(i * bs, 512); if (e.toString('latin1', 0, 2) !== 'PM') break; n = e.readUInt32BE(4); const z = (o: number) => e.toString('latin1', o, o + 32).replace(/\0.*/s, ''); add({ name: z(16) || z(48), type: z(48), start: e.readUInt32BE(8) * bs, size: e.readUInt32BE(12) * bs }); }
+    if (n > 127) out.notes.push(`${plural(n, 'partition map entry', 'partition map entries')} announced: the first 127 read`);
     return out;
   }
   if (s0.readUInt16LE(510) !== 0xaa55) return out;
+  // Extended boot records chained: one met again (damaged table looping back) is not read twice
+  const ebrs = new Set<number>();
   const one = (s: Buffer, base: number, ext: number, depth: number): void => {
     for (let i = 0; i < 4; i++) {
       const e = 446 + i * 16, ty = s[e + 4], lba = s.readUInt32LE(e + 8), n = s.readUInt32LE(e + 12);
       if (!ty || !n) continue;
-      if (ty === 5 || ty === 0x0f || ty === 0x85) { if (depth < 64) { const at = (depth ? ext : 0) + lba, sub = d.read(at * 512, 512); if (sub.readUInt16LE(510) === 0xaa55) one(sub, at, depth ? ext : lba, depth + 1); } continue; }
-      const start = (base + lba) * 512;
-      if (start < d.size) out.push({ name: `partition${out.length + 1}`, type: MBR[ty] ?? `type 0x${ty.toString(16)}`, start, size: Math.min(n * 512, d.size - start) });
+      if (ty === 5 || ty === 0x0f || ty === 0x85) {
+        const at = (depth ? ext : 0) + lba;
+        if (depth >= 64) out.notes.push(`an extended partition at sector ${at} nested deeper than 64 levels: not read`);
+        else if (ebrs.has(at)) out.notes.push(`the extended partition chain loops back to sector ${at} (damaged table): not followed again`);
+        else { ebrs.add(at); const sub = d.read(at * 512, 512); if (sub.readUInt16LE(510) === 0xaa55) one(sub, at, depth ? ext : lba, depth + 1); else out.notes.push(`the extended boot record at sector ${at} has no signature: its partitions not read`); }
+        continue;
+      }
+      add({ name: `partition${out.length + 1}`, type: MBR[ty] ?? `type 0x${ty.toString(16)}`, start: (base + lba) * 512, size: n * 512 });
     }
   };
   one(s0, 0, 0, 0);
@@ -135,9 +156,9 @@ export function partitions(d: Disk): Part[] {
 const safe = (s: string) => s.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim() || 'partition';
 /** Content of a medium: its partitions, or the whole image if there are none. */
 export function diskArchive(type: string, d: Disk): Archive {
-  const ps = partitions(d).filter((p) => p.type !== 'GPT' && p.size > 0), seen = new Map<string, number>(), human = (n: number) => (n >= 2 ** 30 ? `${(n / 2 ** 30).toFixed(1)} GiB` : `${(n / 2 ** 20).toFixed(1)} MiB`);
+  const all = partitions(d), ps = all.filter((p) => p.type !== 'GPT' && p.size > 0), seen = new Map<string, number>(), human = (n: number) => (n >= 2 ** 30 ? `${(n / 2 ** 30).toFixed(1)} GiB` : `${(n / 2 ** 20).toFixed(1)} MiB`);
   const rd = (o: number, n: number) => () => { if (n > LIM) throw new CodecError(`partition too large to be read in one block (${human(n)})`); return d.read(o, n); };
   const entries: Entry[] = ps.map((p) => { const s = safe(p.name), k = seen.get(s) ?? 0; seen.set(s, k + 1); return { path: `${s}${k ? `_${k + 1}` : ''}.img`, size: p.size, method: p.type, read: rd(p.start, p.size) }; });
   if (!entries.length || d.kind !== 'raw') entries.push({ path: 'disk.raw', size: d.size, method: 'whole image', read: rd(0, d.size) });
-  return { type, entries, notes: [...(d.kind !== 'raw' ? [`${d.kind}, ${human(d.size)}`] : []), ...d.notes, ps.length ? `${plural(ps.length, 'partition')}` : 'no partition table'] };
+  return { type, entries, notes: [...(d.kind !== 'raw' ? [`${d.kind}, ${human(d.size)}`] : []), ...d.notes, ps.length ? `${plural(ps.length, 'partition')}` : 'no partition table', ...all.notes] };
 }
