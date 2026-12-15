@@ -9,7 +9,8 @@ import { workerUrl } from '../../util/workers.ts';
 import { language } from '../sleigh/languages.ts';
 import type { WorkerInit, WorkerRequest, WorkerResponse } from './worker.ts';
 
-export interface EngineImage { segments: { off: number; data: Uint8Array; len: number }[]; size: number }
+/** `off` is the address of a segment: a big integer beyond 2^52, where ordinary numbers lose their last digits. */
+export interface EngineImage { segments: { off: number | bigint; data: Uint8Array; len: number }[]; size: number }
 export interface ExecOptions { timeoutMs?: number; signal?: AbortSignal }
 export interface ExecResult { outs: string[]; ms: number }
 

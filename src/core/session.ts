@@ -4,6 +4,7 @@ import { basename, join, resolve, isAbsolute, sep } from 'node:path';
 import { totalmem } from 'node:os';
 import { Db } from './db.ts';
 import { InputError } from './schema.ts';
+import { inside, openCarrier, peel } from '../archive/contents.ts';
 import { sha256 as hashSha256, sha1, md5 } from '../util/bin.ts';
 import { identify, type Ident } from '../formats/identify.ts';
 import { loadProgram, isNative, Program } from '../native/program.ts';
@@ -226,10 +227,24 @@ export class Session {
   }
   open(path: string, load: LoadOpts = {}): Target {
     const full = this.path(path);
+    if (!existsSync(full)) { const i = this.#inside(full); if (i) { const t = this.add(i.path, i.data, load, true); return t; } }
     for (const t of this.targets.values()) if (t.path === full && !t.virtual && JSON.stringify(t.load) === JSON.stringify(load)) { try { const st = statSync(full); if (st.size === t.data.length && (!t.mtime || st.mtimeMs === t.mtime)) { this.current = t; t.used = Date.now(); return t; } } catch { /* reread below */ } }
     const t = this.add(full, this.readFile(full), load);
     try { t.mtime = statSync(full).mtimeMs; } catch { /* file gone */ }
     return t;
+  }
+  /** A file inside a container, by its path: “C:\\app.zip!lib/a.jar/x.class”, or the same with slashes only. */
+  #inside(full: string): { path: string; data: Buffer } | null {
+    for (let p = full, k = 0; k < 64; k++) {
+      const cut = Math.max(p.lastIndexOf('!'), p.lastIndexOf('/'), p.lastIndexOf('\\'));
+      if (cut <= 0) return null;
+      p = p.slice(0, cut);
+      let st; try { st = statSync(p); } catch { continue; }
+      if (!st.isFile()) return null;
+      const b = this.readFile(p), n = p.split(/[\\/]/).pop()!, a = openCarrier(b, identify(b, n), n), e = a && inside(peel(a), full.slice(cut + 1).replace(/!/g, '/'));
+      return e ? { path: `${p}!${e.path}`, data: e.read() } : null;
+    }
+    return null;
   }
   /** Adds in-memory content (item extracted from an archive, slice…). */
   add(path: string, data: Buffer, load: LoadOpts = {}, virtual = false): Target {

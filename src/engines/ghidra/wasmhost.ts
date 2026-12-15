@@ -3,7 +3,8 @@
 // synchronous standard input and to a captured output: no disk, no network, no process.
 import { invokeBridge, type Invoke } from './invoke.ts';
 
-export interface VFile { size: number; read(off: number, len: number): Uint8Array }
+/** `wide`: file addressed like memory, up to 2^64 (kernels run at 0xffff…). Positions are then exact big integers. */
+export interface VFile { size: number; read(off: number, len: number): Uint8Array; wide?: ((off: bigint, len: number) => Uint8Array) | null }
 export interface HostOptions {
   files: Map<string, VFile | Uint8Array>;
   /** Called when the console waits for a command. `null` = end of the streams. */
@@ -24,7 +25,7 @@ export class GhidraHost {
   #u8!: Uint8Array;
   #dv!: DataView;
   #opts: HostOptions;
-  #fds = new Map<number, { file?: VFile; dir?: string[]; pos: number; path: string }>();
+  #fds = new Map<number, { file?: VFile; dir?: string[]; pos: number; path: string; /** position in a wide file, and whether its end was asked */ at?: bigint; end?: boolean }>();
   #nextFd = 10;
   #inBuf: Uint8Array = new Uint8Array(0);
   #decOut = new TextDecoder();
@@ -182,6 +183,16 @@ export class GhidraHost {
         chk();
         const d = self.#fds.get(fd);
         if (!d?.file) return 70;
+        if (d.file.wide) {
+          // The C library refuses negative positions and takes -1 for an error. The position given back is therefore
+          // always positive, except just after a jump to the end: the decompiler then keeps “unknown size”, and every
+          // 64-bit address is inside the file.
+          let back = 0x7fffffffffffffffn;
+          if (whence === 2) d.end = true; else if (whence === 1 && d.end && off === 0n) back = 0xfffffffffffffffen;
+          else { d.end = false; d.at = BigInt.asUintN(64, (whence === 0 ? 0n : d.at ?? 0n) + off); back &= d.at; }
+          self.#dv.setBigUint64(out, back, true);
+          return 0;
+        }
         const base = whence === 0 ? 0 : whence === 1 ? d.pos : d.file.size;
         d.pos = base + Number(off);
         self.#dv.setBigUint64(out, BigInt(d.pos), true);
@@ -208,6 +219,7 @@ export class GhidraHost {
           if (!d?.file) return 8;
           for (let i = 0; i < cnt; i++) {
             const p = self.#dv.getUint32(iov + i * 8, true), l = self.#dv.getUint32(iov + i * 8 + 4, true);
+            if (d.file.wide) { if (!l) continue; self.#u8.set(d.file.wide(d.at ?? 0n, l), p); d.at = BigInt.asUintN(64, (d.at ?? 0n) + BigInt(l)); total += l; continue; }
             const n = Math.max(0, Math.min(l, d.file.size - d.pos));
             if (!n) break;
             const b = d.file.read(d.pos, n);

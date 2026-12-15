@@ -66,14 +66,24 @@ export function parseElf(data: Uint8Array, opts: { entropies?: boolean } = {}): 
   if (is64) {
     const hi = segments.filter((s) => s.type === 1 && s.vaddr > Number.MAX_SAFE_INTEGER);
     if (hi.length) {
-      base = 0xffffffff00000000n;
+      // The 4 GB that hold the lowest high address: x86-64 0xffffffff…, ARM64 0xffff8000…, PowerPC 0xc000…, LoongArch 0x9000…
+      base = segments.reduce((m, s, i) => { const v = s.type === 1 && s.vaddr > Number.MAX_SAFE_INTEGER ? b.u64(phoff + i * phentsize + 16) : m; return v < m ? v : m; }, (1n << 64n) - 1n) & ~0xffffffffn;
       const raw = (o: number) => Number(BigInt.asIntN(64, b.u64(o)) - BigInt.asIntN(64, base));
-      segments.forEach((s, i) => { const o = phoff + i * phentsize; if (s.vaddr > Number.MAX_SAFE_INTEGER) s.vaddr = raw(o + 16); });
-      sections.forEach((s, i) => { const o = shoff + i * shentsize; if (s.addr > Number.MAX_SAFE_INTEGER) s.addr = raw(o + 16); });
+      // Loaded at a low address all the same (per-CPU data of a kernel, at 0): same arithmetic, the address wraps at 2^64
+      segments.forEach((s, i) => { const o = phoff + i * phentsize; if (s.vaddr > Number.MAX_SAFE_INTEGER || s.type === 1) s.vaddr = raw(o + 16); });
+      sections.forEach((s, i) => { const o = shoff + i * shentsize; if (s.addr > Number.MAX_SAFE_INTEGER || (s.flags & 2 && s.addr < 2 ** 32)) s.addr = raw(o + 16); });
     }
   }
-  const norm = (o: number) => { if (!is64) return b.u32(o); const v = b.u64(o); return base && v > 0xffff000000000000n ? Number(BigInt.asIntN(64, v) - BigInt.asIntN(64, base)) : Number(v); };
+  const norm = (o: number) => { if (!is64) return b.u32(o); const v = b.u64(o); return base && v >= base ? Number(BigInt.asIntN(64, v) - BigInt.asIntN(64, base)) : Number(v); };
   const loads = segments.filter((s) => s.type === 1);
+  /** Entry point: a kernel gives the physical address, translated through the segment that holds it. */
+  const entryVa = (): number => {
+    if (!base) { const g = loads.some((s) => entry >= s.vaddr && entry < s.vaddr + s.memsz) ? undefined : loads.find((s) => s.flags & 1 && s.paddr !== s.vaddr && entry >= s.paddr && entry < s.paddr + s.memsz); return g ? g.vaddr + entry - g.paddr : entry; }
+    const v = b.u64(24), a = Number(BigInt.asIntN(64, v) - BigInt.asIntN(64, base));
+    if (loads.some((s) => a >= s.vaddr && a < s.vaddr + s.memsz)) return a;
+    const g = loads.find((s) => Number(v) >= s.paddr && Number(v) < s.paddr + s.memsz && s.flags & 1) ?? loads.find((s) => Number(v) >= s.paddr && Number(v) < s.paddr + s.memsz);
+    return g ? g.vaddr + Number(v) - g.paddr : a;
+  };
   const vaToOff = (va: number): number => {
     for (const s of loads) if (va >= s.vaddr && va < s.vaddr + s.filesz) return s.off + va - s.vaddr;
     if (!loads.length) for (const s of sections) if (s.type !== 8 && s.addr && va >= s.addr && va < s.addr + s.size) return s.off + va - s.addr;
@@ -288,7 +298,7 @@ export function parseElf(data: Uint8Array, opts: { entropies?: boolean } = {}): 
   const dl = sections.find((s) => s.name === '.gnu_debuglink');
   const interpSeg = segments.find((s) => s.type === 3);
   return {
-    is64, le, machine, machineName: EM[machine] ?? `EM_${machine}`, type, typeName: ET[type] ?? hex(type), osabi: OSABI[data[7]] ?? `#${data[7]}`, flags, entry: base ? Number(BigInt.asIntN(64, b.u64(24)) - BigInt.asIntN(64, base)) : entry, interp: interpSeg ? b.cstr(interpSeg.off, 256) : '',
+    is64, le, machine, machineName: EM[machine] ?? `EM_${machine}`, type, typeName: ET[type] ?? hex(type), osabi: OSABI[data[7]] ?? `#${data[7]}`, flags, entry: entryVa(), interp: interpSeg ? b.cstr(interpSeg.off, 256) : '',
     sections, segments, symbols, dynsyms, relocs, dynamic, needed: dynamic.filter((d) => d.tag === 1).map((d) => d.str!), soname: dynamic.find((d) => d.tag === 14)?.str ?? '',
     rpath: dynamic.filter((d) => d.tag === 15).flatMap((d) => d.str!.split(':')), runpath: dynamic.filter((d) => d.tag === 29).flatMap((d) => d.str!.split(':')), buildId, notes, fdes,
     initArray: guard('init_array', () => arr(25, 27, '.init_array'), []), finiArray: guard('fini_array', () => arr(26, 28, '.fini_array'), []), init: dt(12), fini: dt(13), versions,

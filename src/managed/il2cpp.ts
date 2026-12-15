@@ -100,5 +100,3 @@ export function dartInfo(p: Program): any {
   if (a !== undefined) { const r = p.read(a, 4096), b = r && Buffer.from(r); if (b && b.readUInt32LE(0) === 0xdcdcf5f5) { out.magic = 'valid'; out.size = Number(b.readBigUInt64LE(4)); out.kind = ['Full', 'FullCore', 'FullJIT', 'FullAOT', 'Module', 'None', 'Invalid'][Number(b.readBigUInt64LE(12))] ?? Number(b.readBigUInt64LE(12)); const z = b.indexOf(0, 20 + 32); out.version_hash = b.toString('latin1', 20, 52); out.options = b.toString('latin1', 52, z < 0 ? 400 : z); } }
   return out;
 }
-/** Header of a V8 code cache. */
-export function v8Cache(b: Buffer): any { const magic = b.readUInt32LE(0); if ((magic & 0xffff0000) >>> 0 !== 0xc0de0000 >>> 0 && (magic >>> 16) !== 0xc0de) throw new Error('V8 code cache expected (0xC0DExxxx)'); return { magic: '0x' + magic.toString(16), version_hash: '0x' + b.readUInt32LE(4).toString(16), source_hash: b.readUInt32LE(8), source_size: b.readUInt32LE(8) & 0x7fffffff, options_hash: '0x' + b.readUInt32LE(12).toString(16), payload: b.readUInt32LE(b.length > 24 ? 16 : 12), file_size: b.length, strings: [...b.toString('latin1').matchAll(/[\x20-\x7e]{6,}/g)].length }; }

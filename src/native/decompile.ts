@@ -60,6 +60,8 @@ export class Decompiler {
   #ext = new Map<number, number>();
   #extBase: number;
   #ro: { start: bigint; end: bigint }[];
+  /** Jumps to a return thunk, turned back into “ret”: no longer tail calls. */
+  #rets = new Set<number>();
   #lang;
 
   constructor(an: Analysis, notes?: NoteSource) {
@@ -94,10 +96,26 @@ export class Decompiler {
       const w = new DataView(g.data.buffer, g.data.byteOffset, g.data.length);
       for (const o of hits) w.setUint32(o, nop, p.arch.le);
     }
+    // Retpolines: the kernel itself puts the real instruction back at boot (ret, call rax, jmp r11…), and so does this copy
+    if (p.arch.cpu === 'x64' || p.arch.cpu === 'x86') for (const [nm, at] of p.byName) {
+      const t = /^(?:(__x86_return_thunk|(?:zen_untrain|srso|srso_alias|retbleed|its)_return_thunk)|__x86_indirect_(?:its_|call_|jump_)?thunk_([re]?\w+)|__llvm_retpoline_(\w+))$/.exec(nm), reg = t && (t[2] ?? t[3]);
+      if (!t) continue;
+      const r = reg ? ['ax', 'cx', 'dx', 'bx', 'sp', 'bp', 'si', 'di', '8', '9', '10', '11', '12', '13', '14', '15'].indexOf(reg.replace(/^[re]/, '')) : -1;
+      if (reg && r < 0) continue;
+      for (const x of an.xrefs.toRange(at)) {
+        const g = find(x.from); if (!g?.s.x) continue;
+        let o = x.from - g.s.start; const d = g.s.data, o0 = o; while (o - o0 < 3 && d[o] === 0x2e) o++;
+        const call = d[o] === 0xe8; if ((!call && d[o] !== 0xe9) || (call && !reg) || o + 5 > d.length) continue;
+        if (!g.copied) { const c = new Uint8Array(new SharedArrayBuffer(g.s.data.length)); c.set(g.s.data); g.data = c; g.copied = true; }
+        if (!reg) this.#rets.add(x.from);
+        g.data.fill(call ? 0x90 : 0xcc, o0, o + 5); g.data.set(!reg ? [0xc3] : [...(r > 7 ? [0x41] : []), 0xff, (call ? 0xd0 : 0xe0) + (r & 7)], o0);
+      }
+    }
     const ext = segs.find((x) => x.s.name === '.extern'), code = ext ? EXT_CODE[p.arch.lang.split(':')[0]] ?? (p.arch.cpu === 'arm64' ? EXT_CODE.AARCH64 : undefined) : undefined;
     if (ext && code) { const n = ext.s.end - ext.s.start, c = new Uint8Array(new SharedArrayBuffer(n)); for (let o = 0; o + 16 <= n; o += 16) c.set(code, o); ext.data = c; }
     const ws = this.#wordSize();
-    this.engine = new GhidraEngine(p.arch.lang, p.arch.compiler, { segments: segs.map((x) => ({ off: Number(p.va(x.s.start)) * ws, data: share(x.data), len: x.data.length })).concat(this.#bss()), size: Number(p.va(p.imageEnd)) * ws + 0x1000 });
+    const wide = segs.some((x) => p.va(x.s.end) > 1n << 52n);
+    this.engine = new GhidraEngine(p.arch.lang, p.arch.compiler, { segments: [...segs.map((x) => ({ off: wide ? p.va(x.s.start) : Number(p.va(x.s.start)) * ws, data: share(x.data), len: x.data.length })), ...this.#bss()], size: wide ? Number.MAX_SAFE_INTEGER : Number(p.va(p.imageEnd)) * ws + 0x1000 });
     this.#ro = p.segs.filter((s) => !s.w && s.name !== 'HEADER').map((s) => ({ start: p.va(s.start), end: p.va(s.end) }));
     for (const s of p.segs) if (s.w && /relro|^\.got$|\.got\.plt|__DATA_CONST|__got|__auth_got|\.data\.rel\.ro|\.idata/.test(s.name)) this.#ro.push({ start: p.va(s.start), end: p.va(s.end) });
     // Slots filled at load time (imports, symbolic relocations, guards): never constants.
@@ -185,6 +203,7 @@ export class Decompiler {
       if (!proto) { try { proto = p.protoAt?.(a); } catch { /* unreadable type */ } }
       proto ??= this.#protoFor(raw) ?? (a === f.addr ? undefined : this.#learned.get(a) ?? undefined);
       funcs.set(a, { addr: p.va(a), name: rawNames ? fnAlias(p.va(a)) : shortName(raw), proto, noreturn: n?.noreturn ?? an.noreturn(a) });
+      const second = an.localEntry(a); if (second !== undefined && a !== f.addr) funcs.set(second, { ...funcs.get(a)!, addr: p.va(second), nocode: true });
       // External symbol: its dummy code calls “address + 8”, which has the same name
       if (p.seg(a)?.name === '.extern') funcs.set(a + 8, { ...funcs.get(a)!, addr: p.va(a + 8), nocode: true });
     };
@@ -252,7 +271,7 @@ export class Decompiler {
       tracked: this.#tracked(f),
       comments: notes?.comments?.map((c) => ({ fn: p.va(f.addr), addr: p.va(c.addr), text: c.text })),
       forceGoto: notes?.forceGoto?.map((g) => ({ fn: p.va(f.addr), from: p.va(g.from), to: p.va(g.to) })),
-      tails: f.insns > 1 || far.length || f.stops?.length ? [...new Set([...(f.insns > 1 ? [...f.calls.filter((k) => k.tail && k.target !== f.addr && (an.funcs.has(k.target) || p.importAt.has(k.target))).map((k) => k.site), ...f.itails] : []), ...far, ...(f.stops ?? [])])].map((a) => ({ fn: p.va(f.addr), at: p.va(a), ret: false })).concat(this.#armReturns(f, reach)) : this.#armReturns(f, reach),
+      tails: f.insns > 1 || far.length || f.stops?.length ? [...new Set([...(f.insns > 1 ? [...f.calls.filter((k) => k.tail && k.target !== f.addr && !this.#rets.has(k.site) && (an.funcs.has(k.target) || p.importAt.has(k.target))).map((k) => k.site), ...f.itails] : []), ...far, ...(f.stops ?? [])])].map((a) => ({ fn: p.va(f.addr), at: p.va(a), ret: false })).concat(this.#armReturns(f, reach)) : this.#armReturns(f, reach),
       tables: [...tables].flatMap((at) => { const j = f.jumpTables.find((x) => x.at === at) ?? an.containing(at)?.jumpTables.find((x) => x.at === at); return j ? [{ fn: p.va(f.addr), at: p.va(j.at), targets: an.switchTargets(j).map((t) => p.va(t)) }] : []; }),
       indirect: [...(notes?.indirect ?? []), ...[...reach].flatMap((a) => (an.funcs.get(a)?.calls ?? []).filter((c) => c.ind && p.isExec(c.target)).map((c) => ({ call: c.site, target: c.target })))].map((g) => ({ fn: p.va(f.addr), call: p.va(g.call), target: p.va(g.target) })),
     });

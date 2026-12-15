@@ -1,4 +1,5 @@
 // Attaches debug information to a program: PDB, DWARF (internal, separate, dSYM), Go table, mini-symbols.
+import { banner, kernelSymbols } from '../formats/linux.ts';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Target } from '../core/session.ts';
@@ -176,6 +177,7 @@ export function autoDebug(t: Target, p: Program): DebugInfo {
     step('Go', () => { const g = goInfo(p); if (g) { info.go = g; const n = applyGo(p, g); if (n) info.notes.push(`Go ${g.version}: ${n} named functions`); } });
     step('mini-symbols', () => { const s = p.elf?.sections.find((x) => x.name === '.gnu_debugdata'); if (!s) return; const raw = xz(Buffer.from(p.file.buffer, p.file.byteOffset + s.off, s.size)), e = parseElf(raw); let n = 0; for (const y of e.symbols) if (y.type === 2 && y.value && p.isExec(y.value)) { p.addSym({ addr: y.value, name: y.name, kind: 'func', size: y.size, source: 'symtab' }); p.starts.push({ addr: y.value, end: y.size ? y.value + y.size : undefined, source: 'symtab' }); n++; } info.mini = n; info.notes.push(`.gnu_debugdata: ${plural(n, 'function')}`); });
     step('DWARF', () => { const total = p.elf?.sections.filter((s) => /debug_info/.test(s.name)).reduce((n, s) => n + s.size, 0) ?? 0; if (total > 400e6) { info.notes.push('DWARF too large for automatic loading (dwarf tool).'); return; } const d = Dwarf.open(p); if (d) { info.dwarf = d; info.dwarfPath = t.path; const n = applyDwarf(p, d); info.notes.push(`DWARF: ${plural(n, 'function')}`); } });
+    step('Linux kernel', () => { const e = p.elf; if (!e || e.symbols.length > 1000) return; const b = Buffer.from(p.file.buffer, p.file.byteOffset, p.file.length); if (!banner(b)) return; const s = kernelSymbols({ kind: 'vmlinux', arch: e.machineName, image: b, form: 'ELF (vmlinux)', notes: [] }); if (!s) return; let n = 0; for (const y of s.syms) { const a = p.toOff(s.base + BigInt(y.off)), fn = /[tTwW]/.test(y.type) && p.isExec(a); if (!y.name || a < 0 || !p.mapped(a)) continue; p.addSym({ addr: a, name: y.name, kind: fn ? 'func' : 'data', size: 0, source: 'symtab' }); if (fn) p.starts.push({ addr: a, source: 'symbol' }); n++; } info.notes.push(`Linux kernel: ${plural(n, 'name')} from its own tables (${s.layout})`); });
     step('PDB', () => { const f = findPdb(t); if (f) info.notes.push(loadDebug(t, f, info)); });
     step('separate symbols', () => { if (info.dwarf) return; const f = findDwarf(t); if (f) info.notes.push(loadDebug(t, f, info)); });
     return info;

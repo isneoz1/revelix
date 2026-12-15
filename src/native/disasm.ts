@@ -13,6 +13,8 @@ let iced: any;
 const loadIced = () => (iced ??= createRequire(import.meta.url)('iced-x86'));
 
 export type Syntax = 'intel' | 'nasm' | 'masm' | 'gas';
+/** SLEIGH prints an address above 2^63 as a negative number: the address itself is written when it lies in the image. */
+const high = (p: Program, body: string): string => (p.bias >> 63n && body.includes('-0x') ? body.replace(/-0x([0-9a-f]{7,16})\b/g, (m, h) => { const v = BigInt.asUintN(64, -BigInt('0x' + h)); return p.read(p.toOff(v), 1)?.length ? '0x' + v.toString(16) : m; }) : body);
 /** Disassembles n instructions from an address. */
 export function disassemble(p: Program, an: Analysis | null, start: number, opts: { count?: number; end?: number; syntax?: Syntax; thumb?: boolean } = {}): AsmLine[] {
   const max = opts.count ?? 100_000, end = opts.end ?? Infinity, out: AsmLine[] = [];
@@ -71,7 +73,7 @@ export function disassemble(p: Program, an: Analysis | null, start: number, opts
     try {
       const i = s.disasm(p.va(a), fetch, cx.get(a, ctx));
       if (i.commits.length || cx.has(a)) cx.note(a, i.len, i.commits, ctx, (x) => p.toOff(x));
-      out.push({ addr: a, bytes: p.read(a, i.len)!.slice(), text: `${i.mnemonic.padEnd(7)} ${i.body}`.trimEnd(), note: note(a) });
+      out.push({ addr: a, bytes: p.read(a, i.len)!.slice(), text: `${i.mnemonic.padEnd(7)} ${high(p, i.body)}`.trimEnd(), note: note(a) });
       a += i.len;
     } catch {
       const b = p.read(a, Math.max(1, s.align));
@@ -93,7 +95,7 @@ export function pcode(p: Program, start: number, opts: { count?: number; end?: n
   for (let a = start, n = 0; n < (opts.count ?? 200) && a < (opts.end ?? Infinity); n++) {
     let l;
     try { l = s.lift(p.va(a), fetch, cx.get(a, ctx)); cx.note(a, l.len, l.commits, ctx, (x) => p.toOff(x)); } catch (e: any) { out.push(`${p.fmt(a)}  (${e.message})`); break; }
-    out.push(`${p.fmt(a)}  ${l.mnemonic} ${l.body}`, ...l.ops.map((o) => `    ${s.fmtOp(o)}`));
+    out.push(`${p.fmt(a)}  ${l.mnemonic} ${high(p, l.body)}`, ...l.ops.map((o) => `    ${s.fmtOp(o)}`));
     a += l.len;
   }
   return out.join('\n');

@@ -29,6 +29,7 @@ export function viewsFor(x: Target): any {
     case 'pyc': return { kind: 'python', tabs: [V('Source', 'python', {}, { lang: 'py' }), V('Overview', 'python', { view: 'overview' }), V('Disassembly', 'python', { view: 'disassemble' }), V('Names', 'python', { view: 'names' })] };
     case 'wasm': return { kind: 'wasm', tree: tree('wasm', { view: 'functions' }, 'name', { view: 'decompile' }, 'name', true, 'c'), alt: { label: 'Rust', tool: 'rust_decompile', args: {}, param: 'func', lang: 'rust' }, tabs: [V('Overview', 'wasm'), V('Rust info', 'rust_info'), V('Imports', 'wasm', { view: 'imports', limit: 5000 }), V('Exports', 'wasm', { view: 'exports', limit: 5000 }), V('Data', 'wasm', { view: 'data' }), V('Strings', 'wasm', { view: 'strings', limit: 5000 })] };
     case 'hermes': return { kind: 'hermes', tree: tree('hermes', { view: 'functions' }, 'id', { view: 'decompile' }, 'name', true, 'js'), tabs: [V('Overview', 'hermes'), V('Strings', 'hermes', { view: 'strings', limit: 5000 })] };
+    case 'v8cache': return { kind: 'v8cache', tabs: [V('Overview', 'v8cache'), V('Strings', 'v8cache', { view: 'strings', limit: 5000 })] };
     case 'lua': case 'luac': case 'luajit': return { kind: 'lua', tabs: [V('Source', 'lua', {}, { lang: 'lua' }), V('Disassembly', 'lua', { view: 'disassemble' }), V('Overview', 'lua', { view: 'overview' })] };
     case 'beam': return { kind: 'beam', tree: tree('beam', { view: 'functions' }, 'name', { view: 'source' }, 'name', false, 'erl'), tabs: [V('Overview', 'beam'), V('Source', 'beam', { view: 'source' }, { lang: 'erl' }), V('Abstract code', 'beam', { view: 'abstract' })] };
     case 'evm': return { kind: 'evm', tree: tree('evm', { view: 'functions' }, 'selector', { view: 'decompile' }, 'name', false, 'c'), tabs: [V('Overview', 'evm'), V('Pseudo-code', 'evm', { view: 'decompile' }, { lang: 'c' }), V('Disassembly', 'evm', { view: 'disassemble' })] };
@@ -51,7 +52,8 @@ export function viewsFor(x: Target): any {
     case 'sigrok': case 'vcd': return { kind: 'signal', tabs: [V('Channels', 'signal')] };
     case 'nib': return { kind: 'apple', tabs: [V('Interface', 'apple_resources'), V('Objects', 'apple_resources', { view: 'objects', limit: 5000 })] };
     case 'bom': return { kind: 'apple', tabs: [V('Catalog', 'apple_resources', { limit: 5000 })] };
-    case 'hap': return { kind: 'harmony', tree: tree('unpack', { action: 'list' }, 'path', { action: 'read' }, 'path'), tabs: [V('Overview', 'harmony'), V('Content', 'unpack', { limit: 5000 })] };
+    case 'linux': return { kind: 'linux', tabs: [V('Overview', 'linux_kernel'), V('Symbols', 'linux_kernel', { view: 'symbols', limit: 5000 }), V('Configuration', 'linux_kernel', { view: 'config' }), V('Content', 'unpack', { limit: 5000 })] };
+    case 'hap': case 'ohpkg': return { kind: 'harmony', tree: tree('unpack', { action: 'list' }, 'path', { action: 'read' }, 'path'), tabs: [V('Overview', 'harmony'), V('Content', 'unpack', { limit: 5000 })] };
     case 'abc': return { kind: 'harmony', tree: tree('harmony', { view: 'classes' }, 'class', { view: 'class' }, 'name'), tabs: [V('Overview', 'harmony'), V('Strings', 'harmony', { view: 'strings', limit: 5000 })] };
     case 'axml': return { kind: 'android', tabs: [V('XML', 'android', {}, { lang: 'xml' })] };
     case 'arsc': return { kind: 'android', tabs: [V('Resources', 'android', { limit: 5000 })] };

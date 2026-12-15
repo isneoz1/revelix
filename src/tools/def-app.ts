@@ -5,6 +5,8 @@ import { basename, dirname, extname, join, relative } from 'node:path';
 import { t, InputError } from '../core/schema.ts';
 import type { Tool, Ctx } from '../core/registry.ts';
 import { TARGET } from './def-session.ts';
+import { contents, newLeft, leftNotes } from '../archive/contents.ts';
+import { isBox, piecesOf, MEDIA } from './inside.ts';
 import { openArchive, asar, type Archive } from '../archive/archive.ts';
 import { gunzipTolerant, parsePlistAny, readText } from '../util/files.ts';
 import { identify } from '../formats/identify.ts';
@@ -14,12 +16,13 @@ import { isMacho, isFat, fatSlices, parseMacho } from '../formats/macho.ts';
 import { parseJs, walk } from '../web/js.ts';
 import { harSummary } from '../formats/misc.ts';
 import { scanStrings } from '../native/strings.ts';
+import { findSecrets } from '../native/triage.ts';
 import { hardening } from './def-native.ts';
 import { manifestInfo } from '../formats/manifests.ts';
 import { isMitm, mitmFlows, sazSessions } from '../formats/captures.ts';
 import { debReport, vsixReport, macPkgReport, ociReport, ociFromArchive, ociFromDir, dockerSaveReport, ociKind } from '../formats/pkginfo.ts';
 import { cutList, cutText, plural } from '../util/cut.ts';
-import { endsAfter } from '../util/scan.ts';
+import { frameworks, insideBinary, sdks, techLines } from '../formats/frameworks.ts';
 
 // Package metadata readers in linear time (each names the expression it stands for)
 /** /app[^/]*\.asar$/: "app" in the last path component, which ends with ".asar" after it. */
@@ -125,9 +128,8 @@ function asarReport(b: Buffer): any {
   return { name: pkg.name, version: pkg.version, author: typeof pkg.author === 'string' ? pkg.author : pkg.author?.name, main: pkg.main, dependencies: Object.entries(pkg.dependencies ?? {}).map(([n, v]) => `${n} ${v}`), files: a.entries.length, scripts_analyzed: code.length, ...(Object.keys(skipped).length ? { scripts_skipped: skipped } : {}), native_modules: a.entries.filter((e) => e.path.endsWith('.node')).map((e) => e.path), source_maps: a.entries.filter((e) => e.path.endsWith('.map')).length, ...electronCode(code) };
 }
 function application(root: string): any {
-  const l = files(root), has = (re: { test(s: string): boolean }) => l.filter((f) => re.test(f.path)), out: any = { folder: root, files: l.length, size: l.reduce((a, f) => a + f.size, 0), technologies: [] as string[] }, lim: string[] = walkNote(l, 20000), tech = (n: string, ...ev: { path: string }[]) => out.technologies.push(`${n}${ev.length ? ` — ${ev.slice(0, 3).map((e) => e.path).join(', ')}${ev.length > 3 ? ` (+${ev.length - 3} more)` : ''}` : ''}`);
-  const T: [string, { test(s: string): boolean }][] = [['Electron', /(^|\/)(app\.asar|electron\.asar|resources\/app\/package\.json)$/], ['CEF', /(^|\/)(libcef\.(dll|so)|Chromium Embedded Framework)$/], ['NW.js', /(^|\/)(nw\.dll|package\.nw|nw\.pak)$/], ['Qt 6', /Qt6Core/], ['Qt 5', /Qt5Core/], ['Unity (IL2CPP)', /(^|\/)GameAssembly\.(dll|so|dylib)$|global-metadata\.dat$/], ['Unity (Mono)', /Assembly-CSharp\.dll$/], ['Unreal Engine', { test: (s: string) => /Engine\/Binaries\/|\.(ucas|utoc)$/.test(s) || endsAfter(s, 'Content/Paks/', '.pak') }], ['Godot', /\.pck$/], ['SDL', /(^|\/)(SDL[23]?\.dll|libSDL[23]?(-[\d.]+)?\.so(\.[\d.]+)?|libSDL[23]?(-[\d.]+)?\.dylib|SDL[23]?\.framework\/)/], ['wxWidgets', /(^|\/)(wx(msw|base|gtk[23]?|osx_cocoa)\d+u?[\w]*\.(dll|so|dylib)|libwx_[\w.-]+\.(so|dylib)(\.[\d.]+)?)$/], ['GTK', /(^|\/)(libgtk-[34](\.so[\d.]*|-0\.dll|\.\d+\.dylib|\.dylib)|gtk-4(-1)?\.dll|libgtk-win32-2\.0-0\.dll)$/], ['LabVIEW', /(^|\/)(lvrt\.dll|lvanlys\.dll|[^/]+\.lvlibp|[^/]+\.vi|[^/]+\.llb)$/], ['Flutter', /flutter_windows\.dll|libflutter(_linux_gtk)?\.so|App\.framework\/App$|data\/app\.so$/], ['.NET (modern)', /\.runtimeconfig\.json$|coreclr\.(dll|so)$|libcoreclr/], ['Java', /(^|\/)(jvm\.dll|libjvm\.so|libjvm\.dylib)$|\.jar$/], ['Python', /(^|\/)(python3\d*\.(dll|so)|libpython3[^/]*|base_library\.zip)$/], ['WebView2 / Tauri', /WebView2Loader\.dll$/], ['GTK', /libgtk-[34]/], ['wxWidgets', /wxmsw|libwx_/], ['SDL', /(^|\/)(SDL[23]?\.dll|libSDL)/], ['MFC', /(^|\/)mfc\d+u?\.dll$/i], ['Delphi / VCL', /\.bpl$/], ['FFmpeg', /avcodec-|libavcodec/], ['OpenSSL', /lib(ssl|crypto)[-.]|ssleay32/], ['SQLite', /sqlite3\.(dll|so)|e_sqlite3/], ['Squirrel (updates)', /(^|\/)(Squirrel|Update)\.exe$/], ['electron-updater', /app-update\.yml$/], ['Sparkle (updates)', /Sparkle\.framework\/|WinSparkle/], ['Inno Setup', /unins\d+\.(exe|dat)$/], ['NSIS', /Uninst(all)?\.exe$/i], ['MSIX / Appx', /AppxManifest\.xml$/], ['Kernel driver', /\.(sys|kext\/)/]];
-  for (const [n, re] of T) { const f = has(re); if (f.length) tech(n, ...f); }
+  const l = files(root), has = (re: { test(s: string): boolean }) => l.filter((f) => re.test(f.path)), out: any = { folder: root, files: l.length, size: l.reduce((a, f) => a + f.size, 0), technologies: [] as string[] }, lim: string[] = walkNote(l, 20000);
+  const found = frameworks(l.map((f) => f.path), (p) => { const f = join(root, p); return statSync(f).size > 600e6 ? null : readFileSync(f); }); out.technologies.push(...techLines(found));
   const cand = l.filter((f) => /\.exe$/i.test(f.path) || /\.app\/Contents\/MacOS\/[^/]+$/.test(f.path) || (!extname(f.path) && f.size > 20000)).sort((a, b) => b.size - a.size), exes = cand.slice(0, 50), bins: any[] = [];
   if (cand.length > 50) lim.push(`${cand.length - 50} smaller executable candidates not examined (the 50 largest are)`);
   let unread = 0;
@@ -155,8 +157,27 @@ function application(root: string): any {
   const dep = has(/\.deps\.json$/)[0];
   if (dep) { try { const j = JSON.parse(readFileSync(join(root, dep.path), 'utf8')); out.dotnet = { target: j.runtimeTarget?.name, packages: cutList(Object.entries(j.libraries ?? {}).filter(([, v]: any) => v.type === 'package').map(([k]) => k), 1000) }; } catch (er: any) { lim.push(`${dep.path} unreadable: ${er.message}`); } }
   if (!out.technologies.length) out.technologies.push('no recognized technology');
-  return { data: out, limits: lim };
+  const next = [...new Set(found.map((t) => t.next).filter(Boolean))] as string[];
+  return { data: out, limits: lim, ...(next.length ? { next } : {}) };
 }
+/** Application in one file: package (APK, IPA, MSIX, JAR…), archive, or a lone executable. */
+function applicationFile(b: Buffer, name: string): any {
+  const id = identify(b, name), lim: string[] = [], ar = OPENS.has(id.type) || id.category === 'archive' ? openArchive(b, id.type, name) : null;
+  if (!ar) { const t = insideBinary(b), f = electronFuses(b); return { data: { file: name, type: id.desc, technologies: t.length ? techLines(t) : ['no recognized technology'], ...(f ? { electron_fuses: f } : {}) }, limits: ['one file only: give the application folder for its libraries, updates and packages'] }; }
+  // Split packages (XAPK, APKS) hold several APKs: their files count as the application's
+  const all = new Map<string, () => Buffer>(); let nested = 0;
+  for (const e of ar.entries) { if (e.dir) continue; all.set(e.path, () => e.read()); if (/\.(apk|ipa|aab|jar|appx|msix)$/i.test(e.path) && e.size < 800e6) { if (nested++ >= 12) continue; try { const q = e.read(), y = openArchive(q, identify(q, e.path).type, e.path); for (const i of y?.entries ?? []) if (!i.dir) all.set(`${e.path}/${i.path}`, () => i.read()); } catch (er: any) { lim.push(`${e.path} unreadable: ${er.message}`); } } }
+  if (nested > 12) lim.push(`${nested - 12} more nested packages not opened (the first 12 are)`);
+  const paths = [...all.keys()], found = frameworks(paths, (p) => all.get(p)!()), main = paths.filter((p) => /(^|\/)([^/]+)\.app\/(Contents\/MacOS\/)?[^/]+$/.test(p) && basename(p) === (p.match(/([^/]+)\.app\//)?.[1] ?? '')).concat(paths.filter((p) => /\.exe$/i.test(p))).slice(0, 4);
+  for (const p of main) try { for (const t of insideBinary(all.get(p)!())) if (!found.some((q) => q.name === t.name)) found.push({ ...t, evidence: [`${p}: ${t.evidence[0]}`] }); } catch (er: any) { lim.push(`${p} unreadable: ${er.message}`); }
+  const dex = paths.filter((p) => /\.(dex|vdex)$/.test(p)), code: Buffer[] = []; for (const p of dex) { try { code.push(all.get(p)!()); } catch (er: any) { lim.push(`${p} unreadable: ${er.message}`); } }
+  const cls = new Set(paths.filter((p) => p.endsWith('.class')).map((p) => p.slice(0, p.lastIndexOf('/')))), lib = sdks((pre) => code.some((d) => d.includes(`L${pre}/`)) || [...cls].some((k) => k === pre || k.startsWith(`${pre}/`) || k.includes(`/${pre}/`))), abi = [...new Set(paths.map((p) => p.match(/(?:^|\/)lib\/([\w-]+)\/[^/]+\.so$/)?.[1]).filter(Boolean))], native = paths.filter((p) => /\.(so|dylib|dll)$/.test(p) || /\.framework\/([^/]+)$/.test(p) && basename(p) === p.match(/([^/]+)\.framework\//)?.[1]);
+  const by: Record<string, string[]> = {}; for (const s of lib) (by[s.kind] ??= []).push(`${s.name} (${s.package})`);
+  if (native.length > 200) lim.push(`${plural(native.length, 'native library', 'native libraries')}: the first 200 are listed`);
+  const next = [...new Set([...(['apk', 'aab'].includes(id.type) ? ['android'] : id.type === 'ipa' ? ['ios'] : []), ...found.map((t) => t.next)].filter(Boolean))] as string[];
+  return { data: { file: name, type: id.desc, files: paths.length, technologies: found.length ? techLines(found) : ['no recognized technology'], ...(lib.length ? { libraries: by } : {}), ...(abi.length ? { processors: abi } : {}), ...(native.length ? { native_libraries: native.slice(0, 200) } : {}) }, limits: lim, next };
+}
+const OPENS = new Set('apk aab apks xapk ipa hap ohpkg jar war aar appx msix nupkg vsix crx xpi deb rpm snap appimage dmg'.split(' '));
 
 // ---------- Packages ----------
 const yaml1 = (s: string, k: string) => s.match(new RegExp(`^${k}:\\s*["']?([^"'\\n]+)`, 'm'))?.[1].trim();
@@ -235,6 +256,7 @@ function exposureOf(name: string, b: Buffer, x: any | null, notes?: string[]): a
   const t = b.toString('latin1', 0, Math.min(b.length, 64e6));
   if (b.length > 64e6) notes?.push(`${name}: only the first 64 MB were searched for text traces`);
   if (/-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----/.test(t) && !/openssl|-----BEGIN PRIVATE KEY-----.{0,4}\0/.test(t.slice(0, 200))) { const m = t.match(/-----BEGIN [A-Z ]*PRIVATE KEY-----\r?\n[A-Za-z0-9+/=\r\n]{60,}/); if (m) add('high', 'embedded private key (PEM)'); }
+  if (!MEDIA.test(bn)) for (const q of findSecrets(scanStrings(b.length > 64e6 ? b.subarray(0, 64e6) : b, { min: 8 }).map((w) => ({ text: w.text, where: '0x' + w.off.toString(16) })))) if (!/private key/i.test(q.kind)) add(/Google API|Firebase/i.test(q.kind) ? 'medium' : 'high', `secret: ${q.kind}`, `${q.value}${q.position ? ` at ${q.position}` : ''}`);
   const users = new Map<string, string>();
   for (const m of t.matchAll(PATHS)) { const u = m[1] ?? m[2]; if (/^(runner|runneradmin|root|user|build|builder|circleci|vsts|vagrant|Public|Default|ubuntu|linuxbrew|travis|jenkins|shared)$/i.test(u)) continue; if (!users.has(u)) { if (users.size >= 100) { notes?.push(`${name}: more than 100 user names, the first 100 are listed`); break; } users.set(u, cutText(m[0], 200)); } }
   for (const [u, p] of users) add('low', `user name of the build machine: ${u}`, p);
@@ -256,8 +278,8 @@ function exposureOf(name: string, b: Buffer, x: any | null, notes?: string[]): a
 const URLRE = /\b(?:https?|wss?|ftp):\/\/[A-Za-z0-9._~:/?#[\]@!$&'()*+,;=%-]{4,300}/g, PATHRE = /(?<=["'`\s(]|^)\/(?:api|v\d+|rest|graphql|auth|oauth2?|rpc|services?|admin|user|account|upload|download|ws)\b[A-Za-z0-9._~/{}:$?=&%-]{0,160}/g;
 
 export const appTools: Tool[] = [
-  { name: 'app', group: 'format', title: 'Installed application', core: true, desc: 'Application folder (Windows, macOS, Linux) or ASAR archive: technologies (Electron, Qt, Unity, .NET, Flutter…), executables, updates, macOS/MSIX package; Electron: fuses, IPC channels, window preferences, exposed APIs.', input: { path: t.str('folder or file (otherwise: the target)'), target: TARGET },
-    run: (a, c) => { const p = a.path ? c.session.path(a.path) : c.target().path; if (existsSync(p) && statSync(p).isDirectory()) return application(p); const b = a.path ? readFileSync(p) : c.target().data; if (/\.asar$/i.test(p) || identify(b, basename(p)).type === 'asar') return { data: asarReport(b) }; const f = electronFuses(b); return { data: { file: basename(p), type: identify(b, basename(p)).desc, electron_fuses: f ?? 'sentinel missing', advice: 'give the application folder for the full analysis' } }; } },
+  { name: 'app', group: 'format', title: 'Application', core: true, desc: 'What an application is made with: folder (Windows, macOS, Linux), APK, IPA, MSIX, JAR, AppImage, ASAR or lone executable. About 120 engines, frameworks and runtimes with their version and the files that prove it (Electron, Flutter, React Native, Unity, Unreal, Godot, Qt, .NET…), 150 libraries recognized by their classes (measurement, advertising, payment, network…), executables, updates, macOS/MSIX package; Electron: fuses, IPC channels, window preferences, exposed APIs.', input: { path: t.str('folder or file (otherwise: the target)'), target: TARGET },
+    run: (a, c) => { const p = a.path ? c.session.path(a.path) : c.target().path; if (existsSync(p) && statSync(p).isDirectory()) return application(p); const b = a.path ? readFileSync(p) : c.target().data; if (/\.asar$/i.test(p) || identify(b, basename(p)).type === 'asar') return { data: asarReport(b) }; return applicationFile(b, basename(p)); } },
   { name: 'package', group: 'format', title: 'Software package', desc: 'Metadata of a package (npm, NuGet, wheel/sdist, crate, gem, Alpine apk, JAR/Maven, browser extension, conda) or of a lone manifest (pom.xml, Gradle .module, package.json, Cargo, go.mod, pyproject, lock files, CycloneDX, SPDX…): identity, dependencies, install scripts, native code, permissions. In detail, without installing or running anything: .deb package (relations analyzed, maintainer scripts and their notable commands, conffiles, each file checked against md5sums, setuid); VS Code .vsix extension (identities and mismatches, resolved entry points, immediate activation flagged, contributions, native code and scripts hashed, signature files); OCI image as an archive or a folder (path=) and docker save (index, manifests, configuration: user, variables, commands, ports, history; each blob checked against its hash; root, apparent secrets and “curl | sh” flagged); macOS installer package .pkg (Distribution and its JavaScript checks, each component: identifier, location, pre- and post-install scripts hashed and their actions worth examining, content, bill of materials; xar table hash and RSA signature verified, certificate chain).', input: { target: TARGET, path: t.str('folder of an OCI image (oci-layout, index.json, blobs/)'), env_values: t.bool('show the values of an image\'s environment variables (otherwise only the names)', { def: true }) }, run: (a, c) => { if (a.path) { const root = c.session.path(a.path); if (!existsSync(join(root, 'index.json'))) throw new InputError(`“${root}” is not an OCI layout (index.json missing).`); return { data: ociReport(ociFromDir(root), { envValues: a.env_values }) }; } const x = c.target(); return { data: packageInfo(x.data, x.name, x.ident.type) }; } },
   { name: 'deps', group: 'data', title: 'Native dependencies', desc: 'Library tree of a PE, ELF or Mach-O, resolved as the loader would (folder, RUNPATH/$ORIGIN, @rpath, system); flags the missing ones.', input: { target: TARGET, depth: t.int('levels', { def: 3, min: 1, max: 8 }), roots: t.strs('extra folders to search (root of a system, Frameworks…)') },
     run: (a, c) => {
@@ -276,10 +298,10 @@ export const appTools: Tool[] = [
       const out = tree(first, root, 1);
       return { data: { format: first.kind, bits: first.bits, rpath: first.rpath.length ? first.rpath : undefined, not_found: [...missing], total: seen.size, tree: out } };
     } },
-  { name: 'exposure', group: 'security', title: 'Traces in a shipped build', desc: 'What a shipped file or folder reveals and should better be removed before release: symbols and source maps, paths and user names, keys, .env/.git files, internal addresses, missing protections.', input: { target: TARGET, path: t.str('folder or file (otherwise: the target)'), max: t.int('maximum number of files', { def: 2000 }) }, slow: true,
+  { name: 'exposure', group: 'security', title: 'Traces in a shipped build', desc: 'What a shipped file, package (APK, IPA, JAR, MSIX, ZIP…) or folder reveals and should better be removed before release: symbols and source maps, paths and user names, keys, .env/.git files, internal addresses, missing protections.', input: { target: TARGET, path: t.str('folder or file (otherwise: the target)'), max: t.int('maximum number of files', { def: 2000 }) }, slow: true,
     run: async (a, c: Ctx) => {
       const p = a.path ? c.session.path(a.path) : c.target().path, dir = existsSync(p) && statSync(p).isDirectory(), walked = dir ? files(p, a.max) : null, list = walked ? walked.slice(0, a.max) : [{ path: basename(p), size: 0 }], out: any[] = [], notes: string[] = [];
-      let n = 0, big = 0, unread = 0, natSkip = 0;
+      let n = 0, big = 0, unread = 0, natSkip = 0; const left = newLeft();
       for (const f of list) {
         if (c.signal.aborted) throw new Error('Cancelled');
         if ((++n & 31) === 0) { c.progress(n, list.length, f.path); await new Promise((r) => setImmediate(r)); }
@@ -293,43 +315,43 @@ export const appTools: Tool[] = [
         if (nat && out.length >= 5000) natSkip++;
         else if (nat) { try { tx = c.session.get(full); } catch (e: any) { notes.push(`${f.path}: not opened as a binary (${e.message})`); } }
         out.push(...exposureOf(f.path, b, tx, notes));
+        for (const e of contents(b, basename(f.path), left, { maxFiles: a.max, containers: true, signal: c.signal })) { const d = e.data, at = `${f.path}/${e.path}`, en = isPe(d) || isElf(d) || isMacho(d) || isFat(d); let y: any = null; if (en && out.length < 5000) try { y = c.session.add(`${full}/${e.path}`, d, {}, true); } catch { /* read as bytes */ } out.push(...exposureOf(at, d, y, notes)); if (y) c.session.close(y.id); if ((left.files & 63) === 0) { c.progress(left.files, 0, at); await new Promise((r) => setImmediate(r)); } }
         if (nat && dir) { const q = [...c.session.targets.values()].find((z) => z.path === full); if (q) c.session.close(q.id); }
       }
       const g = ['high', 'medium', 'low'];
       out.sort((x, y) => g.indexOf(x.severity) - g.indexOf(y.severity));
       const over = !walked ? [] : walked.capped ? [`more than ${plural(a.max, 'file')} in the folder: the first ${a.max} were examined (raise “max”)`] : walked.length > a.max ? [`${plural(walked.length - a.max, 'file')} beyond the first ${a.max} not examined (raise “max”)`] : [];
-      return { data: { files_examined: n - big - unread, findings: out.length, by_severity: Object.fromEntries(g.map((k) => [k, out.filter((q) => q.severity === k).length])), list: out.slice(0, 400) }, limits: [...over, ...(walked?.unreadable ? [`${plural(walked.unreadable, 'folder')} or files unreadable`] : []), ...(big ? [`${plural(big, 'file')} over 400 MB not examined`] : []), ...(unread ? [`${plural(unread, 'file')} unreadable`] : []), ...(natSkip ? [`${natSkip} binaries not checked for protections (over 5,000 findings already)`] : []), ...notes, ...(out.length > 400 ? [`${plural(out.length, 'finding')}: the first 400 are listed, by severity`] : [])] };
+      return { data: { files_examined: n + left.files - big - unread, findings: out.length, by_severity: Object.fromEntries(g.map((k) => [k, out.filter((q) => q.severity === k).length])), list: out.slice(0, 400) }, limits: [...over, ...(walked?.unreadable ? [`${plural(walked.unreadable, 'folder')} or files unreadable`] : []), ...(big ? [`${plural(big, 'file')} over 400 MB not examined`] : []), ...(unread ? [`${plural(unread, 'file')} unreadable`] : []), ...leftNotes(left), ...(natSkip ? [`${natSkip} binaries not checked for protections (over 5,000 findings already)`] : []), ...notes, ...(out.length > 400 ? [`${plural(out.length, 'finding')}: the first 400 are listed, by severity`] : [])] };
     } },
   { name: 'appgraph', group: 'workflow', title: 'Application graph', desc: 'Overview as a Mermaid graph: Android components and JNI libraries, iOS extensions and frameworks, .NET references, Java packages, JavaScript modules, native libraries, UEFI services.', input: { target: TARGET, limit: t.int('nodes', { def: 80 }) },
     run: async (a, c) => {
-      const x = c.target(), ty = x.ident.type, E: [string, string, string?][] = [], cls = new Map<string, string>(), id = new Map<string, string>(), N = (s: string) => { let k = id.get(s); if (!k) { k = `n${id.size}`; id.set(s, k); } return k; }, sh = (s: string) => s.split('.').pop()!;
+      const x = c.target(), ty = x.ident.type, E: [string, string, string?][] = [], id = new Map<string, string>(), label = (l: any): string => (typeof l === 'string' ? l : String(l?.name ?? l?.library ?? l?.extension ?? l?.module ?? l?.lib ?? l?.path ?? l?.id ?? JSON.stringify(l))).replace(/^.*\/([^/]+\.(?:framework|appex|dylib))(?:\/.*)?$/, '$1'), many = (l: any): string[] => (Array.isArray(l) ? l.map(label) : typeof l === 'string' ? l.split(/\s*,\s*/).filter(Boolean) : []), N = (s: string) => { let k = id.get(s); if (!k) { k = `n${id.size}`; id.set(s, k); } return k; }, sh = (s: string) => s.split('.').pop()!;
       const me = x.name;
       if (['apk', 'aab'].includes(ty)) {
         const d = await c.call('android', { target: x.id }); const G: any = d.components ?? {};
         for (const [k, l] of Object.entries(G) as [string, any[]][]) for (const q of Array.isArray(l) ? l : []) { const n = `${sh(q.name)}${q.exported ? ' (exported)' : ''}`; E.push([d.label ?? me, n, k]); for (const act of q.actions ?? []) E.push([act, n, 'triggers']); }
         const j: any = await c.call('android', { target: x.id, view: 'jni', limit: 100 }).catch(() => null); const libs = Array.isArray(j) ? j : j?.libraries ?? j?.libs ?? [];
         for (const l of Array.isArray(libs) ? libs : []) E.push([d.label ?? me, String(l.library ?? l.lib ?? l.name ?? l), 'JNI']);
-      } else if (ty === 'ipa') { const d = await c.call('ios', { target: x.id }), f: any = await c.call('ios', { target: x.id, view: 'frameworks' }).catch(() => []), e: any = await c.call('ios', { target: x.id, view: 'extensions' }).catch(() => []); for (const l of Array.isArray(f) ? f : f.embedded ?? f.libraries ?? []) E.push([d.name, String(l.name ?? l), 'framework']); for (const l of Array.isArray(e) ? e : []) E.push([d.name, String(l.name ?? l), 'extension']); for (const s of d.url_schemes ?? []) E.push([`${s}://`, d.name, 'opens']); }
-      else if (ty === 'dotnet') { const r: any = await c.call('dotnet', { target: x.id, view: 'references', limit: 200_000 }); for (const l of Array.isArray(r) ? r : r.references ?? []) E.push([me, String(l.name ?? l), 'reference']); const q: any = await c.call('dotnet', { target: x.id, view: 'pinvoke', limit: 200_000 }).catch(() => []); for (const d of new Set((Array.isArray(q) ? q : []).map((z: any) => z.module ?? z.library ?? z.dll).filter(Boolean))) E.push([me, String(d), 'P/Invoke']); }
+      } else if (ty === 'ipa') { const d = await c.call('ios', { target: x.id }), f: any = await c.call('ios', { target: x.id, view: 'frameworks' }).catch(() => []), e: any = await c.call('ios', { target: x.id, view: 'extensions' }).catch(() => []); for (const l of Array.isArray(f) ? f : f.embedded ?? f.libraries ?? []) E.push([d.name, label(l), 'framework']); for (const l of Array.isArray(e) ? e : []) E.push([d.name, label(l), 'extension']); for (const s of d.url_schemes ?? []) E.push([`${s}://`, d.name, 'opens']); }
+      else if (ty === 'dotnet') { const r: any = await c.call('dotnet', { target: x.id, view: 'references', limit: 200_000 }); for (const l of Array.isArray(r) ? r : r.references ?? []) E.push([me, label(l), 'reference']); const q: any = await c.call('dotnet', { target: x.id, view: 'pinvoke', limit: 200_000 }).catch(() => []); for (const d of new Set((Array.isArray(q) ? q : []).map((z: any) => z.module ?? z.library ?? z.dll).filter(Boolean))) E.push([me, String(d), 'P/Invoke']); }
       else if (['jar', 'war', 'aar', 'class'].includes(ty)) { const r: any = await c.call('java', { target: x.id, view: 'classes', limit: 200_000 }); const ps = new Map<string, number>(); for (const k of Array.isArray(r) ? r : []) { const s = String(k.name ?? k.class ?? k), q = s.includes('.') ? s.slice(0, s.lastIndexOf('.')) : '(default)'; ps.set(q, (ps.get(q) ?? 0) + 1); } for (const [q, n] of [...ps].sort((m, o) => o[1] - m[1])) E.push([me, `${q} (${n})`]); }
-      else if (ty === 'js' || ty === 'ts') { const r: any = await c.call('js', { target: x.id, view: 'modules', limit: 200_000 }); for (const m of Array.isArray(r) ? r : r.modules ?? []) for (const d of m.deps ?? m.dependencies ?? []) E.push([String(m.name ?? m.id), String(d)]); if (!E.length) { const an: any = await c.call('js', { target: x.id }); for (const i of [...(an.imports ?? []), ...(an.modules ?? [])]) E.push([me, String(i), 'import']); } }
+      else if (ty === 'js' || ty === 'ts') { const r: any = await c.call('js', { target: x.id, view: 'modules', limit: 200_000 }); for (const m of Array.isArray(r) ? r : r.modules ?? []) for (const d of many(m.deps ?? m.dependencies)) E.push([label(m) || me, d]); if (!E.length) { const an: any = await c.call('js', { target: x.id }); for (const i of [...many(an.imports), ...many(an.modules)]) E.push([me, i, 'import']); } }
       else if (ty === 'wasm') { const r: any = await c.call('wasm', { target: x.id, view: 'imports', limit: 200_000 }); for (const i of Array.isArray(r) ? r : []) E.push([`${i.module}`, me, i.name]); }
       else if (x.isNative) { const p = x.program, by = new Map<string, number>(); for (const m of p.imports) by.set(m.lib || '(no library)', (by.get(m.lib || '(no library)') ?? 0) + 1); for (const [l, n] of [...by].sort((m, o) => o[1] - m[1])) E.push([me, l, `${n} function${n === 1 ? '' : 's'}`]); for (const e of p.exports) E.push([e.name, me, 'export']); }
       else throw new InputError(`No graph for this kind of target (${x.ident.desc}).`);
       const seen = new Set<string>(), L: string[] = [];
       for (const [s, d, l] of E) { const k = `${s}|${d}|${l ?? ''}`; if (seen.has(k)) continue; seen.add(k); if (L.length < a.limit) L.push(`  ${N(s)} -->${l ? `|${l.replace(/[|"]/g, ' ')}|` : ''} ${N(d)}`); }
-      void cls;
+      if (!L.length) return { text: `graph LR\n  n0["${me}"]`, limits: ['no link found: this target names no component, library or module it depends on'] };
       const lab = (s: string) => { const q = s.replace(/"/g, '’'); return q.length > 70 ? `${q.slice(0, 69)}…` : q; };
       return { text: `graph LR\n${[...id].map(([s, k]) => `  ${k}["${lab(s)}"]`).join('\n')}\n${L.join('\n')}`, limits: seen.size > L.length ? [`${seen.size} distinct links: the first ${L.length} are drawn (raise “limit”)`] : [] };
     } },
   { name: 'endpoints', group: 'network', title: 'Endpoints', desc: 'Addresses, hosts and API paths found in the target (any format, archives included); with a HAR capture, compares what is planned with what was observed.', input: { target: TARGET, filter: t.str('regex'), capture: t.str('HAR file to compare'), limit: t.int('count', { def: 200 }) },
     run: (a, c) => {
       const x = c.target(), f = rx(a.filter), urls = new Map<string, Set<string>>(), paths = new Set<string>(), eat = (s: string, where: string) => { for (const m of s.matchAll(URLRE)) { const u = m[0].replace(/(?<![.,;:)\]}'"])[.,;:)\]}'"]+$/, ''); if (!/^https?:\/\/(?:www\.)?(?:w3\.org|schemas\.|xmlns\.|xml\.org|purl\.org)/.test(u)) urls.set(u, (urls.get(u) ?? new Set()).add(where)); } for (const m of s.matchAll(PATHRE)) paths.add(m[0]); };
-      const ar = x.ident.category === 'archive' || ['apk', 'aab', 'ipa', 'jar', 'war', 'asar', 'nupkg', 'vsix', 'crx', 'xpi'].includes(x.ident.type) ? openArchive(x.data, x.ident.type, x.name) : null;
-      const lim: string[] = [];
-      if (ar) { let tot = 0, media = 0, big = 0, over = 0, bad = 0; for (const e of ar.entries) { if (e.dir) continue; if (/\.(png|jpe?g|webp|gif|mp[34]|ttf|otf|woff2?|ogg|wav)$/i.test(e.path)) { media++; continue; } if (e.size > 60e6) { big++; continue; } if (tot > 800e6) { over++; continue; } try { const d = e.read(); tot += d.length; for (const s of scanStrings(d, { min: 6 })) eat(s.text, e.path); } catch { bad++; } }
-        if (media) lim.push(`${media} image, audio and font entries not searched`); if (big) lim.push(`${plural(big, 'entry', 'entries')} over 60 MB not searched`); if (over) lim.push(`${plural(over, 'entry', 'entries')} not searched: 800 MB already read`); if (bad) lim.push(`${plural(bad, 'entry', 'entries')} unreadable`); }
-      else for (const s of x.isNative ? x.strings.list : scanStrings(x.data, { min: 6 })) eat(s.text, x.name);
+      const ar = isBox(x), left = newLeft();
+      if (!ar) for (const s of x.isNative ? x.strings.list : scanStrings(x.data, { min: 6 })) eat(s.text, x.name);
+      for (const p of piecesOf(x, left, { skip: MEDIA, signal: c.signal })) { c.progress(left.files, 0, p.path); for (const s of scanStrings(p.data, { min: 6 })) eat(s.text, p.path); }
+      const lim = leftNotes(left);
       let list = [...urls].filter(([u]) => !f || f.test(u));
       const host = (u: string) => { try { return new URL(u).host; } catch { return ''; } }, hosts = new Map<string, number>(), pl = [...paths].filter((p) => !f || f.test(p));
       for (const [u] of list) { const h = host(u); if (h) hosts.set(h, (hosts.get(h) ?? 0) + 1); }
@@ -339,6 +361,7 @@ export const appTools: Tool[] = [
         out.comparison = { observed_requests: seen.length, common_hosts: [...hosts.keys()].filter((h) => sh.has(h)), hosts_never_observed: cutList([...hosts.keys()].filter((h) => !sh.has(h)), 100), hosts_not_in_code: [...sh].filter((h) => !hosts.has(h)), paths_observed_and_expected: cutList([...paths].filter((p) => seen.some((u) => u.includes(p))), 100) };
         void harSummary;
       }
+      if (!list.length && !pl.length) return { data: { result: `no address, host or API path${f ? ' matches this filter' : ' found'}`, searched: ar ? plural(left.files, 'file') : `${x.data.length} bytes`, ...(a.capture ? { comparison: out.comparison } : {}) }, limits: lim, next: ['strings', 'iocs'] };
       return { data: out, limits: [...lim, ...(list.length > a.limit ? [`${plural(list.length, 'address', 'addresses')}: the first ${a.limit} are listed (raise “limit”)`] : []), ...(pl.length > a.limit ? [`${pl.length} API paths: the first ${a.limit} are listed (raise “limit”)`] : [])] };
     } },
 ];

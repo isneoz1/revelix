@@ -18,6 +18,8 @@ import { openArchive } from '../archive/archive.ts';
 import { writeNew } from '../util/write.ts';
 import { walkDir, walkLimits } from '../util/files.ts';
 import { cutList, plural } from '../util/cut.ts';
+import { contents, openCarrier, newLeft, leftNotes, type Left } from '../archive/contents.ts';
+import { isBox, piecesOf, MEDIA } from './inside.ts';
 
 /** Text of a script: UTF-16 (with or without BOM), UTF-8, otherwise latin1. */
 function scriptText(b: Buffer): string {
@@ -97,6 +99,15 @@ function* fileStrings(path: string, rel: string, fail: (why: string) => void): G
     }
   } finally { closeSync(fd); }
 }
+/** Files held by a file of the folder, when it is a package, an archive or an installer. */
+function* carried(path: string, rel: string, left: Left, hidden: boolean, notes: string[], signal: AbortSignal): Generator<Source> {
+  let b: Buffer;
+  try { if (statSync(path).size > 1 << 30) return; b = readFileSync(path); } catch { return; }
+  const id = identify(b, basename(path));
+  let opened;
+  try { opened = openCarrier(b, id, basename(path)); } catch (e: any) { left.bad.push(`${rel} (${e.message})`); return; }
+  if (opened) for (const p of contents(b, basename(path), left, { ident: id, opened, skip: MEDIA, signal })) yield* bufferSources(p.data, p.ident.type, `${rel}/${p.path}`, hidden, notes);
+}
 const SCRIPTS = /^(?:powershell|batch|vbs|vbe|js|jse|hta|wsf|shell|python|text)$/;
 /** Readable text hidden in a Base64 block: UTF-8, UTF-16 (PowerShell -EncodedCommand) or compressed stream. */
 function base64Text(s: string): { text: string; how: string } | null {
@@ -111,8 +122,10 @@ function base64Text(s: string): { text: string; how: string } | null {
  * Texts to search: strings (any encoding); with `hidden`, strings masked by XOR, built on the stack, encoded in
  * Base64 (UTF-8, UTF-16, compressed), and, for a script, the deobfuscated script with each of its layers.
  */
-function* sources(x: Target, hidden: boolean, notes: string[]): Generator<Source> {
+function* sources(x: Target, hidden: boolean, notes: string[], left: Left, signal?: AbortSignal): Generator<Source> {
   const native = x.isNative;
+  // Package, archive, installer: every file inside, at its own position
+  if (native || isBox(x)) { for (const p of piecesOf(x, left, { skip: MEDIA, signal })) yield* bufferSources(p.data, p.ident.type, p.path, hidden, notes); if (!native) return; }
   const list = native ? x.strings.list : scanStrings(x.data, { min: 6, utf16: true, utf32: true, max: 10_000_000 });
   if (list.length >= 10_000_000) notes.push('10 million strings read at most: the end of the file was not scanned');
   const fmt = native ? (n: number) => x.program.fmt(n) : (n: number) => '0x' + n.toString(16);
@@ -147,6 +160,17 @@ function* sources(x: Target, hidden: boolean, notes: string[]): Generator<Source
       if ((p.arch.cpu === 'x86' || p.arch.cpu === 'x64') && x.data.length < 64 << 20) for (const f of x.analysis.list) { if (f.isImport) continue; for (const s of stackStrings(p, f, 6)) yield { text: s.text, where: `${p.fmt(s.at)} (stack)` }; }
     } catch { /* analysis impossible: keep the rest */ }
   }
+}
+/** Texts of one content: its strings, its Base64 blocks and, for a script, its deobfuscated layers. */
+function* bufferSources(b: Buffer, type: string, path: string, hidden: boolean, notes: string[]): Generator<Source> {
+  const fmt = (n: number) => `${path}:0x${n.toString(16)}`;
+  for (const s of scanStrings(b, { min: 6, utf16: true, max: 10_000_000 })) {
+    yield* windows(s.text, s.off, fmt, SCALE[s.enc] ?? 1, fmt(s.off));
+    if (hidden) for (const m of s.text.matchAll(/[A-Za-z0-9+/]{16,}={0,2}/g)) { if (m[0].length % 4) continue; const t = base64Text(m[0]); if (t) { const w = `${fmt(s.off)} (${t.how})`; yield* windows(t.text, s.off, () => w, 0, w); } }
+  }
+  if (!hidden) return;
+  if (SCRIPTS.test(type) && b.length < 4 << 20) { try { const r = deobfuscate(scriptText(b)); if (r.layers.length) { const w = `${path} (deobfuscated)`; yield* windows(r.text, 0, () => w, 0, w, true); for (const q of r.layers) yield* windows(q.text, 0, () => w, 0, w, true); } } catch { /* unreadable script: the strings are enough */ } }
+  if (/^(pe|elf|macho|dotnet)$/.test(type) && b.length < 64 << 20) { const xs = xorSearch(b, { min: 6, max: 5000 }); if (xs.length >= 5000) notes.push(`${path}: 5,000 XOR-masked texts examined at most`); for (const h of xs) { const w = `${fmt(h.off)} (${h.method} 0x${h.key.toString(16).padStart(2, '0')})`; yield* windows(h.text, h.off, () => w, 0, w); } }
 }
 const TYPES = ['url', 'domain', 'ipv4', 'ipv6', 'email', 'registry', 'path', 'named_object', 'named_pipe', 'user_agent', 'bitcoin', 'ethereum', 'monero', 'hash', 'cve'];
 
@@ -240,16 +264,18 @@ export const transformTools: Tool[] = [
         if (!existsSync(root) || !statSync(root).isDirectory()) throw new InputError(`Folder not found: ${root}`);
         const w = walkDir(root, a.max), list = w.files;
         let read = 0;
-        const failed: string[] = [];
-        found = extractIocs((function* () { for (let i = 0; i < list.length; i++) { if (c.signal.aborted) return; c.progress(i, list.length, relative(root, list[i])); yield* fileStrings(list[i], relative(root, list[i]) || basename(list[i]), (why) => failed.push(why)); read++; } })(), { priv: a.private, benign: a.benign });
-        capNotes.push(...walkLimits(w, a.max), ...(failed.length ? [`${plural(failed.length, 'file')} unreadable or partly read: ${failed.join(', ')}`] : []), ...(read < list.length ? [`analysis stopped before the end: ${plural(list.length - read, 'file')} out of ${list.length} not read`] : []));
+        const failed: string[] = [], left = newLeft();
+        found = extractIocs((function* () { for (let i = 0; i < list.length; i++) { if (c.signal.aborted) return; c.progress(i, list.length, relative(root, list[i])); const rel = relative(root, list[i]) || basename(list[i]); yield* fileStrings(list[i], rel, (why) => failed.push(why)); yield* carried(list[i], rel, left, a.hidden, capNotes, c.signal); read++; } })(), { priv: a.private, benign: a.benign });
+        capNotes.push(...leftNotes(left), ...walkLimits(w, a.max), ...(failed.length ? [`${plural(failed.length, 'file')} unreadable or partly read: ${failed.join(', ')}`] : []), ...(read < list.length ? [`analysis stopped before the end: ${plural(list.length - read, 'file')} out of ${list.length} not read`] : []));
         // Folder name only: a shared export does not show the machine's paths
         name = basename(root) || root; sha = '-';
       } else {
         const x = c.target();
         name = x.name; sha = x.sha256;
         file = { name: x.name, md5: x.hashes.md5, sha1: x.hashes.sha1, sha256: x.sha256, ...(x.isNative && x.program.pe?.imphash ? { imphash: x.program.pe.imphash } : {}) };
-        found = extractIocs(sources(x, a.hidden, capNotes), { priv: a.private, benign: a.benign });
+        const left = newLeft();
+        found = extractIocs(sources(x, a.hidden, capNotes, left, c.signal), { priv: a.private, benign: a.benign });
+        capNotes.push(...leftNotes(left));
       }
       let list = found.iocs.filter((q) => !keep || keep.has(q.type));
       list.sort((m, n) => TYPES.indexOf(m.type) - TYPES.indexOf(n.type) || n.count - m.count || m.value.localeCompare(n.value));

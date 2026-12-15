@@ -17,6 +17,7 @@ import { isK8sAudit } from './auditlog.ts';
 import { plural } from '../util/cut.ts';
 import { pickleOps } from './pickleops.ts';
 import { binaryModelKind, protoKind, textModelKind } from './modelkind.ts';
+import { kernelKind } from './linuxkind.ts';
 
 export type Category = 'native' | 'managed' | 'mobile' | 'archive' | 'firmware' | 'filesystem' | 'document' | 'image' | 'audio' | 'video' | 'font' | 'script' | 'web' | 'data' | 'network' | 'crypto' | 'model' | 'game' | 'debug' | 'text' | 'unknown';
 export interface Ident { type: string; category: Category; desc: string; mime?: string }
@@ -95,6 +96,8 @@ function identifyRaw(b: Uint8Array, name: string): Ident {
   if (isSquash(b)) return { type: 'squashfs', category: 'filesystem', desc: 'SquashFS' };
   if (b.length > 200 && b[128] === 0x44 && b[129] === 0x49 && b[130] === 0x43 && b[131] === 0x4d) return { type: 'dicom', category: 'data', desc: 'DICOM image' };
   if (!b.length) return { type: 'empty', category: 'unknown', desc: 'Empty file' };
+  // A kernel with an EFI stub is also a PE: the kernel comes first
+  { const k = kernelKind(Buffer.from(b.buffer, b.byteOffset, b.length)); if (k && !k.kind.startsWith('U-Boot')) return { type: 'linux', category: 'firmware', desc: `Linux kernel${k.release ? ` ${k.release}` : ''}, ${k.kind}${/^(x86|ARM|RISC)/.test(k.kind) ? '' : `, ${k.arch}`}` }; }
   if (isPe(b)) {
     const bin = new Bin(b), pe = bin.u32(0x3c), opt = pe + 24, is64 = bin.u16(opt) === 0x20b, clr = opt + (is64 ? 112 : 96) + 14 * 8, sub = bin.u16(opt + 68), ch = bin.u16(pe + 22);
     const nd = bin.u32(opt + (is64 ? 108 : 92));
@@ -113,6 +116,8 @@ function identifyRaw(b: Uint8Array, name: string): Ident {
   if (isMacho(b)) return { type: 'macho', category: 'native', desc: 'Mach-O' };
   // Python
   if (b.length > 16 && b[2] === 0x0d && b[3] === 0x0a) { const v = pythonVersion(b[0] | (b[1] << 8)); if (v) return { type: 'pyc', category: 'managed', desc: `Python ${v} bytecode` }; }
+  // V8 code cache: 0xC0DExxxx, then a length that, with its header, gives the size of the file
+  if (b.length >= 32 && b[2] === 0xde && b[3] === 0xc0 && b[1] < 0x40) { const dv = new DataView(b.buffer, b.byteOffset), fits = [[20, 32], [16, 24], [16, 28], [20, 24], [24, 32], [24, 40], [12, 20]].some(([at, h]) => dv.getUint32(at, true) + h === b.length); if (fits || /^(jsc|cache|bin)$/.test(ext)) return { type: 'v8cache', category: 'script', desc: 'JavaScript compiled by V8 (code cache, bytenode .jsc)' }; }
   // Dart / Android specific
   if (b.length > 8 && b[0] === 0x64 && b[1] === 0x65 && b[2] === 0x78 && b[3] === 0x0a) return { type: 'dex', category: 'mobile', desc: `Dalvik DEX ${String.fromCharCode(b[4], b[5], b[6])}` };
   // ASAR: Pickle header
@@ -157,6 +162,7 @@ function identifyRaw(b: Uint8Array, name: string): Ident {
     if (s.type === 'gzip' && b[2] !== 8) continue;
     if (s.type === 'pyc' ) return { type: 'pyc', category: 'managed', desc: s.desc };
     if (s.type === 'uefi' && s.off === 40 && b.length < 72) continue;
+    if (s.type === 'gzip' && ext === 'har') return { type: 'ohpkg', category: 'mobile', desc: 'HarmonyOS library package (HAR)' };
     return { type: s.type, category: s.category, desc: s.desc, mime: s.mime };
   }
   if (isBigObj(b) || (isCoffObject(b) && (/^(obj|o|lib)$/.test(ext) || coffSane(b)))) return { type: 'coff', category: 'native', desc: 'COFF object' };
@@ -254,6 +260,7 @@ function textKind(b: Uint8Array, ext: string): Ident {
     return T('json', 'JSON', 'data');
   }
   if (/^Incident Identifier:|^Process:\s+\S+ \[\d+\]/m.test(t)) return T('crash', 'Crash report', 'debug');
+  if (/^(?:[0-9a-f]{8}(?:[0-9a-f]{8})? [A-Za-z?] \S+(?:\t\[\w+\])?\r?\n){3}/.test(t)) return T('text', 'List of symbols (System.map, kallsyms, nm)', 'debug');
   if (/^(WEBVTT|#EXTM3U)/.test(t)) return T('playlist', 'Playlist', 'data');
   if (/^Windows Registry Editor|^REGEDIT4/.test(t)) return T('reg', 'Windows registry export', 'data');
   if (/^From \S+@?\S* .*\d{4}\r?\n/.test(t)) return T('mbox', 'Mailbox (mbox)', 'document');

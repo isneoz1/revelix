@@ -102,6 +102,12 @@ export class Analysis {
   }
 
   // ---------- Single-instruction decoding ----------
+  /** PowerPC 64, ELFv2: a call within the module enters 8 bytes after the start, past the two instructions that set r2. Gives the start. */
+  globalEntry(t: number): number { return this.#ppc64 && this.#setsToc(t - 8) ? t - 8 : t; }
+  /** Second entry point of a function, when it has one. */
+  localEntry(a: number): number | undefined { return this.#ppc64 && this.#setsToc(a) ? a + 8 : undefined; }
+  get #ppc64(): boolean { return this.prog.arch.cpu === 'other' && this.prog.arch.bits === 64 && this.prog.arch.lang.startsWith('PowerPC'); }
+  #setsToc(a: number): boolean { const p = this.prog, x = Math.floor(p.num(a, 4) / 65536); return (x === 0x3c4c || x === 0x3c40) && Math.floor(p.num(a + 4, 4) / 65536) === 0x3842; }
   isThumb(a: number): boolean { return this.prog.thumb.has(a) || !!this.prog.context.TMode; }
   /** Decoding contexts specific to some addresses (IT blocks…). */
   readonly contexts: Contexts | null;
@@ -597,6 +603,7 @@ export class Analysis {
         // Known end of the function, or start of another one: after a call, it means that this call does not return
         if (a !== entry && (a === hard || (this.#startSet.has(a) && this.funcs.has(a)))) { if (called >= 0 && a === hard) stopAt.add(called); else f.tail.push(a); break; }
         const s = this.step(a, thumb);
+        if (s && (s.flow === FLOW.CALL || s.flow === FLOW.JMP) && s.target % 4 === 0) { const g = this.globalEntry(s.target); if (g !== s.target && (s.flow === FLOW.CALL || g !== entry)) s.target = g; }
         // Nothing readable right after a call: this call does not return
         if (!s) { if (called >= 0) stopAt.add(called); else f.unresolved.push(a); break; }
         called = (s.flow === FLOW.CALL || s.flow === FLOW.CALLI) && !s.maybe ? a : -1;

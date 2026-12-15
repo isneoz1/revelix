@@ -16,10 +16,10 @@ export interface WorkerInit {
   compiler: string;
   slaXml?: SharedArrayBuffer;
   wasm?: WebAssembly.Module;
-  segments: { off: number; data: Uint8Array; len: number }[];
+  segments: { off: number | bigint; data: Uint8Array; len: number }[];
   imageSize: number;
 }
-export interface WorkerRequest { id: number; state?: string; cmds: string[]; image?: { off: number; bytes: Uint8Array }[]; /** New image: the thread switches from one target to another. */ segments?: WorkerInit['segments']; imageSize?: number }
+export interface WorkerRequest { id: number; state?: string; cmds: string[]; /** New image: the thread switches from one target to another. */ segments?: WorkerInit['segments']; imageSize?: number }
 export interface WorkerResponse { id: number; outs?: string[]; error?: string; ms?: number; boot?: { slaXml?: SharedArrayBuffer }; mem?: number }
 
 const init = workerData as WorkerInit;
@@ -43,9 +43,19 @@ else {
 }
 
 let state: Uint8Array = new Uint8Array(0);
-let segs = init.segments.slice().sort((a, b) => a.off - b.off), imageSize = init.imageSize;
+type Seg = { off: number; data: Uint8Array; len: number };
+let segs: Seg[] = [], far: { off: bigint; data: Uint8Array; len: number }[] = [], imageSize = 0;
+/** Segments beyond 2^52 are kept apart, with exact addresses. */
+function setImage(l: WorkerInit['segments'], size: number) {
+  const wide = l.some((s) => typeof s.off === 'bigint');
+  far = wide ? l.map((s) => ({ ...s, off: BigInt(s.off) })).sort((a, b) => (a.off < b.off ? -1 : a.off > b.off ? 1 : 0)) : [];
+  segs = wide ? [] : (l as Seg[]).slice().sort((a, b) => a.off - b.off);
+  imageSize = size;
+}
+setImage(init.segments, init.imageSize);
 const image: VFile = {
   get size() { return imageSize; },
+  get wide() { return far.length ? readFar : null; },
   read(off, len) {
     const out = new Uint8Array(len);
     let lo = 0, hi = segs.length - 1, i = -1;
@@ -57,6 +67,11 @@ const image: VFile = {
     return out;
   },
 };
+function readFar(off: bigint, len: number): Uint8Array {
+  const out = new Uint8Array(len), end = off + BigInt(len);
+  for (const s of far) { const e = s.off + BigInt(s.len); if (s.off >= end) break; if (e <= off) continue; const a = off > s.off ? off : s.off, b = end < e ? end : e; out.set(s.data.subarray(Number(a - s.off), Number(b - s.off)), Number(a - off)); }
+  return out;
+}
 const files = new Map<string, VFile | Uint8Array>([
   ['/spec/lang.sla', xml], ['/spec/lang.pspec', engineSpec(lang.pspec, lang.sla)], ['/spec/lang.cspec', engineSpec(comp.spec, lang.sla)],
   ['/spec/lang.ldefs', minimalLdefs(lang)], ['/img.bin', image],
@@ -87,8 +102,7 @@ function next(): string | null {
       if (!r.cmds.length) { init.port.postMessage({ id: r.id, outs: [] } satisfies WorkerResponse); continue; }
       req = r;
       t0 = performance.now();
-      if (r.segments) { segs = r.segments.slice().sort((a, b) => a.off - b.off); imageSize = r.imageSize ?? 0; }
-      if (r.image) for (const p of r.image) { const s = segs.find((x) => p.off >= x.off && p.off < x.off + x.len); if (s) s.data.set(p.bytes, p.off - s.off); }
+      if (r.segments) setImage(r.segments, r.imageSize ?? 0);
       if (r.state !== undefined) state = new TextEncoder().encode(r.state);
       queue = [...r.cmds];
       outs = [];

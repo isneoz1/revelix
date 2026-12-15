@@ -4,13 +4,15 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { cutText, plural } from '../util/cut.ts';
-import { t, InputError } from '../core/schema.ts';
+import { t, InputError, closest } from '../core/schema.ts';
 import type { Tool, Ctx } from '../core/registry.ts';
 import { preview } from '../util/files.ts';
 import { TARGET, identity } from './def-session.ts';
 import type { Target } from '../core/session.ts';
 import { isUpx } from '../archive/upx.ts';
 import { openArchive, extractTo, scanEmbedded, parseDtb, dtsText, type Archive } from '../archive/archive.ts';
+import { contents, inside, leftNotes, newLeft, openCarrier, peel } from '../archive/contents.ts';
+import { isModule, kernelKind, kernelLang, kernelReport, kernelSymbols, moduleLine, moduleReport, unwrapKernel, type Kallsyms, type Kernel, type Ksym } from '../formats/linux.ts';
 import { identify } from '../formats/identify.ts';
 import { entropy, human, sha256 } from '../util/bin.ts';
 import { parsePlist, unarchive, plain, parseProto, protoText, parseMsgpack, parseCbor, parseBson, parseBencode } from '../formats/serial.ts';
@@ -20,7 +22,7 @@ import { readPcap, flows, stream, http, tlsSessions, quicSessions, ja3, ja4, SUI
 import { parseLnk, Hive, parseEvtx, evtxStats, evtxGaps, parseMinidump, parseUsn, parseIps } from '../formats/windows.ts';
 import { amcache, appCompatCache, isAmcache, isSrum, jumpList, mft, recycleBin, shimCache, srum } from '../formats/dfir.ts';
 import { Ese } from '../formats/tables.ts';
-import { harSummary, openApiSummary, playwrightTrace, cryptoObject, ikconfig, modinfo, sqliteOpen, safeSql } from '../formats/misc.ts';
+import { harSummary, openApiSummary, playwrightTrace, cryptoObject, ikconfig, sqliteOpen, safeSql } from '../formats/misc.ts';
 import { Uefi, signatureLists } from '../formats/uefi.ts';
 import { structured } from '../formats/decode.ts';
 import { netmonToPcap, snoopToPcap } from '../formats/datafiles.ts';
@@ -101,7 +103,7 @@ function archive(x: Target, password?: string): Archive {
     }
     if (!a) { const e = scanEmbedded(bytes(x), 60).find((q) => openable(q.type)); if (e) { a = openArchive(bytes(x).subarray(e.offset), e.type, ''); if (a) a.notes.push(`content found at 0x${e.offset.toString(16)} (${e.type})`); } }
     if (!a) throw new InputError(`“${x.name}” (${x.ident.desc}) is not a recognized archive. Try scan_embedded, or external (7-Zip, binwalk…).`);
-    return a;
+    return peel(a, password);
   }));
 }
 const OPEN = new Set('zip gzip bzip2 xz lzma zstd lz4 lz4legacy zlib lzip lzop lzfse compress szdd kwaj 7z rar lha arj arc xar pbzx aar warc cab ar cpio tar rpm iso wim chm nsis squashfs cramfs romfs jffs2 ubi ubifs yaffs minix ufs lvm2 btrfsstream uzip partclone minifs ext fat ntfs erofs hfsplus apfs dmg apm sparseimage gpt mbr qcow2 vdi vmdk vhd vhdx ewf im4p img4 ota super vendorboot dtbo bootimg sparse ab unityfs pak wad vpk wxapkg nds pfs0 xci exfat xfs f2fs vdex dfuse ifd optionrom img3 amicap gbl zoo bnk fsb bsa ncch ncsd snappy asar uimage dtb trx uefi uefifv uefivol xalz upx pck'.split(' '));
@@ -184,10 +186,10 @@ function carve(b: Buffer, type: string, name: string, dir: string, depth: number
 export const formatTools: Tool[] = [
   {
     name: 'unpack', group: 'format', title: 'Archives and containers', core: true, desc: 'ZIP, 7z, RAR, TAR, LHA, ARJ, XAR, RPM, DEB, CAB, ISO, WIM, DMG (HFS+, APFS), virtual disks (QCOW2, VMDK, VDI, VHD, EnCase), SquashFS, EROFS, ext, XFS, F2FS, FAT, exFAT, NTFS, Android OTA, NSIS, CHM, Unity, ASAR, OLE/MSI, e-mails (EML, mbox, Outlook MSG, winmail.dat: bodies and attachments under their names), PDF, UEFI, Android images, firmware, ar (thin archives and .lib included), Unity packages (original names), Mega Drive/N64/DS ROMs, GLB/KTX/DDS/Bink/XMA, LabVIEW, deno compile, bundled applications (Bun --compile, pkg, nexe, Node.js SEA, .NET single-file, AutoIt and .a3x, AutoHotkey, PS2EXE), WiX Burn installers (content under the real names) and Inno Setup (texts, [Code] script), Delphi forms, .NET resources, files embedded in OneNote… (passwords and volumes included): list, read, open an entry as a target, extract.',
-    input: { target: TARGET, action: t.oneOf(['list', 'read', 'open', 'extract'] as const, 'action', { def: 'list' }), path: t.str('entry (read, open)'), filter: t.str('regex on the path'), out: t.str('output folder (extract), must not exist'), password: t.str('password (ZIP, 7z, RAR)'), max_bytes: t.int('maximum number of bytes read', { def: 65536 }), ...PAGE },
+    input: { target: TARGET, action: t.oneOf(['list', 'read', 'open', 'extract'] as const, 'action', { def: 'list' }), path: t.str('entry (read, open); through nested containers too: lib/a.jar/META-INF/MANIFEST.MF'), filter: t.str('regex on the path'), out: t.str('output folder (extract), must not exist'), password: t.str('password (ZIP, 7z, RAR)'), max_bytes: t.int('maximum number of bytes read', { def: 65536 }), ...PAGE },
     run: (a, c) => {
       const x = c.target(), ar = archive(x, a.password), f = rx(a.filter);
-      const find = () => { if (!a.path) throw new InputError('Give “path”.'); const e = ar.entries.find((q) => q.path === a.path) ?? ar.entries.find((q) => q.path.toLowerCase().endsWith(a.path.toLowerCase())); if (!e) throw new InputError(`Entry not found: ${a.path}`); return e; };
+      const find = () => { if (!a.path) throw new InputError('Give “path”.'); const e = ar.entries.find((q) => q.path === a.path) ?? wrapErr(() => inside(ar, a.path, a.password)); if (!e) { const near = closest(a.path, ar.entries.map((q) => q.path), 5); throw new InputError(`Entry not found: ${a.path}${near ? `. Did you mean “${near}”?` : ''}`); } return e; };
       if (a.action === 'read') { const e = find(), d = wrapErr(() => e.read()), id = identify(d, e.path), s = d.subarray(0, a.max_bytes); return { text: preview(s, e.path, d.length, id.desc), limits: d.length > a.max_bytes ? [`${plural(d.length, 'byte')}, ${a.max_bytes} shown`] : [] }; }
       if (a.action === 'open') { const e = find(), d = wrapErr(() => e.read()); const n = c.session.add(`${x.path}!${e.path}`, d, {}, true); return { data: { ...identity(n), container: x.name }, next: ['inspect', 'strings', 'unpack'] }; }
       if (a.action === 'extract') { c.session.need('write', 'the extraction'); if (!a.out) throw new InputError('Give “out”.'); const d = c.session.path(a.out); const r = wrapErr(() => extractTo(ar, d, { filter: f ?? undefined })); return { data: { folder: d, files: r.files, bytes: r.bytes, ignored_links: r.skipped, errors: r.errors, ...(r.notes.length ? { notes: r.notes } : {}) } }; }
@@ -401,7 +403,56 @@ export const formatTools: Tool[] = [
     },
   },
   { name: 'har', group: 'web', title: 'HTTP / API archive', desc: 'HAR, mitmproxy, Fiddler (SAZ), qlog (QUIC/HTTP3), OpenAPI/Swagger, AsyncAPI, Postman collection, GraphQL schema, Playwright trace: endpoints, hosts, authentication, actions.', input: { target: TARGET, filter: t.str('regex'), ...PAGE }, run: (a, c) => { const x = c.target(); let h0: any = null; if (x.data[0] === 0x50 && x.data[1] === 0x4b) { const z = archive(x), m = new Map(z.entries.map((e) => [e.path, e.read])); if (![...m.keys()].some((k) => /^raw[\\/]\d+_c\.txt$/i.test(k))) return { data: playwrightTrace(m) }; h0 = wrapErr(() => sazSessions(m)); } else if (isMitm(x.data)) h0 = wrapErr(() => mitmFlows(x.data)); if (h0) { const { list, ...r } = harSummary(JSON.stringify(h0)), f = rx(a.filter); if (f) return page(list.filter((q: any) => f.test(q.url)), a); return { data: { ...r, ...(h0.others?.length ? { others: h0.others.slice(0, 100) } : {}) }, next: ['har filter=<regex>'] }; } const s = text(x); if (isQlog(s)) return { data: wrapErr(() => qlogSummary(s)) }; if (!/^\s*\{/.test(s)) { const eps = [...s.matchAll(/^ {2}(\/[^\s:]+):\s*$/gm)].map((m) => m[1]); return { data: { format: 'OpenAPI (YAML)', paths: eps, operations: [...s.matchAll(/^ {4}(get|post|put|delete|patch):/gm)].length } }; } const j = json(x); if (j.log?.entries) { const h = harSummary(s), f = rx(a.filter); const { list, ...r } = h; if (f) return page(list.filter((q: any) => f.test(q.url)), a); return { data: r, next: ['har filter=<regex>'] }; } return { data: openApiSummary(j) }; } },
-  { name: 'linux_kernel', group: 'firmware', title: 'Linux kernel', desc: 'Embedded configuration (IKCONFIG) of a kernel, information of a .ko module.', input: { target: TARGET, filter: t.str('regex') }, run: (a, c) => { const x = c.target(), f = rx(a.filter), k = ikconfig(x.data); if (k) return { text: k.split('\n').filter((l) => !f || f.test(l)).join('\n') }; if (x.isNative && x.program.elf) { const s = x.program.elf.sections.find((q: any) => q.name === '.modinfo') as any; if (s) return { data: { modinfo: modinfo(x.data.subarray(s.offset, s.offset + s.size)), imported_symbols: x.program.imports.length } }; } const banner = x.data.toString('latin1').match(/Linux version [^\x00\n]{10,300}/)?.[0]; return { data: banner ?? 'Neither embedded configuration nor kernel module.' }; } },
+  {
+    name: 'linux_kernel', group: 'firmware', title: 'Linux kernel', desc: 'Linux kernel of any image: vmlinuz (bzImage, zImage, EFI zboot), vmlinux, ARM64 and RISC-V Image, uImage, boot.img, or the kernel inside a firmware or a disk. Decompressed (gzip, xz, zstd, lz4, lzo, lzma, bzip2), version, compiler, configuration (IKCONFIG), protections, and symbol table rebuilt from the image alone (kallsyms, else exported symbols); view=open analyzes it as code, with its names; view=modules lists the drivers of a package or an image. Modules (.ko, .ko.xz, .ko.zst, .ko.gz): parameters, devices, exports, versions, signature.',
+    input: { target: TARGET, view: t.oneOf(['overview', 'modules', 'config', 'symbols', 'open'] as const, 'view', { def: 'overview' }), filter: t.str('regex (options, symbols, modules)'), ...PAGE },
+    run: (a, c) => {
+      const x = c.target(), f = rx(a.filter), limits: string[] = [];
+      let from = '', data: Buffer = x.data;
+      const look = (b: Buffer): Kernel | null => (isModule(b) ? null : wrapErr(() => unwrapKernel(b)));
+      if (a.view === 'modules') {
+        const all = x.slot('kernel-modules', () => {
+          const left = newLeft(), l: any[] = [], other: string[] = [];
+          if (isModule(x.data)) return { l: [moduleLine(x.data, x.name)], left };
+          for (const p of contents(x.data, x.name, left, { ident: x.ident, signal: c.signal })) if (isModule(p.data)) { try { l.push(moduleLine(p.data, p.path)); } catch (e: any) { other.push(`${p.path}: ${e.message}`); } }
+          left.bad.push(...other); return { l, left };
+        }), p = page(all.l.filter((m: any) => !f || f.test(`${m.module} ${m.description ?? ''} ${m.depends ?? ''} ${m.path}`)), a);
+        return { data: p.data.length ? p.data : all.l.length ? `No module matches ${a.filter}.` : 'No kernel module (.ko) in this file.', limits: [...leftNotes(all.left), ...p.limits], next: ['unpack action=open path=…', 'linux_kernel'] };
+      }
+      const r = x.slot('kernel', () => {
+        if (isModule(data)) return { module: data };
+        const a2 = x.ident.type === 'linux' ? null : openCarrier(data, x.ident, x.name), box = a2 && peel(a2), many = !!box && box.entries.filter((e) => !e.dir).length > 1;
+        let k = many ? null : look(data);
+        if (!k && box) { // compressed module, or a kernel inside an image (package, boot.img, FIT, ISO, disk, firmware)
+          const left = newLeft(); let best: Kernel | null = null;
+          for (const p of contents(data, x.name, left, { ident: x.ident, opened: a2, containers: true, skip: /\/modules\/.*\.ko(\.\w+)?$|\.dtbo?$/, signal: c.signal })) {
+            if (isModule(p.data) && !many) return { module: p.data, from: p.path };
+            if (p.data.length < 1 << 18 || (p.ident.type !== 'linux' && p.ident.type !== 'uimage' && !p.data.includes('Linux version '))) continue;
+            const q = look(p.data); if (q && (!best || q.image.length > best.image.length)) { best = q; from = p.path; }
+          }
+          k = best; for (const s of leftNotes(left, 'kernel modules and device trees')) limits.push(s);
+          if (!k && many) k = look(data);
+        }
+        return k ? { kernel: k, symbols: kernelSymbols(k), from } : null;
+      }) as { module?: Buffer; kernel?: Kernel; symbols?: Kallsyms | null; from?: string } | null;
+      if (!r) return { data: 'No Linux kernel and no kernel module recognized here.', limits, next: ['extract_firmware out=…', 'scan_embedded'] };
+      const inside = r.from ? { found_in: r.from } : {};
+      if (r.module) { if (a.view !== 'overview') throw new InputError('This is a kernel module: only view=overview applies (inspect, functions and decompile read its code).'); const m = moduleReport(r.module); for (const k of ['devices', 'exports', 'symbol_versions']) if (Array.isArray(m[k])) { const l = m[k].filter((s: string) => !f || f.test(s)); m[k] = l.slice(0, a.limit); if (l.length > a.limit) limits.push(`${k}: ${l.length} in all (raise “limit”)`); } return { data: { ...inside, ...m }, limits, next: ['functions', 'symbols'] }; }
+      const k = r.kernel!, s = r.symbols ?? null; limits.push(...k.notes, ...(s?.notes ?? []));
+      if (a.view === 'config') { const cfg = ikconfig(k.image); if (!cfg) return { data: 'This kernel does not embed its configuration (CONFIG_IKCONFIG off).', limits, next: ['linux_kernel view=symbols'] }; const l = cfg.split('\n').filter((q) => q && (!f || f.test(q))); return { text: l.length ? l.join('\n') : `No option matches ${a.filter}.`, limits }; }
+      if (a.view === 'symbols') {
+        if (!s) return { data: 'No symbol table found in this kernel (built without kallsyms, and no export table recognized).', limits };
+        const w = s.base > 0xffffffffn ? 16 : 8, l = s.syms.filter((y) => !f || f.test(y.name)), p = page(l, a);
+        return { data: p.data.length ? (p.data as Ksym[]).map((y) => ({ address: '0x' + BigInt.asUintN(64, s.base + BigInt(y.off)).toString(16).padStart(w, '0'), type: y.type, name: y.name })) : `No symbol${a.filter ? ` matches ${a.filter}` : ''}.`, limits: [...limits, ...p.limits], next: ['linux_kernel view=open'] };
+      }
+      if (a.view === 'open') {
+        if (k.image === x.data && x.isNative) return { data: { id: x.id, name: x.name, note: 'already open as code' }, next: ['functions', 'decompile func=start_kernel'] };
+        const l = k.form === 'raw image' && !kernelKind(k.image) ? kernelLang(k, ikconfig(k.image)) : null, y = c.session.add(`${x.path}!${r.from ? r.from + '/' : ''}${k.form === 'raw image' ? 'Image' : 'vmlinux'}`, k.image, l ? { lang: l.lang, base: Number(s?.base || l.base) } : {}, true);
+        return { data: { ...identity(y), ...(l ? { loaded_as: l.lang, base: '0x' + (s?.base || l.base).toString(16) } : {}), symbols: s ? plural(s.syms.length, 'name') : 'none' }, limits, next: ['functions', 'decompile func=start_kernel', 'strings'] };
+      }
+      return { data: { ...inside, ...kernelReport(x.data, k, s) }, limits, next: ['linux_kernel view=open', ...(s ? ['linux_kernel view=symbols filter=…'] : []), ...(ikconfig(k.image) ? ['linux_kernel view=config'] : [])] };
+    },
+  },
   {
     name: 'js', group: 'web', title: 'JavaScript', core: true, desc: 'Analysis (APIs, URLs, imports, obfuscation), formatting, unbundling (webpack, Metro, Browserify, esbuild, Parcel…), module graph and cycles, functions and calls, references to a variable, imports, exports (and their comparison), tracing a text, static deobfuscation without execution, source map, search, comparison, routes (Expo Router, React Router, Vue, Angular, Next.js, HTTP server).',
     input: { target: TARGET, view: t.oneOf(['analyze', 'beautify', 'modules', 'module', 'graph', 'functions', 'refs', 'imports', 'exports', 'trace', 'deobfuscate', 'sourcemap', 'search', 'compare', 'unbundle', 'routes'] as const, 'view', { def: 'analyze' }), name: t.str('module, function, variable (refs), text (trace), or line:column position (sourcemap)'), filter: t.str('regex'), other: t.str('other file (compare) or source map'), out: t.str('output folder or file'), ...PAGE },

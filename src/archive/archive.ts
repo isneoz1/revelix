@@ -8,6 +8,8 @@ import { Lzx, unlzw, szdd, inflate64 } from './lz.ts';
 import { identify } from '../formats/identify.ts';
 import { sevenZip } from './sevenzip.ts';
 import { rar } from './rar.ts';
+import { ikconfig } from '../formats/misc.ts';
+import { kernelSymbols, unwrapKernel } from '../formats/linux.ts';
 import { lzip, lzopFiles, arc, lha, arj, xar, pbzx, appleArchive, warc, zipAes, zipCrypto } from './more.ts';
 import { crc32 } from './crc.ts';
 import { squashfs, isSquash } from './squash.ts';
@@ -70,6 +72,8 @@ function openAny(b: Buffer, type: string, name: string, o: OpenOpts): Archive | 
     case 'zip': case 'apk': case 'aab': case 'apks': case 'ipa': case 'hap': case 'jar': case 'war': case 'docx': case 'xlsx': case 'pptx': case 'ooxml': case 'nupkg': case 'appx': case 'vsix': case 'whl': case 'epub': case 'odf': case 'xpi': case 'pt': case 'keras': case 'mlpackage': case 'mlnet': case 'dl4j': case 'pwtrace': case 'saz': case 'npz': case 'sigrok': return zip(b, o.password);
     case 'crx': { const n = b.readUInt32LE(4) === 3 ? 12 + b.readUInt32LE(8) : 16 + b.readUInt32LE(8) + b.readUInt32LE(12); return zip(b.subarray(n), o.password); }
     case 'tar': return tar(b);
+    case 'linux': return kernelArchive(b);
+    case 'ohpkg': return { ...tar(C.gunzip(b)), type: 'HarmonyOS library (HAR)' };
     case 'gzip': return single('gzip', name.replace(/\.(gz|tgz)$/i, (m) => (/tgz/i.test(m) ? '.tar' : '')) || 'content', () => C.gunzip(b), b);
     case 'bzip2': return single('bzip2', name.replace(/\.(bz2|tbz2?)$/i, '') || 'content', () => C.bunzip2(b), b);
     case 'xz': return single('xz', name.replace(/\.(xz|txz)$/i, '') || 'content', () => C.xz(b), b);
@@ -191,6 +195,15 @@ function openAny(b: Buffer, type: string, name: string, o: OpenOpts): Archive | 
     case 'ole': case 'msi': case 'doc': case 'xls': case 'ppt': return new Ole(b).archive();
     default: return vendorArchive(type, b);
   }
+}
+/** A kernel image as a container: the decompressed kernel, its configuration and its symbols (System.map). */
+function kernelArchive(b: Buffer): Archive {
+  const k = unwrapKernel(b); if (!k) return { type: 'linux', entries: [], notes: ['no kernel could be decompressed from this image'] };
+  const cfg = ikconfig(k.image), sym = kernelSymbols(k), entries: Entry[] = [];
+  if (k.image !== b) entries.push({ path: k.form === 'raw image' ? 'Image' : 'vmlinux', size: k.image.length, method: k.compression, read: () => k.image });
+  if (cfg) entries.push({ path: 'config', size: Buffer.byteLength(cfg), read: () => Buffer.from(cfg) });
+  if (sym) { const map = Buffer.from(sym.syms.map((y) => `${(sym.base + BigInt(y.off)).toString(16).padStart(sym.base > 0xffffffffn ? 16 : 8, '0')} ${y.type} ${y.name}`).join('\n') + '\n'); entries.push({ path: 'System.map', size: map.length, read: () => map }); }
+  return { type: 'linux', entries, notes: [...k.notes, ...(sym?.notes ?? [])], meta: { kind: k.kind, release: k.release } };
 }
 function single(type: string, path: string, read: () => Buffer, b: Buffer, meta?: () => any): Archive { let cache: Buffer | undefined; const r = () => (cache ??= read()); let size = 0; try { if (b.length < 64 << 20) size = r().length; } catch { /* unknown size */ } return { type, entries: [{ path, size, read: r }], notes: [], meta: meta?.() }; }
 

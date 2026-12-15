@@ -8,7 +8,8 @@ import { spirvSource } from '../formats/spvglsl.ts';
 import { dxbcAsm } from '../formats/dxbcasm.ts';
 import { findBitcode, LlvmModule } from '../managed/llvmbc.ts';
 import { TARGET } from './def-session.ts';
-import { openArchive } from '../archive/archive.ts';
+import { openArchive, type Archive } from '../archive/archive.ts';
+import { identify } from '../formats/identify.ts';
 import { gpuInspect, spirv, isSpirv , isDxbc } from '../formats/gpu.ts';
 import { activity, assignLanes, guessProtocol, parallelLanes, selectHigh, singleLanes, spiMode, type Guess } from '../formats/signalauto.ts';
 import { DECODERS2, avrIsp, cec, dali, dcc, dcf77, em4100, gpib, infrared, j1850, lpc, microwire, ook, qi, quadrature, sdNative, sent, spdif, tdm, usbPd, wiegand } from '../formats/signal2.ts';
@@ -144,20 +145,31 @@ export const format2Tools: Tool[] = [
       if (d.toString('latin1', 0, 6) === 'bplist') { const p = parsePlistAny(d); if (!Array.isArray(p?.$objects)) throw new InputError('Binary plist without a keyed archive: use decode.'); return { data: nibKeyed(p), next: ['decode'] }; }
       throw new InputError('Compiled NIB or Assets.car expected.');
     } },
-  { name: 'harmony', group: 'mobile', title: 'HarmonyOS', desc: 'HAP/HSP package (module, abilities, permissions, libraries) and Ark .abc bytecode (classes, methods, fields, strings).', input: { target: TARGET, view: t.oneOf(['overview', 'classes', 'class', 'strings', 'open'], 'view', { def: 'overview' }), name: t.str('class, or .abc to open'), filter: t.str('regex'), ...PAGE },
+  { name: 'harmony', group: 'mobile', title: 'HarmonyOS', desc: 'HarmonyOS and OpenHarmony: applications (HAP, HSP, APP: module, abilities, permissions, libraries), library packages (HAR: version, author, licence, dependencies, sources or bytecode) and Ark bytecode .abc (classes, methods, fields, strings), read directly inside the package.', input: { target: TARGET, view: t.oneOf(['overview', 'classes', 'class', 'strings', 'open'], 'view', { def: 'overview' }), name: t.str('class, or .abc to open'), filter: t.str('regex'), ...PAGE },
     run: (a, c) => {
-      const x = c.target(), f = rx(a.filter);
+      const x = c.target(), f = rx(a.filter), limits: string[] = [];
+      let z: Abc;
       if (!isAbc(x.data)) {
-        const ar = openArchive(x.data, x.ident.type === 'hap' ? 'zip' : x.ident.type, x.name);
-        if (!ar || !ar.entries.some((e) => /module\.json$|config\.json$|\.abc$|\.hap$/.test(e.path))) throw new InputError('HAP package or .abc file expected.');
-        if (a.view === 'open') { const e = ar.entries.find((q) => (a.name ? q.path.includes(a.name) : /\.abc$/.test(q.path))); if (!e) throw new InputError('No matching .abc.'); const y = c.session.add(`${x.path}/${e.path}`, e.read(), {}, true); return { data: { id: y.id, name: y.name }, next: ['harmony view=classes'] }; }
-        return { data: { ...hapInfo(ar), packages: ar.entries.filter((e) => /\.(hap|hsp)$/.test(e.path)).map((e) => e.path) }, next: ['harmony view=open'] };
-      }
-      const z = abc(x), cls = z.classes.filter((k) => !f || f.test(k.name));
-      if (a.view === 'classes') return { data: cls.slice(a.offset, a.offset + a.limit).map((k) => ({ class: k.name, methods: k.methods.length, fields: k.fields.length, source: k.source })), limits: cls.length > a.limit ? [`${plural(cls.length, 'class', 'classes')}`] : [] };
-      if (a.view === 'class') { const k = z.classes.find((q) => q.name === a.name) ?? z.classes.find((q) => q.name.includes(a.name ?? '\0')); if (!k) throw new InputError(`Class not found: ${a.name}`); return { data: { class: k.name, parent: k.super, source: k.source, fields: k.fields, methods: k.methods.map((m) => ({ name: m.name, ...(m.code ? { bytes: m.code.size, registers: m.code.vregs, arguments: m.code.args, position: '0x' + m.code.off.toString(16) } : {}) })) } }; }
-      if (a.view === 'strings') { const l = z.strings().filter((s) => !f || f.test(s)); return { data: l.slice(a.offset, a.offset + a.limit), limits: l.length > a.limit ? [`${plural(l.length, 'string')}`] : [] }; }
-      return { data: { format: 'Ark bytecode', version: z.version, size: z.size, classes: z.classes.length, methods: z.classes.reduce((n, k) => n + k.methods.length, 0) }, limits: z.warnings };
+        const ar = openArchive(x.data, x.ident.type, x.name);
+        if (!ar || !ar.entries.some((e) => /module\.json5?$|config\.json$|oh-package\.json5?$|\.abc$|\.(hap|hsp|har)$/.test(e.path))) throw new InputError('HarmonyOS package (.hap, .hsp, .app, .har) or Ark bytecode (.abc) expected.');
+        // An application bundle (.app) holds modules: their bytecode counts too
+        const short = (l: { path: string }[]) => `${l.slice(0, 10).map((q) => q.path).join(', ')}${l.length > 10 ? ` and ${l.length - 10} more` : ''}`, codes: { path: string; read: () => Buffer }[] = [], walk = (q: Archive, at: string, depth: number) => { for (const e of q.entries) { if (/\.abc$/.test(e.path)) codes.push({ path: at + e.path, read: e.read }); else if (depth < 2 && /\.(hap|hsp|har)$/.test(e.path)) { try { const d = e.read(), i = openArchive(d, identify(d, e.path).type, e.path); if (i) walk(i, `${at}${e.path}/`, depth + 1); } catch (err: any) { limits.push(`${e.path}: ${err.message}`); } } } };
+        walk(ar, '', 0);
+        if (a.view === 'overview') { const packages = ar.entries.filter((e) => /\.(hap|hsp|har)$/.test(e.path)).map((e) => e.path); return { data: { ...hapInfo(ar), ...(packages.length ? { packages } : {}) }, limits, next: codes.length ? ['harmony view=classes', 'harmony view=open'] : ['unpack', 'unpack action=read path=…'] }; }
+        const sources = ar.entries.filter((e) => /\.(ets|ts|js|mjs|cjs)$/.test(e.path)).length;
+        if (!codes.length) return { data: `No Ark bytecode in this package${sources ? `: it ships its sources (${plural(sources, 'file')})` : ''}.`, next: ['unpack', 'unpack action=read path=…'] };
+        const wanted = a.view === 'open' && a.name ? codes.filter((q) => q.path.includes(a.name)) : codes;
+        if (!wanted.length) throw new InputError(`No matching .abc. Available: ${short(codes)}`);
+        if (a.view === 'open') { const y = c.session.add(`${x.path}/${wanted[0].path}`, wanted[0].read(), {}, true); return { data: { id: y.id, name: y.name }, next: ['harmony view=classes'] }; }
+        const all = x.slot('abcs', () => codes.map((q) => ({ path: q.path, abc: new Abc(q.read()) }))), has = a.view === 'class' && a.name ? all.find((q) => q.abc.classes.some((k) => k.name === a.name)) ?? all.find((q) => q.abc.classes.some((k) => k.name.includes(a.name))) : undefined;
+        const pick = has ?? all.reduce((m, q) => (q.abc.classes.length > m.abc.classes.length ? q : m)); z = pick.abc;
+        if (all.length > 1) limits.push(`${plural(all.length, 'bytecode file')}: this is ${pick.path}; the others with view=open name=…: ${short(all.filter((q) => q !== pick))}`);
+      } else z = abc(x);
+      const cls = z.classes.filter((k) => !f || f.test(k.name)), paged = (l: any[], one: string, many = `${one}s`) => ({ data: l.length ? l.slice(a.offset, a.offset + a.limit) : `No ${one}${a.filter ? ` matches ${a.filter}` : ' in this bytecode'}.`, limits: [...limits, ...(l.length > a.offset + a.limit ? [`${plural(l.length, one, many)} in all (offset/limit to continue)`] : [])] });
+      if (a.view === 'classes') return paged(cls.map((k) => ({ class: k.name, methods: k.methods.length, fields: k.fields.length, source: k.source })), 'class', 'classes');
+      if (a.view === 'class') { const k = z.classes.find((q) => q.name === a.name) ?? z.classes.find((q) => q.name.includes(a.name ?? '\0')); if (!k) throw new InputError(a.name ? `Class not found: ${a.name} (view=classes lists them)` : 'Give the class: name=… (view=classes lists them)'); return { data: { class: k.name, parent: k.super, source: k.source, fields: k.fields, methods: k.methods.map((m) => ({ name: m.name, ...(m.code ? { bytes: m.code.size, registers: m.code.vregs, arguments: m.code.args, position: '0x' + m.code.off.toString(16) } : {}) })) }, limits }; }
+      if (a.view === 'strings') return paged(z.strings().filter((s) => !f || f.test(s)), 'string');
+      return { data: { format: 'Ark bytecode', version: z.version, size: z.size, classes: z.classes.length, methods: z.classes.reduce((n, k) => n + k.methods.length, 0) }, limits: z.warnings, next: ['harmony view=classes'] };
     } },
   { name: 'image_diff', group: 'diff', title: 'Compare two images', desc: 'Compares two PNG screenshots pixel by pixel: changed proportion, areas, and difference image (out).', input: { target: TARGET, other: t.req('second PNG image'), tolerance: t.int('tolerated deviation per channel', { def: 8, min: 0, max: 255 }), out: t.str('PNG file to write (must not exist)') },
     run: (a, c) => { const x = c.target(); let r; try { r = compareImages(readPng(x.data), readPng(readFileSync(c.session.path(a.other))), a.tolerance); } catch (e: any) { throw new InputError(e.message); } const png = writePng(r.diff); return { data: { dimensions: r.sizes, differing_pixels: r.pixels, percentage: r.percent, zones: r.regions.slice(0, 30), ...(a.out ? { file: outPng(c, a.out, png) } : {}) }, ...(png.length < 4e6 ? { image: { mime: 'image/png', data: png.toString('base64') } } : {}) }; } },

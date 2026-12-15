@@ -9,6 +9,8 @@ import { rawImage, blocks, type RawImage } from './loaders.ts';
 import { TypeDb, type CType, type FuncType, ABI_LP64, ABI_LLP64, ABI_ILP32, ABI_ILP32_WIN, ABI_16, type Abi } from './ctypes.ts';
 import { demangle } from './demangle.ts';
 import { language, languages } from '../engines/sleigh/languages.ts';
+import { banner, kernelKind, kernelLang, kernelSymbols, unwrapKernel } from '../formats/linux.ts';
+import { ikconfig } from '../formats/misc.ts';
 
 export interface Seg { name: string; start: number; end: number; data: Uint8Array; r: boolean; w: boolean; x: boolean; fileOff: number }
 export interface Sym { addr: number; name: string; kind: 'func' | 'data' | 'import' | 'export' | 'label'; size: number; source: string }
@@ -134,7 +136,7 @@ export class Program {
     return Buffer.from(b.slice(0, n)).toString('utf16le');
   }
   /** Internal address ↔ real virtual address (high-address kernels). */
-  va(a: number): bigint { return this.bias + BigInt(a); }
+  va(a: number): bigint { return this.bias ? BigInt.asUintN(64, this.bias + BigInt(a)) : BigInt(a); }
   toOff(v: bigint): number { const r = this.bias ? BigInt.asIntN(64, v - this.bias) : v; return r >= 0n && r <= 9007199254740991n ? Number(r) : -1; }
   fmt(a: number): string { return '0x' + this.va(a).toString(16); }
   fileOff(a: number): number { const s = this.seg(a); return s && s.fileOff >= 0 && a - s.start < s.data.length ? s.fileOff + a - s.start : -1; }
@@ -513,7 +515,8 @@ export function loadMacho(file: Uint8Array, archName?: string): Program {
 
 /** Raw binary: language and base supplied by the caller. */
 export function loadRaw(file: Uint8Array, opts: { lang: string; compiler?: string; base?: number; entry?: number; context?: Record<string, number>; segments?: { name: string; addr: number; off: number; size: number; w?: boolean; x?: boolean }[] }): Program {
-  const l = language(opts.lang), base = opts.base ?? 0;
+  // Beyond 2^53 (64-bit kernels), addresses are counted from a bias: no digit is lost
+  const l = language(opts.lang), far = (opts.base ?? 0) > 2 ** 52, bias = far ? BigInt(opts.base!) - 0x10000n : 0n, base = far ? 0x10000 : opts.base ?? 0;
   const cpu: Cpu = /^x86:LE:64/.test(l.id) ? 'x64' : /^x86:LE:32/.test(l.id) ? 'x86' : /^x86:LE:16/.test(l.id) ? 'x16' : /^AARCH64/.test(l.id) ? 'arm64' : /^ARM:/.test(l.id) ? 'arm' : 'other';
   const bits = /Thumb|Cortex/i.test(l.id) ? 32 : l.size;
   const context = { ...(opts.context ?? {}) };
@@ -521,10 +524,10 @@ export function loadRaw(file: Uint8Array, opts: { lang: string; compiler?: strin
   const segs: Seg[] = opts.segments?.length
     ? opts.segments.map((s) => ({ name: s.name, start: s.addr, end: s.addr + s.size, data: u8view(file, s.off, s.size), r: true, w: s.w ?? true, x: s.x ?? true, fileOff: s.off }))
     : [{ name: 'raw', start: base, end: base + file.length, data: file, r: true, w: false, x: true, fileOff: 0 }];
-  const starts = opts.entry !== undefined ? [{ addr: opts.entry, source: 'entry' }] : [];
+  const starts = opts.entry !== undefined ? [{ addr: far ? Number(BigInt(opts.entry) - bias) : opts.entry, source: 'entry' }] : [];
   const thumb = new Set<number>();
   if (opts.entry !== undefined && cpu === 'arm' && opts.entry & 1) { thumb.add(opts.entry - 1); starts[0].addr--; }
-  return new Program(file, { format: 'RAW', arch: { cpu, bits, le: l.endian === 'LE', lang: l.id, compiler: opts.compiler ?? l.compilers[0].id, display: l.description }, segs, bias: 0n, entry: starts[0]?.addr, imageBase: base, imports: [], exports: [], syms: [], starts, ptrs: new Map(), os: 'baremetal', abi: bits === 64 ? ABI_LP64 : bits === 16 ? ABI_16 : ABI_ILP32, thumb, context });
+  return new Program(file, { format: 'RAW', arch: { cpu, bits, le: l.endian === 'LE', lang: l.id, compiler: opts.compiler ?? l.compilers[0].id, display: l.description }, segs, bias, entry: starts[0]?.addr, imageBase: base, imports: [], exports: [], syms: [], starts, ptrs: new Map(), os: 'baremetal', abi: bits === 64 ? ABI_LP64 : bits === 16 ? ABI_16 : ABI_ILP32, thumb, context });
 }
 
 /** Relocatable objects, alone or gathered in a static library: linked in memory. */
@@ -566,10 +569,28 @@ export function loadImage(file: Uint8Array, r: RawImage, lang?: string): Program
   p.loadWarnings = r.notes;
   return p;
 }
+/** Uncompressed kernel image (ARM64, RISC-V, or any processor given by its wrapper): its sections and names come from its own tables. */
+function loadKernel(file: Uint8Array, o: { lang?: string; base?: number } = {}): Program {
+  const b = Buffer.from(file.buffer, file.byteOffset, file.length), k = unwrapKernel(b)!, s = kernelSymbols(k), l = o.lang ? { lang: o.lang, base: BigInt(o.base ?? 0) } : kernelLang(k, ikconfig(b));
+  if (!l) throw new Error('Linux kernel of an unknown processor: open it with “lang” and “base”.');
+  const g = language(l.lang), cpu: Cpu = /^AARCH64/.test(g.id) ? 'arm64' : /^ARM:/.test(g.id) ? 'arm' : /^x86:LE:64/.test(g.id) ? 'x64' : /^x86:LE:32/.test(g.id) ? 'x86' : 'other', base = s?.base || l.base, far = base > 1n << 52n, START = far ? 0x1000000 : Number(base), n = file.length, /* RISC-V: the image starts 2 MB aligned, before the first name of its table */ lead = /^RISCV/.test(g.id) ? Number(base & 0x1fffffn) : 0, FIRST = START - lead, at = (name: string) => { const y = s?.syms.find((q) => q.name === name), o = y ? y.off + lead : -1; return o > 0 && o < n ? o : -1; };
+  // Without symbols the whole image is taken as code; with them, code, constants, initialization and data are told apart
+  const cuts = ([['.text', 0, at('_etext'), true, false], ['.rodata', at('_etext'), at('__init_begin'), false, false], ['.init.text', at('_sinittext'), at('_einittext'), true, false]] as [string, number, number, boolean, boolean][]).filter(([, p, q]) => p >= 0 && q > p), parts: [string, number, number, boolean, boolean][] = [];
+  let pos = 0; for (const c of cuts.sort((p, q) => p[1] - q[1])) { if (c[1] < pos) continue; if (c[1] > pos) parts.push(['.data' + (parts.length ? parts.length : ''), pos, c[1], false, true]); parts.push(c); pos = c[2]; }
+  if (pos < n) parts.push(cuts.length ? ['.data', pos, n, false, true] : ['image', 0, n, true, true]);
+  const segs: Seg[] = parts.map(([name, p, q, x, w]) => ({ name, start: FIRST + p, end: FIRST + q, data: u8view(file, p, q - p), r: true, w, x, fileOff: p })), inside = (o: number) => o >= 0 && o < n, code = (o: number) => parts.some(([, p, q, x]) => x && o >= p && o < q);
+  const syms = (s?.syms ?? []).filter((y) => y.name && !/^\$[xd]/.test(y.name)).map((y) => ({ addr: START + y.off, name: y.name, kind: (/[tTwW]/.test(y.type) && inside(y.off + lead) && code(y.off + lead) ? 'func' : 'data') as 'func' | 'data', size: 0, source: 'symtab' as const }));
+  const p = new Program(file, { format: 'Linux kernel', arch: { cpu, bits: g.size, le: g.endian === 'LE', lang: g.id, compiler: g.compilers[0].id, display: g.description }, segs, bias: far ? base - BigInt(START) : 0n, entry: FIRST, imageBase: FIRST, imports: [], exports: [], syms, starts: [{ addr: FIRST, source: 'entry' }, ...syms.filter((y) => y.kind === 'func').map((y) => ({ addr: y.addr, source: 'symbol' }))], ptrs: new Map(), os: 'linux', abi: g.size === 64 ? ABI_LP64 : ABI_ILP32 });
+  p.loadWarnings = [...k.notes, ...(s?.notes ?? ['no symbol table found in this kernel'])];
+  return p;
+}
 export function loadProgram(file: Uint8Array, opts: { arch?: string; lang?: string; base?: number; entry?: number; context?: Record<string, number>; compiler?: string } = {}): Program {
   // Intel HEX, S-Record, UF2 with an imposed processor: the image is decoded first
   const bl = opts.lang ? blocks(file) : null;
   if (bl) return loadImage(file, { format: bl.kind, lang: opts.lang!, base: bl.segs[0].base, entry: opts.entry ?? bl.entry, segs: bl.segs.map((x, i) => ({ name: `range${i}`, addr: x.base, data: x.data, x: true, w: false, off: -1 })) });
+  if (!opts.lang && rawKernel(file)) return loadKernel(file);
+  // Kernel of a processor whose raw image has no header (ARM, MIPS, PowerPC): the processor comes from its wrapper
+  if (opts.lang && opts.entry === undefined && file.length > 1 << 20) { const b = Buffer.from(file.buffer, file.byteOffset, file.length); if (banner(b) && unwrapKernel(b)?.image === b && kernelSymbols(unwrapKernel(b)!)) return loadKernel(file, opts); }
   if (opts.lang) return loadRaw(file, { lang: opts.lang, base: opts.base, entry: opts.entry, context: opts.context, compiler: opts.compiler });
   if (isPe(file)) return loadPe(file);
   if (isElf(file)) return loadElf(file);
@@ -580,5 +601,8 @@ export function loadProgram(file: Uint8Array, opts: { arch?: string; lang?: stri
   if (im) return loadImage(file, im);
   throw new Error('Unrecognized native format. For a raw binary, specify “lang” (e.g. ARM:LE:32:Cortex) and “base”.');
 }
-export const isNative = (b: Uint8Array) => isPe(b) || isElf(b) || isMacho(b) || isCoffObject(b) || isObjectArchive(b) || rawImage(b) !== null;
+const rawKernel = (b: Uint8Array): boolean => /^(ARM64|RISC-V) Image/.test(kernelKind(Buffer.from(b.buffer, b.byteOffset, b.length))?.kind ?? '');
+/** A compressed kernel is a container, even when its EFI stub makes it look like a program. */
+const packedKernel = (b: Uint8Array): boolean => { const k = kernelKind(Buffer.from(b.buffer, b.byteOffset, b.length)); return k !== null && !/^(ARM64|RISC-V) Image/.test(k.kind); };
+export const isNative = (b: Uint8Array) => !packedKernel(b) && (isPe(b) || isElf(b) || isMacho(b) || isCoffObject(b) || isObjectArchive(b) || rawImage(b) !== null || rawKernel(b));
 export { peImage };

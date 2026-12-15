@@ -6,7 +6,7 @@ import { certInfo, pemBlocks } from '../formats/asn1.ts';
 import { fromBase58 } from './transforms.ts';
 import { plural } from '../util/cut.ts';
 
-export interface KeyHit { type: string; off: number; size: number; detail: Record<string, any>; secret?: Buffer; der?: Buffer; pem?: string }
+export interface KeyHit { type: string; off: number; size: number; detail: Record<string, any>; secret?: Buffer; der?: Buffer; pem?: string; /** file inside the target (package, archive) */ file?: string }
 
 // ───── AES ─────
 /** Computed AES S-box (inverse in GF(2^8) then affine transformation). */

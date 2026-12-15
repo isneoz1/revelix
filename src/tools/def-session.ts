@@ -15,6 +15,8 @@ import { packedOf } from '../archive/archive.ts';
 import type { Packed } from '../formats/packed.ts';
 import { writeNew } from '../util/write.ts';
 import { plural } from '../util/cut.ts';
+import { newLeft, leftNotes } from '../archive/contents.ts';
+import { isBox, piecesOf } from './inside.ts';
 
 /** Value of a C type read from memory: fields, elements, resolved pointers, named enumerations. */
 function typedValue(x: Target, at: number, t0: CType, depth: number, budget: { n: number }): any {
@@ -102,7 +104,7 @@ const NEXT: Record<string, string[]> = {
   aar: ['java'], war: ['java'], aab: ['android'], axml: ['android'], arsc: ['android'], ipa: ['ios'], pdb: ['pdb'], swf: ['swf', 'swf view=classes', 'unpack'], ppdb: ['pdb', 'pdb view=functions'], llvmbc: ['llvm', 'llvm view=functions'], llvmbcw: ['llvm'], lua: ['lua'], luac: ['lua'], luajit: ['lua'], hermes: ['hermes'], beam: ['beam'], evm: ['evm'], il2cpp: ['il2cpp'], js: ['js'], ts: ['js'], pdf: ['pdf'], ole: ['ole', 'deobfuscate'], doc: ['ole', 'deobfuscate'], xls: ['ole', 'deobfuscate'], ppt: ['ole'], docx: ['ole', 'deobfuscate'], xlsx: ['ole'], pptx: ['ole'], pcap: ['pcap'], pcapng: ['pcap'], uefi: ['uefi'], evtx: ['windows_artifact'], lnk: ['windows_artifact'], regf: ['windows_artifact'], mft: ['windows_artifact'], jumplist: ['windows_artifact'], recycle: ['windows_artifact'], minidump: ['windows_artifact'], har: ['har'], openapi: ['har'], graphql: ['har'], v8cache: ['v8cache'], bplist: ['decode'], plist: ['decode'], pem: ['decode'], cbor: ['decode'], javaser: ['decode'], pickle: ['decode', 'model', 'model view=source'], tfrecord: ['decode'], hdf5: ['model', 'decode'], mar: ['model', 'unpack'],
   mitm: ['har', 'endpoints'],
   powershell: ['deobfuscate', 'iocs'], batch: ['deobfuscate', 'iocs'], vbs: ['deobfuscate', 'iocs'], qlog: ['har'], saz: ['har', 'endpoints'],
-  spirv: ['gpu', 'gpu view=code'], dxbc: ['gpu'], metallib: ['gpu'], gpuobj: ['gpu'], fatbin: ['gpu'], ptx: ['gpu'], sigrok: ['signal'], vcd: ['signal'], nib: ['apple_resources'], bom: ['apple_resources'], hap: ['harmony'], abc: ['harmony', 'harmony view=classes'], png: ['image_diff other=…'],
+  spirv: ['gpu', 'gpu view=code'], dxbc: ['gpu'], metallib: ['gpu'], gpuobj: ['gpu'], fatbin: ['gpu'], ptx: ['gpu'], sigrok: ['signal'], vcd: ['signal'], nib: ['apple_resources'], bom: ['apple_resources'], linux: ['linux_kernel', 'linux_kernel view=open', 'unpack'], hap: ['harmony', 'unpack'], ohpkg: ['harmony', 'unpack'], abc: ['harmony', 'harmony view=classes'], png: ['image_diff other=…'],
   one: ['decode', 'unpack', 'iocs'], a3x: ['decode', 'unpack', 'iocs'], innosetup: ['decode', 'unpack'], glb: ['decode', 'unpack'], ktx: ['decode', 'unpack'], dds: ['decode', 'unpack'], bink: ['decode', 'unpack'], vkcache: ['decode'], labview: ['decode', 'unpack'], auditd: ['decode', 'iocs'], k8saudit: ['decode', 'iocs'],
   md: ['decode', 'unpack', 'functions', 'decompile'], n64: ['decode', 'unpack', 'functions', 'decompile'], nds: ['decode', 'unpack', 'functions'], xar: ['package', 'unpack'], esp: ['firmware', 'functions', 'strings'],
 };
@@ -192,14 +194,16 @@ export const sessionTools: Tool[] = [
     },
   },
   {
-    name: 'search_bytes', group: 'data', title: 'Search bytes', desc: 'Looks for a hexadecimal pattern (?? = any), an ASCII/UTF-16 text or an integer in the file.', input: { target: TARGET, hex: t.str('pattern, e.g. “48 8b ?? 05”'), text: t.str('text'), utf16: t.bool('text in UTF-16', { def: false }), limit: t.int('results', { def: 50 }) },
+    name: 'search_bytes', group: 'data', title: 'Search bytes', desc: 'Looks for a hexadecimal pattern (?? = any) or an ASCII/UTF-16 text in the file, and in every file inside a package or an archive.', input: { target: TARGET, hex: t.str('pattern, e.g. “48 8b ?? 05”'), text: t.str('text'), utf16: t.bool('text in UTF-16', { def: false }), limit: t.int('results', { def: 50 }) },
     run: (a, c) => {
       const x = c.target();
       if (!a.hex && !a.text) throw new InputError('Give hex or text.');
       const pat = a.hex ? parsePattern(a.hex) : { bytes: Buffer.from(a.text, a.utf16 ? 'utf16le' : 'utf8'), mask: new Uint8Array(Buffer.byteLength(a.text, a.utf16 ? 'utf16le' : 'utf8')).fill(0xff) };
       const out: any[] = [];
       for (let i = 0; out.length < a.limit;) { const o = findPattern(x.data, pat, i); if (o < 0) break; const ad = x.isNative ? x.program.fromFileOff(o) : -1; const f = ad >= 0 && x.analyzed ? x.analysis.containing(ad) : undefined; out.push({ offset: '0x' + o.toString(16), address: ad >= 0 ? x.program.fmt(ad) : '', function: f ? x.analysis.display(f) : '', bytes: x.data.subarray(o, o + Math.min(16, pat.bytes.length + 8)).toString('hex') }); i = o + 1; }
-      return { data: out.length ? out : 'no occurrence' };
+      const left = newLeft(); let full = out.length >= a.limit;
+      if (!full && isBox(x)) for (const p of piecesOf(x, left, { signal: c.signal })) { for (let i = 0; ;) { const o = findPattern(p.data, pat, i); if (o < 0) break; if (out.length >= a.limit) { full = true; break; } out.push({ file: p.path, offset: '0x' + o.toString(16), bytes: p.data.subarray(o, o + Math.min(16, pat.bytes.length + 8)).toString('hex') }); i = o + 1; } if (full) break; }
+      return { data: out.length ? out : 'no occurrence', limits: [...(full ? [`stopped at the first ${plural(a.limit, 'occurrence')} (raise “limit”)`] : []), ...leftNotes(left)] };
     },
   },
   {

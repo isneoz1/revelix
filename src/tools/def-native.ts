@@ -5,7 +5,9 @@ import { TARGET } from './def-session.ts';
 import { hex } from '../util/bin.ts';
 import { XK, XK_NAME, type Func, type Analysis } from '../native/analyze.ts';
 import { disassemble, formatAsm, pcode, type AsmLine } from '../native/disasm.ts';
-import { classify } from '../native/strings.ts';
+import { classify, scanStrings } from '../native/strings.ts';
+import { newLeft, leftNotes } from '../archive/contents.ts';
+import { isBox, piecesOf, MEDIA } from './inside.ts';
 import { peCertificates, peVersion, peManifest, authentihash, peChecksum } from '../formats/pe.ts';
 import { fatSlices, isFat } from '../formats/macho.ts';
 import { peOverlay, machoFunctionStarts, peUnwindChains } from '../native/layout.ts';
@@ -214,13 +216,19 @@ export const nativeTools: Tool[] = [
     },
   },
   {
-    name: 'strings', group: 'data', title: 'Strings', core: true, desc: 'Strings of the target (any format), classified (url, path, key, format…), with the function that uses them.', input: { target: TARGET, filter: t.str('regex'), kind: t.str('class: url, ip, email, path, registry, domain, guid, base64, format, sql, crypto, command, key, error'), min: t.int('minimum length', { def: 5, min: 2 }), xrefs: t.bool('functions that use it', { def: false }), ...PAGE },
+    name: 'strings', group: 'data', title: 'Strings', core: true, desc: 'Strings of the target (any format; the files inside a package or an archive included), classified (url, path, key, format…), with the function that uses them.', input: { target: TARGET, filter: t.str('regex'), kind: t.str('class: url, ip, email, path, registry, domain, guid, base64, format, sql, crypto, command, key, error'), min: t.int('minimum length', { def: 5, min: 2 }), xrefs: t.bool('functions that use it', { def: false }), ...PAGE },
     run: async (a, c) => {
       const x = c.target(), f = rx(a.filter);
-      const list = x.isNative ? x.strings.list : (await import('../native/strings.ts')).scanStrings(x.data, { min: a.min });
-      const l = list.filter((s) => s.text.length >= a.min && (!f || f.test(s.text)) && (!a.kind || classify(s.text).includes(a.kind)));
+      const keep = (s: string) => s.length >= a.min && (!f || f.test(s)) && (!a.kind || classify(s).includes(a.kind));
+      if (isBox(x)) { // a container: the strings of every file inside, never those of the packed bytes
+        const left = newLeft(), rows: any[] = [], from = a.offset ?? 0, lim = a.limit ?? 100; let n = 0;
+        for (const p of piecesOf(x, left, { skip: MEDIA, signal: c.signal })) { c.progress(left.files, 0, p.path); for (const s of scanStrings(p.data, { min: a.min })) { if (!keep(s.text)) continue; if (n >= from && rows.length < lim) rows.push({ file: p.path, offset: hex(s.off), text: s.text.length > 300 ? s.text.slice(0, 297) + '…' : s.text, class: classify(s.text), encoding: s.enc === 'ascii' ? '' : s.enc }); n++; } }
+        return { data: rows.length ? rows : n ? `Only ${plural(n, 'string')} in all: offset is past the end.` : 'no matching string', limits: [...(n > from + rows.length ? [`${plural(n, 'string')} in all (offset/limit to continue)`] : []), ...leftNotes(left)] };
+      }
+      const list = x.isNative ? x.strings.list : scanStrings(x.data, { min: a.min });
+      const l = list.filter((s) => keep(s.text));
       const { items, more } = page(l, a);
-      return { data: items.map((s) => ({ [x.isNative ? 'address' : 'offset']: x.isNative ? x.program.fmt(s.addr) : hex(s.off), text: s.text.length > 300 ? s.text.slice(0, 297) + '…' : s.text, class: classify(s.text), encoding: s.enc === 'ascii' ? '' : s.enc, ...(a.xrefs && x.isNative ? { functions: [...new Set(x.analysis.xrefs.toRange(s.addr, s.addr + 1).map((r) => x.analysis.containing(r.from)).filter(Boolean).map((g) => x.analysis.display(g!)))].slice(0, 5) } : {}) })), limits: more };
+      return { data: !l.length ? 'no matching string' : items.map((s) => ({ [x.isNative ? 'address' : 'offset']: x.isNative ? x.program.fmt(s.addr) : hex(s.off), text: s.text.length > 300 ? s.text.slice(0, 297) + '…' : s.text, class: classify(s.text), encoding: s.enc === 'ascii' ? '' : s.enc, ...(a.xrefs && x.isNative ? { functions: [...new Set(x.analysis.xrefs.toRange(s.addr, s.addr + 1).map((r) => x.analysis.containing(r.from)).filter(Boolean).map((g) => x.analysis.display(g!)))].slice(0, 5) } : {}) })), limits: more };
     },
   },
   {

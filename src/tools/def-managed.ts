@@ -22,7 +22,8 @@ import { evmBytes, evmDisasm, evmMetadata, evmInfo, evmDecompile, evmRuntime } f
 import { parseLua, luaDis, luaDecompile } from '../managed/lua.ts';
 import { Hermes, isHermes } from '../managed/hermes.ts';
 import { Beam, erl } from '../managed/beam.ts';
-import { Il2Cpp, dartInfo, v8Cache } from '../managed/il2cpp.ts';
+import { Il2Cpp, dartInfo } from '../managed/il2cpp.ts';
+import { v8Cache } from '../managed/v8cache.ts';
 import { writeNew } from '../util/write.ts';
 import { capNote, cutList, cutText, topCounts, plural } from '../util/cut.ts';
 
@@ -279,7 +280,7 @@ export const managedTools: Tool[] = [
     },
   },
   { name: 'dart', group: 'managed', title: 'Dart AOT (Flutter)', desc: 'Dart snapshot in libapp.so / App.framework: version hash, options, symbols.', input: { target: TARGET }, run: (_a, c) => ({ data: dartInfo(c.target().program), limits: ['Dart classes and functions need a tool specific to each version (see external: blutter).'] }) },
-  { name: 'v8cache', group: 'managed', title: 'V8 code cache', desc: 'Header of a V8 code cache (.jsc, .cache): version, options, size.', input: { target: TARGET }, run: (_a, c) => { try { return { data: v8Cache(c.target().data) }; } catch (e: any) { throw new InputError(e.message); } } },
+  { name: 'v8cache', group: 'managed', title: 'V8 code cache', desc: 'JavaScript compiled by V8 (bytenode .jsc, Node.js, Electron and Chrome code cache): exact V8 version found from its hash, Node.js releases or Chrome version that produced it, length of the source, options, names and strings of the script.', input: { target: TARGET, view: t.oneOf(['overview', 'strings'] as const, 'view', { def: 'overview' }), filter: t.str('regex on the strings'), ...PAGE }, run: (a, c) => { let v; try { v = v8Cache(c.target().data); } catch (e: any) { throw new InputError(e.message); } if (a.view === 'strings') { const f = rx(a.filter); const hit = v.strings.filter((s) => !f || f.test(s.text)), p = page(hit, a); return hit.length ? { data: p.items, limits: p.more } : { data: a.filter ? `None of the ${plural(v.strings.length, 'string')} matches ${a.filter}.` : 'No readable string in this cache: the script may be encrypted.' }; } return { data: { ...v.info, first_strings: v.strings.slice(0, 40).map((s) => s.text) }, limits: [...v.notes, ...(v.strings.length > 40 ? [`${v.strings.length} strings: the first 40 are shown (view=strings)`] : [])], next: ['v8cache view=strings'] }; } },
 ];
 
 /** PyInstaller archives: extraction of the CArchive and the PYZ. */
