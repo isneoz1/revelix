@@ -3,7 +3,7 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } fro
 import { createHash } from 'node:crypto';
 import { crc32 } from 'node:zlib';
 import { basename, join, relative } from 'node:path';
-import { t, InputError } from '../core/schema.ts';
+import { t, InputError, NotNative } from '../core/schema.ts';
 import type { Ctx, Tool } from '../core/registry.ts';
 import type { Target } from '../core/session.ts';
 import type { Func } from '../native/analyze.ts';
@@ -243,7 +243,7 @@ export const sigTools: Tool[] = [
         return { data: { target: y.name, bytes: sig.bytes.length, results: hits.length ? hits : 'no occurrence' }, limits: hits.length >= a.limit ? [`at least ${plural(a.limit, 'occurrence')} (limit)`] : [], next: ['decompile', 'xrefs'] };
       }
       if (!a.at) throw new InputError('Give “at” (function or address to sign) or “find” (signature to look for).');
-      if (!x.isNative) throw new InputError('signature applies to native code (PE, ELF, Mach-O, raw binary).');
+      if (!x.isNative) throw new NotNative('signature applies to native code (PE, ELF, Mach-O, raw binary).');
       const p = x.program, an = x.analysis, at = x.addr(a.at), f = an.funcs.get(at) ?? an.containing(at);
       const m = maskedCode(p, an, at, { maxBytes: a.max, end: f && f.addr === at && f.end > at ? f.end : undefined, mode: a.mode as MaskMode });
       if (!m.bytes.length) throw new InputError(`No readable byte at ${p.fmt(at)}.`);

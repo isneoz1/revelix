@@ -18,7 +18,7 @@
   <a href="https://github.com/isneoz1/opsis/releases/latest"><img alt="Dernière version" src="https://img.shields.io/github/v/release/isneoz1/opsis?color=e0703a&label=version"></a>
   <a href="LICENSE"><img alt="Licence MIT" src="https://img.shields.io/badge/licence-MIT-e0703a"></a>
   <img alt="Node.js ≥ 22.18" src="https://img.shields.io/badge/node-%E2%89%A5%2022.18-3c873a">
-  <img alt="136 outils" src="https://img.shields.io/badge/outils-136-7b61ff">
+  <img alt="137 outils" src="https://img.shields.io/badge/outils-137-7b61ff">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-pr%C3%AAt-0a84ff">
   <img alt="Ni Java ni Python" src="https://img.shields.io/badge/ni%20Java%20ni%20Python-%E2%9C%93-2ea043">
 </p>
@@ -28,7 +28,7 @@
   <a href="https://isneoz1.github.io/opsis/">Site</a> ·
   <a href="#démarrage-rapide">Démarrage rapide</a> ·
   <a href="docs/MCP.md">Avec une IA</a> ·
-  <a href="docs/REFERENCE.md">Les 136 outils</a> ·
+  <a href="docs/REFERENCE.md">Les 137 outils</a> ·
   <a href="README.md">🇬🇧 English</a>
 </p>
 
@@ -48,9 +48,9 @@
 
 ## Pourquoi Opsis ?
 
-- **Un moteur, trois visages.** Chaque capacité est une seule définition d'outil, servie à l'identique à une IA (MCP), à votre terminal (`opsis …`) et à une interface web locale. 136 outils, un seul comportement.
+- **Un moteur, trois visages.** Chaque capacité est une seule définition d'outil, servie à l'identique à une IA (MCP), à votre terminal (`opsis …`) et à une interface web locale. 137 outils, un seul comportement.
 - **De vrais décompilateurs, sans dépendance lourde.** Le décompilateur de Ghidra tourne compilé en WebAssembly avec 180 variantes de processeur SLEIGH ; à côté : décompilateurs C#, Java, Python, Hermes, BEAM, WebAssembly, ActionScript et **Rust**. Ni Java, ni Python, ni licence IDA : `npm install` et c'est parti.
-- **Pensé pour les agents d'IA.** Un profil par défaut compact (50 outils, plus `find_tools` et `call_tool` pour atteindre les autres), chaque résultat marqué d'une preuve (`ev_…`) que le modèle peut relire, le contenu des cibles signalé comme non fiable, progression et annulation par MCP.
+- **Pensé pour les agents d'IA.** Un profil par défaut compact (51 outils, plus `find_tools` et `call_tool` pour atteindre les autres), chaque résultat marqué d'une preuve (`ev_…`) que le modèle peut relire, le contenu des cibles signalé comme non fiable, progression et annulation par MCP.
 - **Une décompilation Rust qui se vérifie.** Paniques reconstruites avec `fichier:ligne`, littéraux `&str`, `match`, boucles étiquetées, structures déduites — et chaque fonction est confrontée au binaire (appels, littéraux, positions, flot) puis classée *complète*, *partielle* ou *secours*.
 - **Sûr par défaut.** Les fichiers sont lus, jamais exécutés. Réseau, exécution, appareils et écritures restent fermés tant que vous ne les ouvrez pas (`opsis policy`). Tout reste sur votre machine.
 - **Rien de caché.** Chaque limite, borne, entrée écartée, boucle ou structure abîmée est comptée et dite dans le résultat — jamais écartée en silence. Les refus de sécurité disent pourquoi, et les bornes principales sont des paramètres que l'on peut relever (`limit`, `max`, `regex_ms`…).
@@ -102,7 +102,7 @@ Profils, transport HTTP, preuves et sécurité : **[docs/MCP.md](docs/MCP.md)**.
   </tr>
   <tr>
     <td><img src="docs/media/06-go.png" alt="Go"><br><b>Go.</b> Version, modules, fonctions par paquet.</td>
-    <td><img src="docs/media/07-tools.png" alt="Outils"><br><b>136 outils</b> dans l'interface, la ligne de commande et par MCP.</td>
+    <td><img src="docs/media/07-tools.png" alt="Outils"><br><b>137 outils</b> dans l'interface, la ligne de commande et par MCP.</td>
   </tr>
   <tr>
     <td><img src="docs/media/09-cli-call-args.png" alt="call_args"><br><b>Que reçoit chaque appel ?</b> <code>call_args</code></td>
@@ -237,7 +237,7 @@ opsis help <outil>                              # aide de chaque outil
 
 | Contrôle | Résultat |
 |---|---|
-| Essais automatiques | 222 essais (`npm test`) sous Linux, macOS et Windows en intégration continue — aucun laissé de côté : l’intégration continue télécharge les vrais fichiers nécessaires (bibliothèque standard de Rust, Newtonsoft.Json) depuis leurs archives officielles |
+| Essais automatiques | 329 essais (`npm test`) sous Linux, macOS et Windows en intégration continue — aucun laissé de côté : l’intégration continue télécharge les vrais fichiers nécessaires (bibliothèque standard de Rust, Newtonsoft.Json) depuis leurs archives officielles |
 | Scénario de bout en bout | 451 appels d’outils sur de vrais fichiers : 441 résultats, 10 refus attendus vérifiés mot pour mot, 0 échec |
 | Décompilateur C# | 0 appel, champ ou chaîne perdu sur 41 653 méthodes |
 | Hermes / BEAM / WebAssembly | 0 perte sur 72 116 / 13 983 / 2 432 fonctions |

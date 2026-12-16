@@ -8,11 +8,14 @@ import { TARGET } from './def-session.ts';
 import type { Target } from '../core/session.ts';
 import { embeddedPpdb, Ppdb } from '../managed/ppdb.ts';
 import { DotNet, type NetType } from '../managed/dotnet.ts';
+import { features, uiDocs } from '../managed/netui.ts';
 import { JavaClass } from '../managed/javaclass.ts';
 import { decompileClass, type JavaProvider } from '../managed/javaservice.ts';
+import { cutMembers } from '../managed/members.ts';
+import { fallbackMethod } from '../managed/javafallback.ts';
 import { zip, type Archive } from '../archive/archive.ts';
 import { Apk, jarSignature, dexProvider } from '../mobile/apk.ts';
-import { Dex, prettyMethod, type DClass } from '../mobile/dex.ts';
+import { Dex, prettyMethod, readable, type DClass } from '../mobile/dex.ts';
 import { makeEnv } from '../mobile/dex2class.ts';
 import { parseAxml, xmlText, Arsc } from '../mobile/axml.ts';
 import { parsePyc, disText, allCodes, flagNames, pyRepr, isCode, parseMarshal, knownVersion } from '../managed/pyc.ts';
@@ -22,7 +25,7 @@ import { evmBytes, evmDisasm, evmMetadata, evmInfo, evmDecompile, evmRuntime } f
 import { parseLua, luaDis, luaDecompile } from '../managed/lua.ts';
 import { Hermes, isHermes } from '../managed/hermes.ts';
 import { Beam, erl } from '../managed/beam.ts';
-import { Il2Cpp, dartInfo } from '../managed/il2cpp.ts';
+import { Il2Cpp } from '../managed/il2cpp.ts';
 import { v8Cache } from '../managed/v8cache.ts';
 import { writeNew } from '../util/write.ts';
 import { capNote, cutList, cutText, topCounts, plural } from '../util/cut.ts';
@@ -71,6 +74,24 @@ function findClass(names: string[], q: string): string {
   if (any.length === 1) return any[0];
   throw new InputError(any.length ? `“${q}” matches ${plural(any.length, 'class', 'classes')}: ${any.slice(0, 10).map((n) => n.replace(/\//g, '.')).join(', ')}${any.length > 10 ? '…' : ''}` : `Class not found: ${q}`);
 }
+/** “package.Class.method”, “Class::method”, “Class#method” or a class alone; a bare method name is looked up in the classes by the caller. */
+function memberOf(names: string[], q: string): { cls: string; name?: string } {
+  const s = q.replace(/\(.*$/s, '').replace(/::|#|->/g, '.').replace(/;\./g, '.').trim();
+  try { return { cls: findClass(names, s) }; } catch (e) {
+    const i = s.lastIndexOf('.');
+    if (i <= 0) throw e;
+    return { cls: findClass(names, s.slice(0, i)), name: s.slice(i + 1) };
+  }
+}
+/** Source of one method: cut out of the decompiled class, else rebuilt by the fallback decompiler. */
+async function methodText(prov: JavaProvider, k: JavaClass, name: string, o: { signal?: AbortSignal; timeoutMs?: number }): Promise<{ text: string; limits: string[] }> {
+  const ms = k.methods.filter((m) => m.name === name);
+  if (!ms.length) throw new InputError(`Methods of this class: ${cutText(k.methods.map((m) => m.name).join(', '), 600)}`);
+  let l: string[] = [], why = '';
+  try { const r = await decompileClass(k.name, prov, o); l = cutMembers(r.code, name === '<init>' ? k.name.split(/[/$]/).pop()! : name); } catch (e: any) { if (o.signal?.aborted) throw e; why = e.message; }
+  if (l.length) return { text: `// ${k.dotted}\n${l.join('\n\n')}`, limits: [] };
+  return { text: ms.map((m) => { try { return `// ${k.dotted}: ${k.decl(m)}\n${fallbackMethod(k, m, '')}`; } catch (e: any) { return `// ${k.decl(m)}: ${e.message}\n${k.asm(m)}`; } }).join('\n\n'), limits: [`rebuilt method by method (${why || 'written differently in the source of the class'})`] };
+}
 // ---------- Android ----------
 interface DroidBag { apk?: Apk; dex: Dex[]; env: ReturnType<typeof makeEnv>; prov: JavaProvider; names: string[] }
 function android(x: Target): DroidBag {
@@ -101,42 +122,68 @@ async function exportJava(x: Target, c: Ctx, a: any): Promise<any> {
   return { data: { ...st, failure_examples: bad.slice(0, 10) }, limits };
 }
 const isInner = (j: JavaBag, n: string) => { const i = n.lastIndexOf('$'); return i > 0 && (j.prov.inners(n.slice(0, i)).includes(n) || j.names.includes(n.slice(0, i))); };
-const VIEWS_NET = ['overview', 'types', 'type', 'method', 'il', 'resources', 'references', 'pinvoke', 'strings', 'search', 'debug', 'sources', 'export'] as const;
+const VIEWS_NET = ['overview', 'types', 'type', 'methods', 'method', 'xrefs', 'il', 'resources', 'references', 'pinvoke', 'strings', 'search', 'xaml', 'features', 'debug', 'sources', 'export'] as const;
 
 export const managedTools: Tool[] = [
   {
-    name: 'dotnet', group: 'managed', title: '.NET', core: true, desc: '.NET assembly: types, decompiled C#, IL, resources, P/Invoke, references, search, complete export as C#.',
-    input: { target: TARGET, view: t.oneOf(VIEWS_NET, 'view', { def: 'overview' }), name: t.str('type, method or 0x06… token'), filter: t.str('regex'), out: t.str('folder (export) or file (resources)'), ...PAGE },
+    name: 'dotnet', group: 'managed', title: '.NET', core: true, desc: '.NET assembly: types, methods, decompiled C#, IL, cross-references, resources, P/Invoke, references, search, complete export as C#. xaml: the WPF windows and dictionaries compiled into it, back to XAML, each button with the method it calls. features: enumerations and the code that uses each value, GUIDs, command-line options, settings, registry and environment keys.',
+    input: { target: TARGET, view: t.oneOf(VIEWS_NET, 'view', { def: 'overview' }), name: t.str('type, method or 0x06… token; document (xaml); list to page (features)'), filter: t.str('regex'), out: t.str('folder (export)'), ...PAGE },
     run: (a, c) => {
       const x = c.target(), n = net(x), f = rx(a.filter);
       const L = (l: any[]) => { const p = page(l, a); return { data: p.items, limits: p.more }; };
       switch (a.view) {
         case 'types': return L(n.types.filter((q) => !f || f.test(q.full)).map((q) => ({ token: '0x' + q.token.toString(16), kind: q.kind, name: q.full, base: q.base, methods: q.methods.length, fields: q.fields.length })));
         case 'type': { const ty = n.findType(need(a.name, 'name')); if (!ty) throw new InputError(`Type not found: ${a.name}`); return { text: n.typeSource(ty, true) }; }
+        case 'methods': return L(n.types.flatMap((q) => q.methods.map((m) => ({ q, m }))).filter(({ q, m }) => !f || f.test(`${q.full}.${m.name}`)).map(({ q, m }) => ({ method: `${q.full}.${m.name}`, token: '0x' + m.token.toString(16), signature: m.sig, ...(m.pinvoke ? { native: `${m.pinvoke.module}!${m.pinvoke.name}` } : {}) })));
         case 'method': { const m = n.findMethods(need(a.name, 'name')); if (!m.length) throw new InputError(`Method not found: ${a.name}`); return { text: m.slice(0, 12).map((q) => `// ${n.ownerOf(q.token & 0xffffff)?.full} · 0x${q.token.toString(16)}\n${n.csharp(q)}`).join('\n\n'), limits: m.length > 12 ? [`${plural(m.length, 'method')} match: the first 12 are shown`] : [] }; }
+        case 'xrefs': { const q = need(a.name ?? a.filter, 'name').replace(/::/g, '.'), re = rx(q)!, short = rx(q.replace(/^(?:[\w`+]+(?:\\\.|\.))+(?=[\w`+<>]+(?:\\\.|\.)[\w`+<>]+$)/, ''))!, out: any[] = [], memo = new Map<number, string | null>(); let unread = 0; for (const ty of n.types) for (const m of ty.methods) { if (out.length > 5000) break; const b = (() => { try { return n.body(m); } catch { unread++; return null; } })(); for (const i of b?.ins ?? []) { if (i.op === 'ldstr') { const s = typeof i.arg === 'string' ? i.arg : n.userString(i.arg); if (re.test(s)) out.push({ from: `${ty.full}.${m.name}`, instruction: 'ldstr', to: JSON.stringify(cutText(s, 120)) }); continue; } if (typeof i.arg !== 'number' || !/^(?:call|calli|callvirt|jmp|newobj|ldfld|ldflda|stfld|ldsfld|ldsflda|stsfld|ldftn|ldvirtftn|ldtoken|castclass|isinst|newarr|box|unbox|unbox\.any|initobj|ldobj|stobj|ldelema|ldelem|stelem)$/.test(i.op)) continue; let s = memo.get(i.arg); if (s === undefined) { const k = n.tokenInfo(i.arg), full = k.text, own = i.arg >>> 24 === 6 ? `${n.ownerOf(i.arg & 0xffffff)?.full}.${k.name}` : ''; s = re.test(full) || short.test(full) && (!own || re.test(own)) || own && re.test(own) ? full : null; memo.set(i.arg, s); } if (s !== null) out.push({ from: `${ty.full}.${m.name}`, instruction: i.op, to: cutText(s, 160) }); } } const r = L(out); if (out.length > 5000) r.limits.unshift(STOP(5000, 'references')); if (unread) r.limits.push(`${unread} method bodies unreadable: not searched`); return r; }
         case 'il': { const m = n.findMethods(need(a.name, 'name')); if (!m.length) throw new InputError(`Method not found: ${a.name}`); return { text: m.slice(0, 8).map((q) => `// 0x${q.token.toString(16)}\n${n.il(q)}`).join('\n\n'), limits: m.length > 8 ? [`${plural(m.length, 'method')} match: the first 8 are shown`] : [] }; }
         case 'resources': return L(n.resources());
+        case 'xaml': {
+          const docs = uiDocs(n, x.data), read = (d: (typeof docs)[number]) => { try { return d.doc(); } catch { return null; } };
+          if (!docs.length) return { data: 'no WPF document in this assembly (its interface, if any, is built by code, Windows Forms or another toolkit)' };
+          if (a.name) {
+            const k = a.name.toLowerCase().replace(/\\/g, '/').replace(/\.(?:baml|xaml)$/, ''), is = (d: (typeof docs)[number]) => d.path.toLowerCase().replace(/\.xaml$/, '');
+            let hit = docs.filter((d) => is(d) === k); if (!hit.length) hit = docs.filter((d) => is(d).endsWith(`/${k}`)); if (!hit.length) hit = docs.filter((d) => is(d).includes(k) || read(d)?.cls?.toLowerCase().endsWith(k.replace(/\//g, '.')));
+            if (hit.length !== 1) throw new InputError(hit.length ? `“${a.name}” matches ${plural(hit.length, 'document')}: ${cutText(hit.map((d) => d.path).join(', '), 600)}` : `Document not found: ${a.name}`);
+            const r = hit[0].doc();
+            return { text: r.xaml, limits: r.problems, next: r.cls ? [`dotnet view=type name=${r.cls}`] : [] };
+          }
+          const all = docs.map((d) => ({ d, r: read(d) })), hit = all.filter(({ d, r }) => !f || f.test(d.path) || f.test(r?.cls ?? '') || f.test(r?.xaml ?? '')), p = page(hit, a), bad = all.filter((q) => !q.r).length;
+          return { data: p.items.map(({ d, r }) => (r ? { document: d.path, root: r.root, ...(r.cls ? { class: r.cls } : {}), elements: r.elements, ...(r.named.length ? { named: cutList(r.named.map((q) => `${q.name}: ${q.type}`), 12) } : {}), ...(r.handlers.length ? { events: cutList(r.handlers.map((h) => `${h.element} · ${h.event} → ${h.handler}`), 20) } : {}), ...(r.bindings.length ? { bindings: cutList([...new Set(r.bindings.map((q) => q.path))], 12) } : {}), ...(r.sources.length ? { merges: cutList(r.sources, 12) } : {}), ...(r.problems.length ? { problems: r.problems } : {}) } : { document: d.path, problem: 'unreadable' })), limits: [...(bad ? [`${plural(bad, 'document')} unreadable`] : []), ...p.more], next: ['dotnet view=xaml name=<document>'] };
+        }
+        case 'features': {
+          const r = x.slot('net-features', () => features(n)), T = (s: unknown) => !f || f.test(JSON.stringify(s)), lists = ['enums', 'enum_arguments', 'guids', 'options', 'keys_read', 'settings', 'commands'] as const;
+          const note = [...(r.unread ? [`${r.unread} method bodies unreadable: what they use is missing`] : []), 'a value computed, taken from a variable or chosen between two branches is not attributed'];
+          const row = (e: any) => (e.members ? { ...e, members: cutList(e.members, a.name ? 400 : 14) } : e);
+          if (a.name) { const k = a.name.toLowerCase().replace(/[ -]/g, '_') as (typeof lists)[number]; if (!lists.includes(k)) throw new InputError(`Lists: ${lists.join(', ')}`); const o = L((r[k] as any[]).filter(T).map(row)); return { ...o, limits: [...o.limits, ...note] }; }
+          const top = (k: (typeof lists)[number], m: number) => { const l = (r[k] as any[]).filter(T); return l.length ? { [k]: cutList(l.map(row), m) } : {}; }, uses = new Map<string, number>(); for (const s of r.enum_arguments) if (T(s)) uses.set(s.enum, (uses.get(s.enum) ?? 0) + 1);
+          const data = { ...top('enums', 25), ...(uses.size ? { enum_values_passed: topCounts([...uses], 25) } : {}), ...top('options', 40), ...top('keys_read', 40), ...top('settings', 40), ...top('commands', 40), ...top('guids', 25) };
+          return { data: Object.keys(data).length ? data : 'no enumeration, GUID, option, setting or key in this assembly', limits: note, next: ['dotnet view=features name=enum_arguments', 'dotnet view=features name=guids'] };
+        }
         case 'debug': if (!n.debugInfo) throw new InputError('No portable PDB: neither embedded nor next to the file (.pdb). A Windows PDB (MSF) opens with pdb.'); return { data: n.debugInfo.overview() };
         case 'sources': { const q = n.debugInfo; if (!q) throw new InputError('No portable PDB.'); if (a.name) { const d = q.docs.find((z) => z.name === a.name) ?? q.docs.find((z) => z.name.toLowerCase().endsWith(a.name!.toLowerCase())); if (!d) throw new InputError('Document not found.'); if (!d.source) throw new InputError('This document is not embedded in the PDB.'); return { text: d.source() }; } return L(q.docs.filter((z) => !f || f.test(z.name)).map((z) => ({ document: z.name, language: z.language, embedded: z.source ? 'yes' : 'no', hash: z.hash }))); }
         case 'references': return L(n.references());
         case 'pinvoke': return L(n.pinvokes());
         case 'strings': { const out: any[] = []; let unread = 0; for (const ty of n.types) for (const m of ty.methods) { if (out.length > 20000) break; const b = (() => { try { return n.body(m); } catch { unread++; return null; } })(); for (const i of b?.ins ?? []) if (i.op === 'ldstr') { const s = typeof i.arg === 'string' ? i.arg : n.userString(i.arg); if (!f || f.test(s)) out.push({ method: `${ty.full}.${m.name}`, string: cutText(s, 300) }); } } const r = L(out); if (out.length > 20000) r.limits.unshift(STOP(20000, 'strings')); if (unread) r.limits.push(`${unread} method bodies unreadable: their strings are missing`); return r; }
         case 'search': { const q = rx(need(a.filter, 'filter'))!, out: any[] = []; for (const ty of n.types) { if (q.test(ty.full)) out.push({ kind: ty.kind, name: ty.full }); for (const m of ty.methods) if (q.test(m.name)) out.push({ kind: 'method', name: `${ty.full}.${m.name}`, token: '0x' + m.token.toString(16) }); for (const g of ty.fields) if (q.test(g.name)) out.push({ kind: 'field', name: `${ty.full}.${g.name}`, type: g.type }); } return L(out); }
-        case 'export': { const dir = outDir(c, need(a.out, 'out')); let ok = 0; const bad: string[] = []; const top = n.types.filter((q) => !q.full.includes('+') && !q.full.includes('/') && q.name !== '<Module>' && (!f || f.test(q.full))); for (const ty of top) { try { put(dir, `${(ty.ns || '_').replace(/\./g, '/')}/${ty.name.replace(/[<>`|]/g, '_')}.cs`, n.typeSource(ty, true)); ok++; } catch (e: any) { bad.push(`${ty.full}: ${e.message}`); } c.progress(ok, top.length, ty.full); } if (bad.length) put(dir, 'FAILURES.txt', bad.join('\n')); return { data: { folder: dir, types: ok, failures: bad.length, failure_examples: bad.slice(0, 8) }, limits: bad.length > 8 ? [`${plural(bad.length, 'failure')}: the first 8 are shown, all are in FAILURES.txt`] : [] }; }
+        case 'export': { const dir = outDir(c, need(a.out, 'out')); let ok = 0; const bad: string[] = []; const top = n.types.filter((q) => !q.full.includes('+') && !q.full.includes('/') && q.name !== '<Module>' && (!f || f.test(q.full))); for (const ty of top) { try { put(dir, `${(ty.ns || '_').replace(/\./g, '/')}/${ty.name.replace(/[<>`|]/g, '_')}.cs`, n.typeSource(ty, true)); ok++; } catch (e: any) { bad.push(`${ty.full}: ${e.message}`); } c.progress(ok, top.length, ty.full); } let pages = 0; for (const d of uiDocs(n, x.data)) { if (f && !f.test(d.path)) continue; try { put(dir, d.path, d.doc().xaml); pages++; } catch (e: any) { bad.push(`${d.path}: ${e.message}`); } } if (bad.length) put(dir, 'FAILURES.txt', bad.join('\n')); return { data: { folder: dir, types: ok, ...(pages ? { xaml_documents: pages } : {}), failures: bad.length, failure_examples: bad.slice(0, 8) }, limits: bad.length > 8 ? [`${plural(bad.length, 'failure')}: the first 8 are shown, all are in FAILURES.txt`] : [] }; }
       }
-      const asm = n.assembly(), ent = n.entryToken ? n.tokenInfo(n.entryToken).text : '';
-      return { data: { assembly: asm, runtime: n.version, flags: n.flags, entry_point: ent, types: n.types.length, methods: n.types.reduce((s, q) => s + q.methods.length, 0), references: n.references().map((r) => `${r.name} ${r.version}`), resources: n.resources().length, pinvoke: n.pinvokes().length, namespaces: cutList([...new Set(n.types.map((q: NetType) => q.ns))].filter(Boolean), 60), obfuscation_hints: n.obfuscation() }, next: ['dotnet view=types', 'dotnet view=type name=…', 'dotnet view=export out=…'] };
+      const asm = n.assembly(), ent = n.entryToken ? n.tokenInfo(n.entryToken).text : '', pages = uiDocs(n, x.data).length;
+      return { data: { assembly: asm, runtime: n.version, flags: n.flags, entry_point: ent, types: n.types.length, methods: n.types.reduce((s, q) => s + q.methods.length, 0), references: n.references().map((r) => `${r.name} ${r.version}`), resources: n.resources().length, pinvoke: n.pinvokes().length, ...(pages ? { wpf_documents: pages } : {}), namespaces: cutList([...new Set(n.types.map((q: NetType) => q.ns))].filter(Boolean), 60), obfuscation_hints: n.obfuscation() }, next: ['dotnet view=types', 'dotnet view=type name=…', ...(pages ? ['dotnet view=xaml'] : []), 'dotnet view=features', 'dotnet view=export out=…'] };
     },
   },
   {
     name: 'java', group: 'managed', title: 'Java', core: true, desc: 'Class, JAR, WAR, DEX or APK: Java source (embedded Vineflower + fallback decompiler), bytecode, search, references, signature, project export.',
-    input: { target: TARGET, view: t.oneOf(['overview', 'classes', 'class', 'bytecode', 'members', 'search', 'xrefs', 'strings', 'signature', 'maven', 'export'] as const, 'view', { def: 'overview' }), name: t.str('class, or method to look for'), filter: t.str('regex'), out: t.str('folder (export)'), max: t.int('maximum number of classes (export)', { def: 20000 }), timeout: t.int('seconds per class', { def: 90 }), ...PAGE },
+    input: { target: TARGET, view: t.oneOf(['overview', 'classes', 'class', 'methods', 'method', 'bytecode', 'members', 'search', 'xrefs', 'strings', 'signature', 'maven', 'export'] as const, 'view', { def: 'overview' }), name: t.str('class, method “Class.method”, or name to look for'), filter: t.str('regex'), out: t.str('folder (export)'), max: t.int('maximum number of classes (export)', { def: 20000 }), timeout: t.int('seconds per class', { def: 90 }), ...PAGE },
     run: async (a, c) => {
       const x = c.target(), j = java(x), f = rx(a.filter), L = (l: any[], extra: string[] = []) => { const p = page(l, a); return { data: p.items, limits: [...extra, ...p.more] }; };
       switch (a.view) {
         case 'classes': return L(j.names.filter((n) => !f || f.test(n.replace(/\//g, '.'))).map((n) => n.replace(/\//g, '.')));
         case 'class': { const n = findClass(j.names, need(a.name, 'name')); const r = await decompileClass(n, j.prov, { signal: c.signal, timeoutMs: a.timeout * 1000 }); return { text: r.code, limits: r.failed.map((q) => `${q.method}: ${q.how}`) }; }
-        case 'bytecode': { const k = j.get(findClass(j.names, need(a.name, 'name'))); return { text: `${k.summary()}  // ${k.javaVersion}\n\n${k.methods.filter((m) => !f || f.test(m.name)).map((m) => k.asm(m)).join('\n\n')}` }; }
+        case 'methods': { const out: any[] = []; let bad = 0; for (const n of j.names) { let k: JavaClass; try { k = j.get(n); } catch { bad++; continue; } for (const m of k.methods) if (!f || f.test(`${k.dotted}.${m.name}`)) out.push({ method: `${k.dotted}.${m.name}`, signature: k.decl(m), bytes: m.code?.len ?? 0 }); } return L(out, bad ? [`${plural(bad, 'unreadable class', 'unreadable classes')} not listed`] : []); }
+        case 'method': { const { cls, name } = memberOf(j.names, need(a.name, 'name')); if (!name) { const r = await decompileClass(cls, j.prov, { signal: c.signal, timeoutMs: a.timeout * 1000 }); return { text: r.code, limits: r.failed.map((q) => `${q.method}: ${q.how}`) }; } return methodText(j.prov, j.get(cls), name, { signal: c.signal, timeoutMs: a.timeout * 1000 }); }
+        case 'bytecode': { const { cls, name } = memberOf(j.names, need(a.name, 'name')), k = j.get(cls), l = k.methods.filter((m) => (!name || m.name === name) && (!f || f.test(m.name))); if (!l.length) throw new InputError(`Methods of this class: ${cutText(k.methods.map((m) => m.name).join(', '), 600)}`); return { text: `${k.summary()}  // ${k.javaVersion}\n\n${l.map((m) => k.asm(m)).join('\n\n')}` }; }
         case 'members': { const k = j.get(findClass(j.names, need(a.name, 'name'))); return { text: `${k.summary()}  // ${k.javaVersion}, source ${k.sourceFile || '?'}\n\n${k.fields.map((m) => `  ${k.decl(m)};`).join('\n')}\n\n${k.methods.map((m) => `  ${k.decl(m)};`).join('\n')}` }; }
         case 'search': { const q = rx(need(a.filter ?? a.name, 'filter'))!, out: any[] = []; let bad = 0; for (const n of j.names) { let k: JavaClass; try { k = j.get(n); } catch { bad++; continue; } if (q.test(k.dotted)) out.push({ kind: k.kind, name: k.dotted }); for (const m of k.methods) if (q.test(m.name)) out.push({ kind: 'method', name: `${k.dotted}.${m.name}`, signature: m.desc }); for (const m of k.fields) if (q.test(m.name)) out.push({ kind: 'field', name: `${k.dotted}.${m.name}`, signature: m.desc }); if (out.length > 5000) break; } return L(out, [...(out.length > 5000 ? [STOP(5000, 'matches')] : []), ...(bad ? [`${bad} unreadable classes not searched`] : [])]); }
         case 'xrefs': { const q = rx(need(a.name ?? a.filter, 'name'))!, out: any[] = []; let bad = 0; for (const n of j.names) { let k: JavaClass; try { k = j.get(n); } catch { bad++; continue; } for (const m of k.methods) { if (!m.code) continue; const seen = new Set<string>(); for (const i of k.ins(m)) { const key = i.ref ? `${i.ref.cls.replace(/\//g, '.')}.${i.ref.name}` : i.str; if (key && q.test(key) && !seen.has(key)) { seen.add(key); out.push({ from: `${k.dotted}.${m.name}`, instruction: i.op, to: i.str !== undefined ? JSON.stringify(cutText(i.str, 100)) : cutText(i.args, 140) }); } } } if (out.length > 5000) break; } return L(out, [...(out.length > 5000 ? [STOP(5000, 'references')] : []), ...(bad ? [`${bad} unreadable classes not searched`] : [])]); }
@@ -155,7 +202,7 @@ export const managedTools: Tool[] = [
   },
   {
     name: 'android', group: 'mobile', title: 'Android', core: true, desc: 'APK, DEX, AXML, ARSC: manifest, permissions, components, verified signatures (v1–v3.1), resources, classes, Java, smali, references, JNI, frameworks.',
-    input: { target: TARGET, view: t.oneOf(['overview', 'manifest', 'signature', 'resources', 'classes', 'class', 'smali', 'method', 'search', 'xrefs', 'strings', 'jni', 'files', 'export'] as const, 'view', { def: 'overview' }), name: t.str('class, method “Class.method”, resource or file'), filter: t.str('regex'), out: t.str('folder (export)'), max: t.int('maximum number of classes', { def: 20000 }), ...PAGE },
+    input: { target: TARGET, view: t.oneOf(['overview', 'manifest', 'signature', 'resources', 'classes', 'class', 'methods', 'method', 'smali', 'search', 'xrefs', 'strings', 'jni', 'files', 'export'] as const, 'view', { def: 'overview' }), name: t.str('class, method “Class.method”, resource or file'), filter: t.str('regex'), out: t.str('folder (export)'), max: t.int('maximum number of classes', { def: 20000 }), ...PAGE },
     run: async (a, c) => {
       const x = c.target(), f = rx(a.filter), L = (l: any[], extra: string[] = []) => { const p = page(l, a); return { data: p.items, limits: [...extra, ...p.more] }; };
       if (x.ident.type === 'axml') return { text: xmlText(parseAxml(x.data)) };
@@ -170,10 +217,11 @@ export const managedTools: Tool[] = [
         case 'resources': { const ar = apkOf(x).arsc; if (!ar) throw new InputError('No resources.arsc.'); if (!a.name && !a.filter) { const by: any = {}; for (const e of ar.entries.values()) by[e.type] = (by[e.type] ?? 0) + 1; return { data: { packages: ar.packages, total: ar.entries.size, types: by } }; } return L(ar.find(a.name ?? a.filter).map((e) => ({ id: '0x' + e.id.toString(16), name: `${e.type}/${e.name}`, values: cutList(e.values.map((v) => cutText(`${v.config}=${v.bag ? v.bag.slice(0, 6).map((q) => `${q.key}:${q.value}`).join(',') + (v.bag.length > 6 ? ` (+${plural(v.bag.length - 6, 'item')})` : '') : v.value}`, 160)), 20) }))); }
         case 'classes': return L(d.names.filter((n) => !f || f.test(n.replace(/\//g, '.'))).map((n) => { const k = d.env.all.get(`L${n};`)!; return { class: n.replace(/\//g, '.'), parent: k.superName.slice(1, -1).replace(/\//g, '.'), methods: k.methods.length, fields: k.fields.length, dex: k.dex.name }; }));
         case 'class': { const r = await decompileClass(cls().name.slice(1, -1), d.prov, { signal: c.signal, timeoutMs: 90_000 }); return { text: r.code, limits: r.failed.map((q) => `${q.method}: ${q.how}`) }; }
-        case 'smali': return { text: cls().dex.smali(cls()) };
-        case 'method': { const q = need(a.name, 'name'), i = q.lastIndexOf('.'); if (i < 0) throw new InputError('Expected form: package.Class.method'); const k = d.env.all.get(`L${findClass(d.names, q.slice(0, i))};`)!, ms = k.methods.filter((m) => m.name === q.slice(i + 1)); if (!ms.length) throw new InputError(`Methods of this class: ${cutText(k.methods.map((m) => m.name).join(', '), 600)}`); const { fallbackMethod } = await import('../managed/javafallback.ts'); const jc = new JavaClass(d.prov.bytes(k.name.slice(1, -1))!); return { text: ms.map((m) => `// ${prettyMethod(m)}\n${(() => { const jm = jc.methods.find((z) => z.name === m.name && z.desc === m.desc); try { return jm ? fallbackMethod(jc, jm, '') : ''; } catch (e: any) { return `// ${e.message}`; } })()}\n\n/*\n${k.dex.smali(k, m).trim()}\n*/`).join('\n\n') }; }
+        case 'smali': { const { cls: q, name } = memberOf(d.names, need(a.name, 'name')), k = d.env.all.get(`L${q};`)!, l = name ? k.methods.filter((m) => m.name === name) : []; if (name && !l.length) throw new InputError(`Methods of this class: ${cutText(k.methods.map((m) => m.name).join(', '), 600)}`); return { text: name ? l.map((m) => k.dex.smali(k, m).trim()).join('\n\n') : k.dex.smali(k) }; }
+        case 'methods': { const out: any[] = []; for (const k of d.env.all.values()) { const nm = k.name.slice(1, -1).replace(/\//g, '.'); for (const m of k.methods) if (!f || f.test(`${nm}.${m.name}`)) out.push({ method: `${nm}.${m.name}`, signature: prettyMethod(m).slice(prettyMethod(m).indexOf('(')), ...(m.flags & 0x100 ? { native: 'yes' } : {}), dex: k.dex.name }); } return L(out); }
+        case 'method': { const { cls: q, name } = memberOf(d.names, need(a.name, 'name')); if (!name) { const r = await decompileClass(q, d.prov, { signal: c.signal, timeoutMs: 90_000 }); return { text: r.code, limits: r.failed.map((z) => `${z.method}: ${z.how}`) }; } const k = d.env.all.get(`L${q};`)!, r = await methodText(d.prov, new JavaClass(d.prov.bytes(q)!), name, { signal: c.signal, timeoutMs: 90_000 }); return { text: `${r.text}\n\n/*\n${k.methods.filter((m) => m.name === name).map((m) => k.dex.smali(k, m).trim()).join('\n\n')}\n*/`, limits: r.limits }; }
         case 'search': { const q = rx(need(a.filter ?? a.name, 'filter'))!, out: any[] = []; for (const k of d.env.all.values()) { const nm = k.name.slice(1, -1).replace(/\//g, '.'); if (q.test(nm)) out.push({ kind: 'class', name: nm }); for (const m of k.methods) if (q.test(m.name)) out.push({ kind: 'method', name: `${nm}.${m.name}${m.desc}` }); for (const g of k.fields) if (q.test(g.name)) out.push({ kind: 'field', name: `${nm}.${g.name}`, type: g.type }); if (out.length > 5000) break; } return L(out, out.length > 5000 ? [STOP(5000, 'matches')] : []); }
-        case 'xrefs': { const q = rx(need(a.name ?? a.filter, 'name'))!, out: any[] = []; for (const dx of d.dex) for (const [k, l] of dx.xrefs) if (q.test(k.slice(2))) for (const r of l) { out.push({ target: cutText(k.slice(2), 120), kind: ({ s: 'string', f: 'field', m: 'call', t: 'type' } as any)[k[0]], from: prettyMethod(r.m).split('(')[0], position: r.pc }); if (out.length > 5000) return L(out, [STOP(5000, 'references')]); } return L(out); }
+        case 'xrefs': { const q = rx(need(a.name ?? a.filter, 'name'))!, out: any[] = []; for (const dx of d.dex) for (const [k, l] of dx.xrefs) { const raw = k.slice(2), name = k[0] === 's' ? raw : readable(raw); if (q.test(raw) || (name !== raw && q.test(name))) for (const r of l) { out.push({ target: cutText(k[0] === 's' ? JSON.stringify(raw) : name, 160), kind: ({ s: 'string', f: 'field', m: 'call', t: 'type' } as any)[k[0]], from: prettyMethod(r.m).split('(')[0], position: r.pc }); if (out.length > 5000) return L(out, [STOP(5000, 'references')]); } } return L(out); }
         case 'strings': { const s = new Set<string>(); for (const dx of d.dex) for (const q of dx.strings()) if (q.length > 2 && (!f || f.test(q))) s.add(q); return L([...s].map((q) => cutText(q, 300))); }
         case 'export': return exportJava(x, c, { ...a, out: need(a.out, 'out') });
       }
@@ -269,17 +317,17 @@ export const managedTools: Tool[] = [
     },
   },
   {
-    name: 'il2cpp', group: 'managed', title: 'Unity IL2CPP', desc: 'global-metadata.dat: classes, methods, fields, strings; with the native binary, attaches the names to the functions (renaming possible).', input: { target: TARGET, view: t.oneOf(['overview', 'classes', 'class', 'strings', 'link'] as const, 'view', { def: 'overview' }), binary: t.str('libil2cpp.so or GameAssembly.dll (link)'), apply: t.bool('rename the binary\'s functions', { def: false }), name: t.str('class'), filter: t.str('regex'), ...PAGE },
+    name: 'il2cpp', group: 'managed', title: 'Unity IL2CPP', desc: 'global-metadata.dat: classes, methods, fields, strings; with the native binary, attaches the names to the functions (renaming possible).', input: { target: TARGET, view: t.oneOf(['overview', 'classes', 'class', 'methods', 'strings', 'link'] as const, 'view', { def: 'overview' }), binary: t.str('libil2cpp.so or GameAssembly.dll (link)'), apply: t.bool('rename the binary\'s functions', { def: false }), name: t.str('class'), filter: t.str('regex'), ...PAGE },
     run: (a, c) => {
       const x = c.target(), m: Il2Cpp = x.slot('il2cpp', () => { try { return new Il2Cpp(x.data); } catch (e: any) { throw new InputError(e.message); } }), f = rx(a.filter), L = (l: any[]) => { const p = page(l, a); return { data: p.items, limits: [...p.more, ...m.warnings] }; };
       if (a.view === 'classes') return L(m.types.filter((q) => !f || f.test(q.full)).map((q) => ({ class: q.full, image: m.images[q.image]?.name ?? '', methods: q.methodCount, fields: q.fieldCount })));
+      if (a.view === 'methods') return L(m.methods.map((q) => m.methodName(q)).filter((q) => !f || f.test(q)).map((q) => ({ method: q })));
       if (a.view === 'class') { const ty = m.types.find((q) => q.full === a.name) ?? m.types.find((q) => q.name === a.name); if (!ty) throw new InputError(`Class not found: ${a.name}`); return { text: m.classText(ty) }; }
       if (a.view === 'strings') return L(m.literals.filter((q) => !f || f.test(q)).map((q) => cutText(q, 300)));
       if (a.view === 'link') { const t2 = c.session.get(need(a.binary, 'binary')), p = t2.program, map = m.link(p); const rows = [...map].map(([i, ad]) => ({ address: p.fmt(ad), method: m.methodName(m.methods[i]) })).filter((q) => !f || f.test(q.method)); if (a.apply) { let n = 0; for (const [i, ad] of map) { const nm = m.methodName(m.methods[i]); p.addSym({ addr: ad, name: nm, kind: 'func', size: 0, source: 'user' }); p.byName.set(nm, ad); n++; } if (t2.analyzed) for (const [i, ad] of map) { const fn = t2.analysis.funcs.get(ad); if (fn) fn.name = m.methodName(m.methods[i]); } c.session.current = x; return { data: { attached: n, examples: rows.slice(0, 10) } }; } c.session.current = x; return L(rows); }
       return { data: { version: m.version, layout: m.sub, images: m.images.map((q) => `${q.name} (${plural(q.typeCount, 'type')})`), types: m.types.length, methods: m.methods.length, fields: m.fields.length, literals: m.literals.length, warnings: m.warnings }, next: ['il2cpp view=link binary=GameAssembly.dll'] };
     },
   },
-  { name: 'dart', group: 'managed', title: 'Dart AOT (Flutter)', desc: 'Dart snapshot in libapp.so / App.framework: version hash, options, symbols.', input: { target: TARGET }, run: (_a, c) => ({ data: dartInfo(c.target().program), limits: ['Dart classes and functions need a tool specific to each version (see external: blutter).'] }) },
   { name: 'v8cache', group: 'managed', title: 'V8 code cache', desc: 'JavaScript compiled by V8 (bytenode .jsc, Node.js, Electron and Chrome code cache): exact V8 version found from its hash, Node.js releases or Chrome version that produced it, length of the source, options, names and strings of the script.', input: { target: TARGET, view: t.oneOf(['overview', 'strings'] as const, 'view', { def: 'overview' }), filter: t.str('regex on the strings'), ...PAGE }, run: (a, c) => { let v; try { v = v8Cache(c.target().data); } catch (e: any) { throw new InputError(e.message); } if (a.view === 'strings') { const f = rx(a.filter); const hit = v.strings.filter((s) => !f || f.test(s.text)), p = page(hit, a); return hit.length ? { data: p.items, limits: p.more } : { data: a.filter ? `None of the ${plural(v.strings.length, 'string')} matches ${a.filter}.` : 'No readable string in this cache: the script may be encrypted.' }; } return { data: { ...v.info, first_strings: v.strings.slice(0, 40).map((s) => s.text) }, limits: [...v.notes, ...(v.strings.length > 40 ? [`${v.strings.length} strings: the first 40 are shown (view=strings)`] : [])], next: ['v8cache view=strings'] }; } },
 ];
 

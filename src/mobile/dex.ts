@@ -287,4 +287,6 @@ export class Dex {
   strings(): string[] { return Array.from({ length: this.nStrings }, (_, i) => this.str(i)); }
 }
 export const dotted = (d: string) => javaType(d);
+/** Reference as a person writes it: “android.widget.Button.setText(java.lang.CharSequence)” for “Landroid/widget/Button;->setText(Ljava/lang/CharSequence;)V”. */
+export const readable = (ref: string): string => { const i = ref.indexOf('->'); if (i < 0) return javaType(ref); const c = javaType(ref.slice(0, i)), m = ref.slice(i + 2), p = m.indexOf('('); return p < 0 ? `${c}.${m}` : `${c}.${m.slice(0, p)}(${splitDesc(m.slice(p)).params.map(javaType).join(', ')})`; };
 export const prettyMethod = (m: { cls: string; name: string; desc: string }) => { const d = splitDesc(m.desc); return `${javaType(m.cls)}.${m.name}(${d.params.map(javaType).join(', ')}): ${javaType(d.ret)}`; };

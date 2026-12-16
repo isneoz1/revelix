@@ -46,6 +46,8 @@ export function toJsonSchema(props: Record<string, Field>): any {
 }
 
 export class InputError extends Error {}
+/** A tool made for native code was called on something else: the registry hands the question to the tool of that format. */
+export class NotNative extends InputError {}
 
 function dist(a: string, b: string): number {
   const d = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -76,7 +78,7 @@ export function validate(props: Record<string, Field>, input: any): any {
     if (out[k] === undefined) {
       if (f.def !== undefined) out[k] = f.def;
       else if (!f.opt) throw new InputError(`Missing required parameter: “${k}” (${f.desc})`);
-    }
+    } else if (!f.opt && f.def === undefined && Array.isArray(out[k]) && !out[k].filter((q: any) => q !== '').length) throw new InputError(`Missing required parameter: “${k}” (${f.desc})`);
   }
   return out;
 }

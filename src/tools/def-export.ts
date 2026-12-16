@@ -3,7 +3,7 @@
 // allows it: the script stays correct if the other tool loads the binary elsewhere (library, PIE).
 import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
-import { t, InputError } from '../core/schema.ts';
+import { t, InputError, NotNative } from '../core/schema.ts';
 import type { Tool } from '../core/registry.ts';
 import type { Target } from '../core/session.ts';
 import { TARGET } from './def-session.ts';
@@ -64,7 +64,7 @@ export const exportTools: Tool[] = [
     input: { target: TARGET, format: t.oneOf(FORMATS, 'format', { def: 'idapython' }), source: t.oneOf(['all', 'annotations'] as const, 'names to carry over: all chosen names, or only the annotations', { def: 'all' }), filter: t.str('regex on the names and texts'), path: t.str('output file (otherwise: rendered text)') },
     run: (a, c) => {
       const x = c.target();
-      if (!x.isNative) throw new InputError('export_names applies to native code (PE, ELF, Mach-O, raw binary).');
+      if (!x.isNative) throw new NotNative('export_names applies to native code (PE, ELF, Mach-O, raw binary).');
       let f: RegExp | null = null;
       if (a.filter) { try { f = new RegExp(a.filter, 'i'); } catch { throw new InputError(`Invalid regular expression: ${a.filter}`); } }
       const items = collect(x, a.source, f), script = render(a.format, x, items);

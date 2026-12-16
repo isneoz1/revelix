@@ -125,6 +125,9 @@ export class DotNet {
     if (!(c & 0x80)) { n = c; p += 1; } else if (!(c & 0x40)) { n = ((c & 0x3f) << 8) | b.u8(p + 1); p += 2; } else { n = ((c & 0x1f) << 24) | (b.u8(p + 1) << 16) | (b.u8(p + 2) << 8) | b.u8(p + 3); p += 4; }
     return n > 1 ? b.slice(p, n - 1).toString('utf16le') : '';
   }
+  /** Position of the literal strings in the file (stream #US), and its size. */
+  get userStringsAt(): number { return this.#us; }
+  get userStringsSize(): number { return this.#usSize; }
   *userStrings(): Generator<{ offset: number; text: string }> {
     for (let i = 1; i < this.#usSize;) { const c = this.b.u8(this.#us + i); const [n, h] = !(c & 0x80) ? [c, 1] : !(c & 0x40) ? [((c & 0x3f) << 8) | this.b.u8(this.#us + i + 1), 2] : [((c & 0x1f) << 24) | (this.b.u8(this.#us + i + 1) << 16) | (this.b.u8(this.#us + i + 2) << 8) | this.b.u8(this.#us + i + 3), 4]; if (n > 1) yield { offset: i, text: this.userString(i) }; i += n + h; if (!n) i = Math.max(i, 1); }
   }
@@ -231,7 +234,7 @@ export class DotNet {
   #ownerName(m: number): string { const T = this.tables[2]; let lo = 0; for (let i = 0; i < T.length; i++) if (T[i][5] <= m) lo = i; else break; return this.typeName(2, lo + 1); }
   ownerOf(m: number): NetType | undefined { if (!this.#owner) { this.#owner = new Map(); for (const t of this.types) for (const x of t.methods) this.#owner.set(x.token & 0xffffff, t); } return this.#owner.get(m); }
   findType(q: string): NetType | undefined { const l = q.toLowerCase(); return this.types.find((t) => t.full === q) ?? this.types.find((t) => t.name === q) ?? this.types.find((t) => t.full.toLowerCase() === l || t.name.toLowerCase() === l) ?? this.types.find((t) => t.full.toLowerCase().includes(l)); }
-  findMethods(q: string): NetMethod[] { const tok = /^(0x)?0?6[0-9a-f]{6}$/i.test(q) ? parseInt(q.replace(/^0x/, ''), 16) : 0; const out: NetMethod[] = []; const l = q.toLowerCase(); for (const t of this.types) for (const m of t.methods) if (m.token === tok || `${t.full}.${m.name}`.toLowerCase() === l || `${t.full}::${m.name}`.toLowerCase() === l || m.name.toLowerCase() === l) out.push(m); return out; }
+  findMethods(q: string): NetMethod[] { const tok = /^(0x)?0?6[0-9a-f]{6}$/i.test(q) ? parseInt(q.replace(/^0x/, ''), 16) : 0; const out: NetMethod[] = []; const l = q.toLowerCase(); for (const t of this.types) for (const m of t.methods) if (m.token === tok || `${t.full}.${m.name}`.toLowerCase() === l || `${t.full}::${m.name}`.toLowerCase() === l || m.name.toLowerCase() === l) out.push(m); if (!out.length && /\w(?:\.|::)\w/.test(q)) { const tail = '.' + l.replace(/::/g, '.'); for (const t of this.types) for (const m of t.methods) if (`.${t.full}.${m.name}`.toLowerCase().endsWith(tail)) out.push(m); } return out; }
   /** Readable name of a token. */
   token(tok: number): string { return this.tokenInfo(tok).text; }
   tokenInfo(tok: number): { text: string; owner?: string; name?: string; sig?: ReturnType<DotNet['sigMethod']>; ftype?: string; isField?: boolean; targs?: string[] } {

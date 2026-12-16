@@ -11,7 +11,7 @@
 
 Dekompiluj, badaj i wyjaśniaj dowolne pliki binarne — kod natywny, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware i ponad 300 formatów plików — jednym silnikiem, dostępnym jako serwer MCP, wiersz poleceń i interfejs WWW. Wszystko działa lokalnie.
 
-Stworzone i utrzymywane przez [NeoZ](https://github.com/isneoz1) · wolne i otwarte oprogramowanie (MIT) · wersja 3.0.0 · 136 narzędzi
+Stworzone i utrzymywane przez [NeoZ](https://github.com/isneoz1) · wolne i otwarte oprogramowanie (MIT) · wersja 3.0.0 · 137 narzędzi
 
 > Ta strona to tłumaczenie wykonane z pomocą AI: wiążący jest README w języku angielskim, a poprawki są mile widziane. Interfejs i wyniki narzędzi Opsis są po angielsku.
 

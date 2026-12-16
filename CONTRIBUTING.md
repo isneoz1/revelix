@@ -61,6 +61,12 @@ The numbers in the README come from these tools (all in `scripts/dev/`, run from
 | E-mail: messages and their route, mbox, Outlook MSG, TNEF (winmail.dat), compressed RTF | `node --test tests/email.test.ts` — the MS-OXRTFCP specification example |
 | Regular-expression guard: V8's linear-time fallback, time budgets in the JavaScript interpreter, PowerShell `-replace` and Sigma | `node --test tests/guard.test.ts` |
 | Walks that drop nothing in silence: links, loops, depth, special files, damaged chains and partition tables, extraction bounds | `node --test tests/walkers.test.ts` — romfs, cramfs, FAT12, exFAT, ext2, ISO 9660, OLE, ASAR, Minix, JFFS2 and MBR images built in the test |
+| Public pages: version, date, figures, links, anchors, images, shared image | `node --test tests/docs.test.ts` — after adding a tool or a test: `npm run figures` (recomputes every figure and rewrites it everywhere), then `npm run docs` and `npm run social` |
+| WPF documents, handlers, feature inventory, protobuf of a .NET assembly | `node --test tests/dotnet.test.ts` — a small assembly compiled from the source kept in `scripts/dev/netfixture.ts`, with a document written byte by byte (`tests/baml.ts`) |
+| Web sites: pages, scripts, technologies, refusals, saved captures | `node --test tests/web.test.ts` — a local server built in the test, no request leaves the machine |
+| Manifests and lock files of every package manager | `node --test tests/lockfiles.test.ts` |
+| Containers inside containers, frameworks, Linux kernels, V8 cache, HarmonyOS packages | `node --test tests/inside.test.ts tests/kernel.test.ts` |
+| Machine-learning models, logic signals | `node --test tests/models.test.ts tests/signals.test.ts` |
 | Previous names (Revelix, REA V2): commands, variables, data folder, database, MCP entries and resources | `node --test tests/compat.test.ts` |
 | End-to-end scenario on real files | `node scripts/dev/e2e.mjs [group]` with `OPSIS_SP` pointing at a folder holding `samples/` (definitions: `scripts/dev/e2e.json`; relative paths are looked up under `samples/`, then under `OPSIS_SP`; configuration isolated in `OPSIS_SP/home`). A call whose third element is a message must be refused with that message (security policy, missing parameter): such refusals are verified, not counted as failures; the exit code is non-zero on any failure |
 

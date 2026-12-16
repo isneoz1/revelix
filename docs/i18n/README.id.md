@@ -11,7 +11,7 @@
 
 Dekompilasi, jelajahi, dan jelaskan biner apa pun — kode native, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware, dan lebih dari 300 format berkas — dengan satu mesin, tersedia sebagai server MCP, baris perintah, dan antarmuka web. Semuanya berjalan secara lokal.
 
-Dibuat dan dikelola oleh [NeoZ](https://github.com/isneoz1) · gratis dan sumber terbuka (MIT) · versi 3.0.0 · 136 alat
+Dibuat dan dikelola oleh [NeoZ](https://github.com/isneoz1) · gratis dan sumber terbuka (MIT) · versi 3.0.0 · 137 alat
 
 > Halaman ini adalah terjemahan yang dibuat dengan bantuan AI: README berbahasa Inggris adalah acuannya dan koreksi sangat diterima. Antarmuka dan keluaran alat Opsis berbahasa Inggris.
 

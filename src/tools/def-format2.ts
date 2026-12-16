@@ -18,6 +18,7 @@ import { DECODERS as DECODERS1, edges, type Capture, readCapture, channel, stats
 import { isNibArchive, nibSummary, nibObjects, nibKeyed, isBom, assetsCar } from '../formats/apple2.ts';
 import { isAbc, Abc, hapInfo } from '../formats/harmony.ts';
 import { readPng, writePng, compareImages } from '../formats/image.ts';
+import { tableStrings } from '../formats/strtables.ts';
 import { parsePlistAny } from '../util/files.ts';
 import { writeNew } from '../util/write.ts';
 
@@ -168,7 +169,7 @@ export const format2Tools: Tool[] = [
       const cls = z.classes.filter((k) => !f || f.test(k.name)), paged = (l: any[], one: string, many = `${one}s`) => ({ data: l.length ? l.slice(a.offset, a.offset + a.limit) : `No ${one}${a.filter ? ` matches ${a.filter}` : ' in this bytecode'}.`, limits: [...limits, ...(l.length > a.offset + a.limit ? [`${plural(l.length, one, many)} in all (offset/limit to continue)`] : [])] });
       if (a.view === 'classes') return paged(cls.map((k) => ({ class: k.name, methods: k.methods.length, fields: k.fields.length, source: k.source })), 'class', 'classes');
       if (a.view === 'class') { const k = z.classes.find((q) => q.name === a.name) ?? z.classes.find((q) => q.name.includes(a.name ?? '\0')); if (!k) throw new InputError(a.name ? `Class not found: ${a.name} (view=classes lists them)` : 'Give the class: name=… (view=classes lists them)'); return { data: { class: k.name, parent: k.super, source: k.source, fields: k.fields, methods: k.methods.map((m) => ({ name: m.name, ...(m.code ? { bytes: m.code.size, registers: m.code.vregs, arguments: m.code.args, position: '0x' + m.code.off.toString(16) } : {}) })) }, limits }; }
-      if (a.view === 'strings') return paged(z.strings().filter((s) => !f || f.test(s)), 'string');
+      if (a.view === 'strings') return paged([...new Set((tableStrings(Buffer.from(z.d.buffer, z.d.byteOffset, z.d.length), 'abc', 1) ?? []).map((s) => s.text))].filter((s) => !f || f.test(s)), 'string');
       return { data: { format: 'Ark bytecode', version: z.version, size: z.size, classes: z.classes.length, methods: z.classes.reduce((n, k) => n + k.methods.length, 0) }, limits: z.warnings, next: ['harmony view=classes'] };
     } },
   { name: 'image_diff', group: 'diff', title: 'Compare two images', desc: 'Compares two PNG screenshots pixel by pixel: changed proportion, areas, and difference image (out).', input: { target: TARGET, other: t.req('second PNG image'), tolerance: t.int('tolerated deviation per channel', { def: 8, min: 0, max: 255 }), out: t.str('PNG file to write (must not exist)') },

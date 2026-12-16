@@ -40,6 +40,9 @@ import { innoSetup, isInnoUninstaller } from '../formats/inno.ts';
 import { DotNet } from '../managed/dotnet.ts';
 import { plural } from '../util/cut.ts';
 import { WalkGaps } from './walk.ts';
+import { burpSaved, harParse, harSaved, mhtmlSaved, savedArchive, webarchiveSaved } from '../web/saved.ts';
+import { mitmSaved, sazSaved } from '../formats/captures.ts';
+import { parsePlistAny } from '../util/files.ts';
 import { followedBy } from '../util/scan.ts';
 
 export interface Entry { path: string; size: number; dir?: boolean; link?: string; encrypted?: boolean; method?: string; mode?: number; mtime?: number; read: () => Buffer }
@@ -69,7 +72,7 @@ export function openArchive(b: Buffer, type: string, name = '', o: OpenOpts = {}
 }
 function openAny(b: Buffer, type: string, name: string, o: OpenOpts): Archive | null {
   switch (type) {
-    case 'zip': case 'apk': case 'aab': case 'apks': case 'ipa': case 'hap': case 'jar': case 'war': case 'docx': case 'xlsx': case 'pptx': case 'ooxml': case 'nupkg': case 'appx': case 'vsix': case 'whl': case 'epub': case 'odf': case 'xpi': case 'pt': case 'keras': case 'mlpackage': case 'mlnet': case 'dl4j': case 'pwtrace': case 'saz': case 'npz': case 'sigrok': return zip(b, o.password);
+    case 'zip': case 'apk': case 'aab': case 'apks': case 'ipa': case 'hap': case 'jar': case 'war': case 'docx': case 'xlsx': case 'pptx': case 'ooxml': case 'nupkg': case 'appx': case 'vsix': case 'whl': case 'epub': case 'odf': case 'xpi': case 'pt': case 'keras': case 'mlpackage': case 'mlnet': case 'dl4j': case 'pwtrace': case 'npz': case 'sigrok': return zip(b, o.password);
     case 'crx': { const n = b.readUInt32LE(4) === 3 ? 12 + b.readUInt32LE(8) : 16 + b.readUInt32LE(8) + b.readUInt32LE(12); return zip(b.subarray(n), o.password); }
     case 'tar': return tar(b);
     case 'linux': return kernelArchive(b);
@@ -110,6 +113,12 @@ function openAny(b: Buffer, type: string, name: string, o: OpenOpts): Archive | 
     case 'pbzx': return single('pbzx', 'Payload.cpio', () => pbzx(b), b);
     case 'aar': return appleArchive(b);
     case 'warc': return warc(b);
+    case 'har': return savedArchive(harSaved(harParse(b)), 'HAR capture');
+    case 'mitm': { const m = mitmSaved(b); return savedArchive(m.list, 'mitmproxy capture', m.others.length ? [`${plural(m.others.length, 'other flow')} (TCP, DNS, WebSocket): see har`] : []); }
+    case 'saz': return savedArchive(sazSaved(new Map((zip(b, o.password)?.entries ?? []).map((e) => [e.path, e.read]))), 'Fiddler capture');
+    case 'burp': return savedArchive(burpSaved(b.toString('latin1')), 'Burp Suite export');
+    case 'mhtml': { const m = mhtmlSaved(b); return savedArchive(m.list, 'MHTML page', m.from ? [`saved from ${m.from}${m.date ? ` on ${m.date}` : ''}`] : []); }
+    case 'webarchive': return savedArchive(webarchiveSaved(parsePlistAny(b)), 'Safari web archive');
     case 'cramfs': return F.cramfs(b);
     case 'romfs': return F.romfs(b);
     case 'jffs2': return F.jffs2(b);

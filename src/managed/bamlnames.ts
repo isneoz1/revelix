@@ -1,0 +1,300 @@
+// Fixed identifiers of WPF's BAML (dotnet/wpf, MIT): the document names these types, properties and system resources by number.
+
+const words = (s: string): string[] => s.trim().split(/\s+/);
+/** Types by number (a record stores −n). */
+export const TYPES = words(`
+UnknownElement AccessText AdornedElementPlaceholder Adorner AdornerDecorator AdornerLayer AffineTransform3D AmbientLight AnchoredBlock Animatable AnimationClock AnimationTimeline Application
+ArcSegment ArrayExtension AxisAngleRotation3D BaseIListConverter BeginStoryboard BevelBitmapEffect BezierSegment Binding BindingBase BindingExpression BindingExpressionBase
+BindingListCollectionView BitmapDecoder BitmapEffect BitmapEffectCollection BitmapEffectGroup BitmapEffectInput BitmapEncoder BitmapFrame BitmapImage BitmapMetadata BitmapPalette
+BitmapSource Block BlockUIContainer BlurBitmapEffect BmpBitmapDecoder BmpBitmapEncoder Bold BoolIListConverter Boolean BooleanAnimationBase BooleanAnimationUsingKeyFrames BooleanConverter
+BooleanKeyFrame BooleanKeyFrameCollection BooleanToVisibilityConverter Border BorderGapMaskConverter Brush BrushConverter BulletDecorator Button ButtonBase Byte ByteAnimation
+ByteAnimationBase ByteAnimationUsingKeyFrames ByteConverter ByteKeyFrame ByteKeyFrameCollection CachedBitmap Camera Canvas Char CharAnimationBase CharAnimationUsingKeyFrames CharConverter
+CharIListConverter CharKeyFrame CharKeyFrameCollection CheckBox Clock ClockController ClockGroup CollectionContainer CollectionView CollectionViewSource Color ColorAnimation
+ColorAnimationBase ColorAnimationUsingKeyFrames ColorConvertedBitmap ColorConvertedBitmapExtension ColorConverter ColorKeyFrame ColorKeyFrameCollection ColumnDefinition CombinedGeometry
+ComboBox ComboBoxItem CommandConverter ComponentResourceKey ComponentResourceKeyConverter CompositionTarget Condition ContainerVisual ContentControl ContentElement ContentPresenter
+ContentPropertyAttribute ContentWrapperAttribute ContextMenu ContextMenuService Control ControlTemplate ControllableStoryboardAction CornerRadius CornerRadiusConverter CroppedBitmap
+CultureInfo CultureInfoConverter CultureInfoIetfLanguageTagConverter Cursor CursorConverter DashStyle DataChangedEventManager DataTemplate DataTemplateKey DataTrigger DateTime
+DateTimeConverter DateTimeConverter2 Decimal DecimalAnimation DecimalAnimationBase DecimalAnimationUsingKeyFrames DecimalConverter DecimalKeyFrame DecimalKeyFrameCollection Decorator
+DefinitionBase DependencyObject DependencyProperty DependencyPropertyConverter DialogResultConverter DiffuseMaterial DirectionalLight DiscreteBooleanKeyFrame DiscreteByteKeyFrame
+DiscreteCharKeyFrame DiscreteColorKeyFrame DiscreteDecimalKeyFrame DiscreteDoubleKeyFrame DiscreteInt16KeyFrame DiscreteInt32KeyFrame DiscreteInt64KeyFrame DiscreteMatrixKeyFrame
+DiscreteObjectKeyFrame DiscretePoint3DKeyFrame DiscretePointKeyFrame DiscreteQuaternionKeyFrame DiscreteRectKeyFrame DiscreteRotation3DKeyFrame DiscreteSingleKeyFrame DiscreteSizeKeyFrame
+DiscreteStringKeyFrame DiscreteThicknessKeyFrame DiscreteVector3DKeyFrame DiscreteVectorKeyFrame DockPanel DocumentPageView DocumentReference DocumentViewer DocumentViewerBase Double
+DoubleAnimation DoubleAnimationBase DoubleAnimationUsingKeyFrames DoubleAnimationUsingPath DoubleCollection DoubleCollectionConverter DoubleConverter DoubleIListConverter DoubleKeyFrame
+DoubleKeyFrameCollection Drawing DrawingBrush DrawingCollection DrawingContext DrawingGroup DrawingImage DrawingVisual DropShadowBitmapEffect Duration DurationConverter
+DynamicResourceExtension DynamicResourceExtensionConverter Ellipse EllipseGeometry EmbossBitmapEffect EmissiveMaterial EnumConverter EventManager EventSetter EventTrigger Expander Expression
+ExpressionConverter Figure FigureLength FigureLengthConverter FixedDocument FixedDocumentSequence FixedPage Floater FlowDocument FlowDocumentPageViewer FlowDocumentReader
+FlowDocumentScrollViewer FocusManager FontFamily FontFamilyConverter FontSizeConverter FontStretch FontStretchConverter FontStyle FontStyleConverter FontWeight FontWeightConverter
+FormatConvertedBitmap Frame FrameworkContentElement FrameworkElement FrameworkElementFactory FrameworkPropertyMetadata FrameworkPropertyMetadataOptions FrameworkRichTextComposition
+FrameworkTemplate FrameworkTextComposition Freezable GeneralTransform GeneralTransformCollection GeneralTransformGroup Geometry Geometry3D GeometryCollection GeometryConverter
+GeometryDrawing GeometryGroup GeometryModel3D GestureRecognizer GifBitmapDecoder GifBitmapEncoder GlyphRun GlyphRunDrawing GlyphTypeface Glyphs GradientBrush GradientStop
+GradientStopCollection Grid GridLength GridLengthConverter GridSplitter GridView GridViewColumn GridViewColumnHeader GridViewHeaderRowPresenter GridViewRowPresenter GridViewRowPresenterBase
+GroupBox GroupItem Guid GuidConverter GuidelineSet HeaderedContentControl HeaderedItemsControl HierarchicalDataTemplate HostVisual Hyperlink IAddChild IAddChildInternal ICommand
+IComponentConnector INameScope IStyleConnector IconBitmapDecoder Image ImageBrush ImageDrawing ImageMetadata ImageSource ImageSourceConverter InPlaceBitmapMetadataWriter InkCanvas
+InkPresenter Inline InlineCollection InlineUIContainer InputBinding InputDevice InputLanguageManager InputManager InputMethod InputScope InputScopeConverter InputScopeName
+InputScopeNameConverter Int16 Int16Animation Int16AnimationBase Int16AnimationUsingKeyFrames Int16Converter Int16KeyFrame Int16KeyFrameCollection Int32 Int32Animation Int32AnimationBase
+Int32AnimationUsingKeyFrames Int32Collection Int32CollectionConverter Int32Converter Int32KeyFrame Int32KeyFrameCollection Int32Rect Int32RectConverter Int64 Int64Animation
+Int64AnimationBase Int64AnimationUsingKeyFrames Int64Converter Int64KeyFrame Int64KeyFrameCollection Italic ItemCollection ItemsControl ItemsPanelTemplate ItemsPresenter JournalEntry
+JournalEntryListConverter JournalEntryUnifiedViewConverter JpegBitmapDecoder JpegBitmapEncoder KeyBinding KeyConverter KeyGesture KeyGestureConverter KeySpline KeySplineConverter KeyTime
+KeyTimeConverter KeyboardDevice Label LateBoundBitmapDecoder LengthConverter Light Line LineBreak LineGeometry LineSegment LinearByteKeyFrame LinearColorKeyFrame LinearDecimalKeyFrame
+LinearDoubleKeyFrame LinearGradientBrush LinearInt16KeyFrame LinearInt32KeyFrame LinearInt64KeyFrame LinearPoint3DKeyFrame LinearPointKeyFrame LinearQuaternionKeyFrame LinearRectKeyFrame
+LinearRotation3DKeyFrame LinearSingleKeyFrame LinearSizeKeyFrame LinearThicknessKeyFrame LinearVector3DKeyFrame LinearVectorKeyFrame List ListBox ListBoxItem ListCollectionView ListItem
+ListView ListViewItem Localization LostFocusEventManager MarkupExtension Material MaterialCollection MaterialGroup Matrix Matrix3D Matrix3DConverter MatrixAnimationBase
+MatrixAnimationUsingKeyFrames MatrixAnimationUsingPath MatrixCamera MatrixConverter MatrixKeyFrame MatrixKeyFrameCollection MatrixTransform MatrixTransform3D MediaClock MediaElement
+MediaPlayer MediaTimeline Menu MenuBase MenuItem MenuScrollingVisibilityConverter MeshGeometry3D Model3D Model3DCollection Model3DGroup ModelVisual3D ModifierKeysConverter
+MouseActionConverter MouseBinding MouseDevice MouseGesture MouseGestureConverter MultiBinding MultiBindingExpression MultiDataTrigger MultiTrigger NameScope NavigationWindow NullExtension
+NullableBoolConverter NullableConverter NumberSubstitution Object ObjectAnimationBase ObjectAnimationUsingKeyFrames ObjectDataProvider ObjectKeyFrame ObjectKeyFrameCollection
+OrthographicCamera OuterGlowBitmapEffect Page PageContent PageFunctionBase Panel Paragraph ParallelTimeline ParserContext PasswordBox Path PathFigure PathFigureCollection
+PathFigureCollectionConverter PathGeometry PathSegment PathSegmentCollection PauseStoryboard Pen PerspectiveCamera PixelFormat PixelFormatConverter PngBitmapDecoder PngBitmapEncoder Point
+Point3D Point3DAnimation Point3DAnimationBase Point3DAnimationUsingKeyFrames Point3DCollection Point3DCollectionConverter Point3DConverter Point3DKeyFrame Point3DKeyFrameCollection Point4D
+Point4DConverter PointAnimation PointAnimationBase PointAnimationUsingKeyFrames PointAnimationUsingPath PointCollection PointCollectionConverter PointConverter PointIListConverter
+PointKeyFrame PointKeyFrameCollection PointLight PointLightBase PolyBezierSegment PolyLineSegment PolyQuadraticBezierSegment Polygon Polyline Popup PresentationSource PriorityBinding
+PriorityBindingExpression ProgressBar ProjectionCamera PropertyPath PropertyPathConverter QuadraticBezierSegment Quaternion QuaternionAnimation QuaternionAnimationBase
+QuaternionAnimationUsingKeyFrames QuaternionConverter QuaternionKeyFrame QuaternionKeyFrameCollection QuaternionRotation3D RadialGradientBrush RadioButton RangeBase Rect Rect3D
+Rect3DConverter RectAnimation RectAnimationBase RectAnimationUsingKeyFrames RectConverter RectKeyFrame RectKeyFrameCollection Rectangle RectangleGeometry RelativeSource RemoveStoryboard
+RenderOptions RenderTargetBitmap RepeatBehavior RepeatBehaviorConverter RepeatButton ResizeGrip ResourceDictionary ResourceKey ResumeStoryboard RichTextBox RotateTransform RotateTransform3D
+Rotation3D Rotation3DAnimation Rotation3DAnimationBase Rotation3DAnimationUsingKeyFrames Rotation3DKeyFrame Rotation3DKeyFrameCollection RoutedCommand RoutedEvent RoutedEventConverter
+RoutedUICommand RoutingStrategy RowDefinition Run RuntimeNamePropertyAttribute SByte SByteConverter ScaleTransform ScaleTransform3D ScrollBar ScrollContentPresenter ScrollViewer Section
+SeekStoryboard Selector Separator SetStoryboardSpeedRatio Setter SetterBase Shape Single SingleAnimation SingleAnimationBase SingleAnimationUsingKeyFrames SingleConverter SingleKeyFrame
+SingleKeyFrameCollection Size Size3D Size3DConverter SizeAnimation SizeAnimationBase SizeAnimationUsingKeyFrames SizeConverter SizeKeyFrame SizeKeyFrameCollection SkewTransform
+SkipStoryboardToFill Slider SolidColorBrush SoundPlayerAction Span SpecularMaterial SpellCheck SplineByteKeyFrame SplineColorKeyFrame SplineDecimalKeyFrame SplineDoubleKeyFrame
+SplineInt16KeyFrame SplineInt32KeyFrame SplineInt64KeyFrame SplinePoint3DKeyFrame SplinePointKeyFrame SplineQuaternionKeyFrame SplineRectKeyFrame SplineRotation3DKeyFrame
+SplineSingleKeyFrame SplineSizeKeyFrame SplineThicknessKeyFrame SplineVector3DKeyFrame SplineVectorKeyFrame SpotLight StackPanel StaticExtension StaticResourceExtension StatusBar
+StatusBarItem StickyNoteControl StopStoryboard Storyboard StreamGeometry StreamGeometryContext StreamResourceInfo String StringAnimationBase StringAnimationUsingKeyFrames StringConverter
+StringKeyFrame StringKeyFrameCollection StrokeCollection StrokeCollectionConverter Style Stylus StylusDevice TabControl TabItem TabPanel Table TableCell TableColumn TableRow TableRowGroup
+TabletDevice TemplateBindingExpression TemplateBindingExpressionConverter TemplateBindingExtension TemplateBindingExtensionConverter TemplateKey TemplateKeyConverter TextBlock TextBox
+TextBoxBase TextComposition TextCompositionManager TextDecoration TextDecorationCollection TextDecorationCollectionConverter TextEffect TextEffectCollection TextElement TextSearch
+ThemeDictionaryExtension Thickness ThicknessAnimation ThicknessAnimationBase ThicknessAnimationUsingKeyFrames ThicknessConverter ThicknessKeyFrame ThicknessKeyFrameCollection Thumb TickBar
+TiffBitmapDecoder TiffBitmapEncoder TileBrush TimeSpan TimeSpanConverter Timeline TimelineCollection TimelineGroup ToggleButton ToolBar ToolBarOverflowPanel ToolBarPanel ToolBarTray ToolTip
+ToolTipService Track Transform Transform3D Transform3DCollection Transform3DGroup TransformCollection TransformConverter TransformGroup TransformedBitmap TranslateTransform
+TranslateTransform3D TreeView TreeViewItem Trigger TriggerAction TriggerBase TypeExtension TypeTypeConverter Typography UIElement UInt16 UInt16Converter UInt32 UInt32Converter UInt64
+UInt64Converter UShortIListConverter Underline UniformGrid Uri UriTypeConverter UserControl Validation Vector Vector3D Vector3DAnimation Vector3DAnimationBase Vector3DAnimationUsingKeyFrames
+Vector3DCollection Vector3DCollectionConverter Vector3DConverter Vector3DKeyFrame Vector3DKeyFrameCollection VectorAnimation VectorAnimationBase VectorAnimationUsingKeyFrames
+VectorCollection VectorCollectionConverter VectorConverter VectorKeyFrame VectorKeyFrameCollection VideoDrawing ViewBase Viewbox Viewport3D Viewport3DVisual VirtualizingPanel
+VirtualizingStackPanel Visual Visual3D VisualBrush VisualTarget WeakEventManager WhitespaceSignificantCollectionAttribute Window WmpBitmapDecoder WmpBitmapEncoder WrapPanel WriteableBitmap
+XamlBrushSerializer XamlInt32CollectionSerializer XamlPathDataSerializer XamlPoint3DCollectionSerializer XamlPointCollectionSerializer XamlReader XamlStyleSerializer XamlTemplateSerializer
+XamlVector3DCollectionSerializer XamlWriter XmlDataProvider XmlLangPropertyAttribute XmlLanguage XmlLanguageConverter XmlNamespaceMapping ZoomPercentageConverter MaxElement
+`);
+/** Properties by number (a record stores −n), as Owner_Name. */
+export const PROPERTIES = words(`
+UnknownProperty AccessText_Text BeginStoryboard_Storyboard BitmapEffectGroup_Children Border_Background Border_BorderBrush Border_BorderThickness ButtonBase_Command
+ButtonBase_CommandParameter ButtonBase_CommandTarget ButtonBase_IsPressed ColumnDefinition_MaxWidth ColumnDefinition_MinWidth ColumnDefinition_Width ContentControl_Content
+ContentControl_ContentTemplate ContentControl_ContentTemplateSelector ContentControl_HasContent ContentElement_Focusable ContentPresenter_Content ContentPresenter_ContentSource
+ContentPresenter_ContentTemplate ContentPresenter_ContentTemplateSelector ContentPresenter_RecognizesAccessKey Control_Background Control_BorderBrush Control_BorderThickness
+Control_FontFamily Control_FontSize Control_FontStretch Control_FontStyle Control_FontWeight Control_Foreground Control_HorizontalContentAlignment Control_IsTabStop Control_Padding
+Control_TabIndex Control_Template Control_VerticalContentAlignment DockPanel_Dock DockPanel_LastChildFill DocumentViewerBase_Document DrawingGroup_Children FlowDocumentReader_Document
+FlowDocumentScrollViewer_Document FrameworkContentElement_Style FrameworkElement_FlowDirection FrameworkElement_Height FrameworkElement_HorizontalAlignment FrameworkElement_Margin
+FrameworkElement_MaxHeight FrameworkElement_MaxWidth FrameworkElement_MinHeight FrameworkElement_MinWidth FrameworkElement_Name FrameworkElement_Style FrameworkElement_VerticalAlignment
+FrameworkElement_Width GeneralTransformGroup_Children GeometryGroup_Children GradientBrush_GradientStops Grid_Column Grid_ColumnSpan Grid_Row Grid_RowSpan GridViewColumn_Header
+HeaderedContentControl_HasHeader HeaderedContentControl_Header HeaderedContentControl_HeaderTemplate HeaderedContentControl_HeaderTemplateSelector HeaderedItemsControl_HasHeader
+HeaderedItemsControl_Header HeaderedItemsControl_HeaderTemplate HeaderedItemsControl_HeaderTemplateSelector Hyperlink_NavigateUri Image_Source Image_Stretch ItemsControl_ItemContainerStyle
+ItemsControl_ItemContainerStyleSelector ItemsControl_ItemTemplate ItemsControl_ItemTemplateSelector ItemsControl_ItemsPanel ItemsControl_ItemsSource MaterialGroup_Children
+Model3DGroup_Children Page_Content Panel_Background Path_Data PathFigure_Segments PathGeometry_Figures Popup_Child Popup_IsOpen Popup_Placement Popup_PopupAnimation RowDefinition_Height
+RowDefinition_MaxHeight RowDefinition_MinHeight ScrollViewer_CanContentScroll ScrollViewer_HorizontalScrollBarVisibility ScrollViewer_VerticalScrollBarVisibility Shape_Fill Shape_Stroke
+Shape_StrokeThickness TextBlock_Background TextBlock_FontFamily TextBlock_FontSize TextBlock_FontStretch TextBlock_FontStyle TextBlock_FontWeight TextBlock_Foreground TextBlock_Text
+TextBlock_TextDecorations TextBlock_TextTrimming TextBlock_TextWrapping TextBox_Text TextElement_Background TextElement_FontFamily TextElement_FontSize TextElement_FontStretch
+TextElement_FontStyle TextElement_FontWeight TextElement_Foreground TimelineGroup_Children Track_IsDirectionReversed Track_Maximum Track_Minimum Track_Orientation Track_Value
+Track_ViewportSize Transform3DGroup_Children TransformGroup_Children UIElement_ClipToBounds UIElement_Focusable UIElement_IsEnabled UIElement_RenderTransform UIElement_Visibility
+Viewport3D_Children MaxDependencyProperty AdornedElementPlaceholder_Child AdornerDecorator_Child AnchoredBlock_Blocks ArrayExtension_Items BlockUIContainer_Child Bold_Inlines
+BooleanAnimationUsingKeyFrames_KeyFrames Border_Child BulletDecorator_Child Button_Content ButtonBase_Content ByteAnimationUsingKeyFrames_KeyFrames Canvas_Children
+CharAnimationUsingKeyFrames_KeyFrames CheckBox_Content ColorAnimationUsingKeyFrames_KeyFrames ComboBox_Items ComboBoxItem_Content ContextMenu_Items ControlTemplate_VisualTree
+DataTemplate_VisualTree DataTrigger_Setters DecimalAnimationUsingKeyFrames_KeyFrames Decorator_Child DockPanel_Children DocumentViewer_Document DoubleAnimationUsingKeyFrames_KeyFrames
+EventTrigger_Actions Expander_Content Figure_Blocks FixedDocument_Pages FixedDocumentSequence_References FixedPage_Children Floater_Blocks FlowDocument_Blocks FlowDocumentPageViewer_Document
+FrameworkTemplate_VisualTree Grid_Children GridView_Columns GridViewColumnHeader_Content GroupBox_Content GroupItem_Content HeaderedContentControl_Content HeaderedItemsControl_Items
+HierarchicalDataTemplate_VisualTree Hyperlink_Inlines InkCanvas_Children InkPresenter_Child InlineUIContainer_Child InputScopeName_NameValue Int16AnimationUsingKeyFrames_KeyFrames
+Int32AnimationUsingKeyFrames_KeyFrames Int64AnimationUsingKeyFrames_KeyFrames Italic_Inlines ItemsControl_Items ItemsPanelTemplate_VisualTree Label_Content LinearGradientBrush_GradientStops
+List_ListItems ListBox_Items ListBoxItem_Content ListItem_Blocks ListView_Items ListViewItem_Content MatrixAnimationUsingKeyFrames_KeyFrames Menu_Items MenuBase_Items MenuItem_Items
+ModelVisual3D_Children MultiBinding_Bindings MultiDataTrigger_Setters MultiTrigger_Setters ObjectAnimationUsingKeyFrames_KeyFrames PageContent_Child PageFunctionBase_Content Panel_Children
+Paragraph_Inlines ParallelTimeline_Children Point3DAnimationUsingKeyFrames_KeyFrames PointAnimationUsingKeyFrames_KeyFrames PriorityBinding_Bindings
+QuaternionAnimationUsingKeyFrames_KeyFrames RadialGradientBrush_GradientStops RadioButton_Content RectAnimationUsingKeyFrames_KeyFrames RepeatButton_Content RichTextBox_Document
+Rotation3DAnimationUsingKeyFrames_KeyFrames Run_Text ScrollViewer_Content Section_Blocks Selector_Items SingleAnimationUsingKeyFrames_KeyFrames SizeAnimationUsingKeyFrames_KeyFrames
+Span_Inlines StackPanel_Children StatusBar_Items StatusBarItem_Content Storyboard_Children StringAnimationUsingKeyFrames_KeyFrames Style_Setters TabControl_Items TabItem_Content
+TabPanel_Children Table_RowGroups TableCell_Blocks TableRow_Cells TableRowGroup_Rows TextBlock_Inlines ThicknessAnimationUsingKeyFrames_KeyFrames ToggleButton_Content ToolBar_Items
+ToolBarOverflowPanel_Children ToolBarPanel_Children ToolBarTray_ToolBars ToolTip_Content TreeView_Items TreeViewItem_Items Trigger_Setters Underline_Inlines UniformGrid_Children
+UserControl_Content Vector3DAnimationUsingKeyFrames_KeyFrames VectorAnimationUsingKeyFrames_KeyFrames Viewbox_Child Viewport3DVisual_Children VirtualizingPanel_Children
+VirtualizingStackPanel_Children Window_Content WrapPanel_Children XmlDataProvider_XmlSerializer MaxProperty TextBox_IsReadOnly RichTextBox_IsReadOnly
+`);
+/** Property that holds the content of an element, when nothing names it: name → numbers of the elements. */
+export const CONTENT: Record<string, string> = {
+  Actions: '198',
+  Bindings: '416 487',
+  Blocks: '8 202 208 209 376 551 627',
+  Cells: '629',
+  Child: '2 4 37 50 54 133 289 292 435 485 728',
+  Children: '28 66 163 183 207 236 242 254 288 384 408 409 437 439 601 608 625 667 670 671 679 682 703 729 730 731 732 742',
+  Columns: '258',
+  Content: '55 56 74 93 100 199 260 264 265 269 346 374 378 434 436 503 522 550 605 624 668 673 706 739',
+  Document: '166 167 210 211 212 527',
+  Figures: '446',
+  GradientStops: '251 358 502',
+  Header: '259',
+  Inlines: '41 273 327 438 580 638 702',
+  Items: '14 92 105 270 329 373 377 401 402 403 553 604 623 669 686 687',
+  KeyFrames: '45 60 69 84 129 171 305 312 323 389 428 460 470 497 510 533 562 571 614 654 712 720',
+  ListItems: '372',
+  NameValue: '300',
+  Pages: '205',
+  References: '206',
+  RowGroups: '626',
+  Rows: '630',
+  Segments: '443',
+  Setters: '122 418 419 620 688',
+  Storyboard: '17',
+  Text: '1 542 639',
+  ToolBars: '672',
+  VisualTree: '108 120 231 271 330',
+  XmlSerializer: '754',
+};
+/** System colours, fonts and parameters by number. */
+export const SYSTEM = words(`
+InternalSystemColorsStart ActiveBorderBrush ActiveCaptionBrush ActiveCaptionTextBrush AppWorkspaceBrush ControlBrush ControlDarkBrush ControlDarkDarkBrush ControlLightBrush
+ControlLightLightBrush ControlTextBrush DesktopBrush GradientActiveCaptionBrush GradientInactiveCaptionBrush GrayTextBrush HighlightBrush HighlightTextBrush HotTrackBrush InactiveBorderBrush
+InactiveCaptionBrush InactiveCaptionTextBrush InfoBrush InfoTextBrush MenuBrush MenuBarBrush MenuHighlightBrush MenuTextBrush ScrollBarBrush WindowBrush WindowFrameBrush WindowTextBrush
+ActiveBorderColor ActiveCaptionColor ActiveCaptionTextColor AppWorkspaceColor ControlColor ControlDarkColor ControlDarkDarkColor ControlLightColor ControlLightLightColor ControlTextColor
+DesktopColor GradientActiveCaptionColor GradientInactiveCaptionColor GrayTextColor HighlightColor HighlightTextColor HotTrackColor InactiveBorderColor InactiveCaptionColor
+InactiveCaptionTextColor InfoColor InfoTextColor MenuColor MenuBarColor MenuHighlightColor MenuTextColor ScrollBarColor WindowColor WindowFrameColor WindowTextColor InternalSystemColorsEnd
+InternalSystemFontsStart CaptionFontSize CaptionFontFamily CaptionFontStyle CaptionFontWeight CaptionFontTextDecorations SmallCaptionFontSize SmallCaptionFontFamily SmallCaptionFontStyle
+SmallCaptionFontWeight SmallCaptionFontTextDecorations MenuFontSize MenuFontFamily MenuFontStyle MenuFontWeight MenuFontTextDecorations StatusFontSize StatusFontFamily StatusFontStyle
+StatusFontWeight StatusFontTextDecorations MessageFontSize MessageFontFamily MessageFontStyle MessageFontWeight MessageFontTextDecorations IconFontSize IconFontFamily IconFontStyle
+IconFontWeight IconFontTextDecorations InternalSystemFontsEnd InternalSystemParametersStart ThinHorizontalBorderHeight ThinVerticalBorderWidth CursorWidth CursorHeight
+ThickHorizontalBorderHeight ThickVerticalBorderWidth FixedFrameHorizontalBorderHeight FixedFrameVerticalBorderWidth FocusHorizontalBorderHeight FocusVerticalBorderWidth
+FullPrimaryScreenWidth FullPrimaryScreenHeight HorizontalScrollBarButtonWidth HorizontalScrollBarHeight HorizontalScrollBarThumbWidth IconWidth IconHeight IconGridWidth IconGridHeight
+MaximizedPrimaryScreenWidth MaximizedPrimaryScreenHeight MaximumWindowTrackWidth MaximumWindowTrackHeight MenuCheckmarkWidth MenuCheckmarkHeight MenuButtonWidth MenuButtonHeight
+MinimumWindowWidth MinimumWindowHeight MinimizedWindowWidth MinimizedWindowHeight MinimizedGridWidth MinimizedGridHeight MinimumWindowTrackWidth MinimumWindowTrackHeight PrimaryScreenWidth
+PrimaryScreenHeight WindowCaptionButtonWidth WindowCaptionButtonHeight ResizeFrameHorizontalBorderHeight ResizeFrameVerticalBorderWidth SmallIconWidth SmallIconHeight
+SmallWindowCaptionButtonWidth SmallWindowCaptionButtonHeight VirtualScreenWidth VirtualScreenHeight VerticalScrollBarWidth VerticalScrollBarButtonHeight WindowCaptionHeight KanjiWindowHeight
+MenuBarHeight SmallCaptionHeight VerticalScrollBarThumbHeight IsImmEnabled IsMediaCenter IsMenuDropRightAligned IsMiddleEastEnabled IsMousePresent IsMouseWheelPresent IsPenWindows
+IsRemotelyControlled IsRemoteSession ShowSounds IsSlowMachine SwapButtons IsTabletPC VirtualScreenLeft VirtualScreenTop FocusBorderWidth FocusBorderHeight HighContrast DropShadow FlatMenu
+WorkArea IconHorizontalSpacing IconVerticalSpacing IconTitleWrap KeyboardCues KeyboardDelay KeyboardPreference KeyboardSpeed SnapToDefaultButton WheelScrollLines MouseHoverTime
+MouseHoverHeight MouseHoverWidth MenuDropAlignment MenuFade MenuShowDelay ComboBoxAnimation ClientAreaAnimation CursorShadow GradientCaptions HotTracking ListBoxSmoothScrolling MenuAnimation
+SelectionFade StylusHotTracking ToolTipAnimation ToolTipFade UIEffects MinimizeAnimation Border CaretWidth ForegroundFlashCount DragFullWindows BorderWidth ScrollWidth ScrollHeight
+CaptionWidth CaptionHeight SmallCaptionWidth MenuWidth MenuHeight ComboBoxPopupAnimation MenuPopupAnimation ToolTipPopupAnimation PowerLineStatus InternalSystemThemeStylesStart
+FocusVisualStyle NavigationChromeDownLevelStyle NavigationChromeStyle InternalSystemParametersEnd MenuItemSeparatorStyle GridViewScrollViewerStyle GridViewStyle GridViewItemContainerStyle
+StatusBarSeparatorStyle ToolBarButtonStyle ToolBarToggleButtonStyle ToolBarSeparatorStyle ToolBarCheckBoxStyle ToolBarRadioButtonStyle ToolBarComboBoxStyle ToolBarTextBoxStyle
+ToolBarMenuStyle InternalSystemThemeStylesEnd InternalSystemColorsExtendedStart InactiveSelectionHighlightBrush InactiveSelectionHighlightTextBrush AccentColor AccentColorLight1
+AccentColorLight2 AccentColorLight3 AccentColorDark1 AccentColorDark2 AccentColorDark3 AccentColorBrush AccentColorLight1Brush AccentColorLight2Brush AccentColorLight3Brush
+AccentColorDark1Brush AccentColorDark2Brush AccentColorDark3Brush InternalSystemColorsExtendedEnd
+`);
+/** Nearest known ancestor of each type, by number (0: none), in the order of TYPES. */
+export const BASES = `
+0 226 226 226 133 226 677 349 290 233 75 665 426 447 381 530 0 689 26 447 21 381 23 200 79 426 9 9 26 9 426 35 35 284 426 285 648 36 26 25 30 580 16 0 11 44 0 233 233 426 133 426 9 0 133 56
+100 0 59 11 59 0 233 233 35 9 437 0 11 68 0 16 233 233 668 426 426 75 135 426 135 0 83 11 83 35 381 0 233 233 134 237 553 374 0 525 201 426 426 733 107 135 226 0 0 402 426 226 231 689 0 0 35
+0 0 0 426 0 9 737 231 636 690 0 0 0 0 128 11 128 0 233 233 226 225 426 426 0 0 382 349 47 62 72 88 131 177 307 316 325 393 430 464 476 499 512 534 564 573 616 656 716 724 437 226 226 167 107
+0 170 11 170 170 233 0 0 16 233 233 9 662 9 426 179 285 99 26 0 0 381 0 558 237 26 382 0 426 557 690 269 426 0 8 0 0 225 225 226 8 225 167 107 107 426 426 0 0 0 0 0 0 0 0 35 100 101 694 426
+426 0 232 426 641 135 9 9 234 9 9 9 0 179 237 406 135 25 30 426 179 426 226 52 9 9 437 0 0 658 727 135 56 263 263 226 269 100 0 0 9 100 329 120 99 580 0 0 0 0 0 0 25 226 662 179 233 9 0 33
+226 133 648 0 290 233 426 426 426 426 426 0 426 0 0 304 11 304 0 233 233 0 311 11 311 233 0 0 233 233 0 0 0 322 11 322 0 233 233 580 79 107 231 226 135 426 426 25 30 293 0 426 0 233 0 0 0
+294 100 25 0 406 558 290 237 447 62 88 131 177 251 307 316 325 464 476 499 512 534 564 573 656 716 724 36 553 100 79 648 373 374 426 737 426 9 9 382 0 0 0 11 388 388 65 0 233 233 676 677 75
+226 9 665 402 329 270 426 238 9 9 406 734 0 0 293 294 426 0 21 23 690 690 426 739 381 424 0 426 0 11 427 426 233 233 490 26 226 226 434 226 36 667 426 107 558 9 9 0 237 9 9 109 9 490 0 0 25
+30 0 0 459 11 459 233 0 0 233 233 0 0 469 11 469 469 233 0 0 16 233 233 479 349 447 447 447 558 558 226 426 21 23 504 65 426 0 447 0 496 11 496 0 233 233 530 251 668 107 0 0 0 509 11 509 0
+233 233 558 237 381 109 426 35 0 0 56 107 426 381 109 640 676 6 9 532 11 532 233 233 426 426 0 536 0 134 290 0 0 0 676 6 504 102 100 36 109 329 107 109 557 426 226 0 561 11 561 0 233 233 0 0
+0 570 11 570 0 233 233 676 109 504 52 689 290 382 426 62 88 131 177 307 316 325 464 476 499 512 534 564 573 656 716 724 479 437 381 381 329 100 107 109 439 237 426 426 0 11 613 0 233 233 0 0
+426 426 294 553 269 437 36 648 225 648 648 294 200 0 381 0 525 0 226 640 107 426 426 9 9 0 9 9 225 135 381 0 653 11 653 0 233 233 107 226 25 30 52 0 0 9 9 665 56 270 437 601 226 100 426 226
+234 9 9 677 9 0 676 35 676 6 329 270 690 135 135 381 0 426 733 0 0 0 0 0 0 16 580 437 0 0 100 426 0 0 711 11 711 233 0 0 233 233 719 11 719 233 0 0 233 233 179 135 133 226 733 437 731 135
+135 662 97 426 0 100 25 30 437 35 0 0 0 0 0 426 0 0 0 426 426 0 426 0 426 426 0
+`.trim().split(/\s+/).map(Number);
+/** Enumerations that properties hold as a number: property (or Owner.Property when it depends on the owner) → enumeration. */
+export const ENUM_OF = new Map(words(`
+ActiveEditingMode:InkCanvasEditingMode AlignmentX:AlignmentX AlignmentY:AlignmentY AreaToApplyEffectUnits:BrushMappingMode AutoToolTipPlacement:AutoToolTipPlacement
+BaselineAlignment:BaselineAlignment BitmapScalingMode:BitmapScalingMode CacheLengthUnit:VirtualizationCacheLengthUnit CacheOption:BitmapCacheOption CachingHint:CachingHint
+Capitals:FontCapitals CharacterCasing:CharacterCasing ClearFloaters:WrapDirection ClearTypeHint:ClearTypeHint ClickMode:ClickMode ClipboardCopyMode:DataGridClipboardCopyMode
+ColorInterpolationMode:ColorInterpolationMode ComputedHorizontalScrollBarVisibility:Visibility ComputedVerticalScrollBarVisibility:Visibility ControlTabNavigation:KeyboardNavigationMode
+CreateOptions:BitmapCreateOptions CultureSource:NumberCultureSource DashCap:PenLineCap DetailsVisibility:Visibility DirectionalNavigation:KeyboardNavigationMode DisplayMode:CalendarMode
+Dock:Dock EasingMode:EasingMode EastAsianLanguage:FontEastAsianLanguage EastAsianWidths:FontEastAsianWidths EdgeMode:EdgeMode EdgeProfile:EdgeProfile EditingMode:InkCanvasEditingMode
+EditingModeInverted:InkCanvasEditingMode EndLineCap:PenLineCap ExpandDirection:ExpandDirection FillBehavior:FillBehavior FillRule:FillRule FlowDirection:FlowDirection Fraction:FontFraction
+GeometryCombineMode:GeometryCombineMode GridLinesVisibility:DataGridGridLinesVisibility HeadersVisibility:DataGridHeadersVisibility HeadingLevel:AutomationHeadingLevel
+HorizontalAlignment:HorizontalAlignment HorizontalAnchor:FigureHorizontalAnchor HorizontalContentAlignment:HorizontalAlignment HorizontalScrollBarVisibility:ScrollBarVisibility
+IsOffscreenBehavior:IsOffscreenBehavior JournalEntryPosition:JournalEntryPosition JournalOwnership:JournalOwnership KernelType:KernelType Key:Key LineJoin:PenLineJoin
+LineStackingStrategy:LineStackingStrategy LiveSetting:AutomationLiveSetting LoadedBehavior:MediaState Location:TextDecorationLocation MappingMode:BrushMappingMode MarkerStyle:TextMarkerStyle
+Modifiers:ModifierKeys MouseAction:MouseAction NavigationUIVisibility:NavigationUIVisibility NonClientFrameEdges:NonClientFrameEdges NumeralAlignment:FontNumeralAlignment
+NumeralStyle:FontNumeralStyle Orientation:Orientation OverflowMode:OverflowMode PanningMode:PanningMode PenOffsetUnit:TextDecorationUnit PenThicknessUnit:TextDecorationUnit
+PopupAnimation:PopupAnimation PreferredImeConversionMode:ImeConversionModeValues PreferredImeSentenceMode:ImeSentenceModeValues PreferredImeState:InputMethodState
+ProgressState:TaskbarItemProgressState RenderingBias:RenderingBias ResizeBehavior:GridResizeBehavior ResizeDirection:GridResizeDirection ResizeGripDirection:ResizeGripDirection
+ResizeMode:ResizeMode Rotation:Rotation RowDetailsVisibilityMode:DataGridRowDetailsVisibilityMode ScrollUnit:ScrollUnit SelectedDateFormat:DatePickerFormat
+SelectionUnit:DataGridSelectionUnit SelectiveScrollingOrientation:SelectiveScrollingOrientation SeparatorVisibility:Visibility ShaderRenderMode:ShaderRenderMode SizeToContent:SizeToContent
+SlipBehavior:SlipBehavior Source:PathAnimationSource SpellingReform:SpellingReform SpreadMethod:GradientSpreadMethod StartLineCap:PenLineCap StickyNoteType:StickyNoteType Stretch:Stretch
+StretchDirection:StretchDirection StrokeDashCap:PenLineCap StrokeEndLineCap:PenLineCap StrokeLineJoin:PenLineJoin StrokeStartLineCap:PenLineCap StyleSimulations:StyleSimulations
+Substitution:NumberSubstitutionMethod SweepDirection:SweepDirection TabNavigation:KeyboardNavigationMode TabStripPlacement:Dock TextAlignment:TextAlignment
+TextFormattingMode:TextFormattingMode TextHintingMode:TextHintingMode TextRenderingMode:TextRenderingMode TextTrimming:TextTrimming TextWrapping:TextWrapping TickPlacement:TickPlacement
+TileMode:TileMode UnloadedBehavior:MediaState Variants:FontVariants VerticalAlignment:VerticalAlignment VerticalAnchor:FigureVerticalAnchor VerticalContentAlignment:VerticalAlignment
+VerticalScrollBarVisibility:ScrollBarVisibility ViewboxUnits:BrushMappingMode ViewingMode:FlowDocumentReaderViewingMode ViewportUnits:BrushMappingMode VirtualizationMode:VirtualizationMode
+Visibility:Visibility WindowState:WindowState WindowStyle:WindowStyle WrapDirection:WrapDirection ContextMenu.Placement:PlacementMode ContextMenuService.Placement:PlacementMode
+ToolTip.Placement:PlacementMode ToolTipService.Placement:PlacementMode Popup.Placement:PlacementMode TickBar.Placement:TickBarPlacement GridViewColumnHeader.Role:GridViewColumnHeaderRole
+MenuItem.Role:MenuItemRole Calendar.SelectionMode:CalendarSelectionMode DataGrid.SelectionMode:DataGridSelectionMode ListBox.SelectionMode:SelectionMode
+`).map((s) => s.split(':') as [string, string]));
+/** Values of these enumerations: in order from 0, or Name=value. */
+export const ENUMS = new Map(words(`
+AlignmentX:Left|Center|Right AlignmentY:Top|Center|Bottom AutoToolTipPlacement:None|TopLeft|BottomRight
+AutomationHeadingLevel:None|Level1|Level2|Level3|Level4|Level5|Level6|Level7|Level8|Level9 AutomationLiveSetting:Off|Polite|Assertive
+BaselineAlignment:Top|Center|Bottom|Baseline|TextTop|TextBottom|Subscript|Superscript BitmapCacheOption:Default=0|OnDemand=0|OnLoad=1|None=2
+BitmapCreateOptions:None=0|PreservePixelFormat=1|DelayCreation=2|IgnoreColorProfile=4|IgnoreImageCache=8
+BitmapScalingMode:Unspecified=0|Linear=1|LowQuality=1|Fant=2|HighQuality=2|NearestNeighbor=3 BrushMappingMode:Absolute|RelativeToBoundingBox CachingHint:Unspecified|Cache
+CalendarMode:Month|Year|Decade CalendarSelectionMode:SingleDate|SingleRange|MultipleRange|None CharacterCasing:Normal|Lower|Upper ClearTypeHint:Auto|Enabled ClickMode:Release|Press|Hover
+ColorInterpolationMode:ScRgbLinearInterpolation|SRgbLinearInterpolation DataGridClipboardCopyMode:None|ExcludeHeader|IncludeHeader DataGridGridLinesVisibility:All|Horizontal|None|Vertical
+DataGridHeadersVisibility:None|Column|Row|All DataGridRowDetailsVisibilityMode:Collapsed|Visible|VisibleWhenSelected DataGridSelectionMode:Single|Extended
+DataGridSelectionUnit:Cell|FullRow|CellOrRowHeader DatePickerFormat:Long|Short Dock:Left|Top|Right|Bottom EasingMode:EaseIn|EaseOut|EaseInOut EdgeMode:Unspecified|Aliased
+EdgeProfile:Linear|CurvedIn|CurvedOut|BulgedUp ExpandDirection:Down|Up|Left|Right
+FigureHorizontalAnchor:PageLeft|PageCenter|PageRight|ContentLeft|ContentCenter|ContentRight|ColumnLeft|ColumnCenter|ColumnRight
+FigureVerticalAnchor:PageTop|PageCenter|PageBottom|ContentTop|ContentCenter|ContentBottom|ParagraphTop FillBehavior:HoldEnd|Stop FillRule:EvenOdd|Nonzero
+FlowDirection:LeftToRight|RightToLeft FlowDocumentReaderViewingMode:Page|TwoPage|Scroll FontCapitals:Normal|AllSmallCaps|SmallCaps|AllPetiteCaps|PetiteCaps|Unicase|Titling
+FontEastAsianLanguage:Normal|Jis78|Jis83|Jis90|Jis04|HojoKanji|NlcKanji|Simplified|Traditional|TraditionalNames FontEastAsianWidths:Normal|Proportional|Full|Half|Third|Quarter
+FontFraction:Normal|Slashed|Stacked FontNumeralAlignment:Normal|Proportional|Tabular FontNumeralStyle:Normal|Lining|OldStyle FontVariants:Normal|Superscript|Subscript|Ordinal|Inferior|Ruby
+GeometryCombineMode:Union|Intersect|Xor|Exclude GradientSpreadMethod:Pad|Reflect|Repeat GridResizeBehavior:BasedOnAlignment|CurrentAndNext|PreviousAndCurrent|PreviousAndNext
+GridResizeDirection:Auto|Columns|Rows GridViewColumnHeaderRole:Normal|Floating|Padding HorizontalAlignment:Left|Center|Right|Stretch
+ImeConversionModeValues:DoNotCare=-2147483648|Native=1|Katakana=2|FullShape=4|Roman=8|CharCode=16|NoConversion=32|Eudc=64|Symbol=128|Fixed=256|Alphanumeric=512
+ImeSentenceModeValues:DoNotCare=-2147483648|None=0|PluralClause=1|SingleConversion=2|Automatic=4|PhrasePrediction=8|Conversation=16
+InkCanvasEditingMode:None|Ink|GestureOnly|InkAndGesture|Select|EraseByPoint|EraseByStroke InputMethodState:Off|On|DoNotCare IsOffscreenBehavior:Default|Onscreen|Offscreen|FromClip
+JournalEntryPosition:Back|Current|Forward JournalOwnership:Automatic|OwnsJournal|UsesParentJournal KernelType:Gaussian|Box
+Key:None=0|Cancel=1|Back=2|Tab=3|LineFeed=4|Clear=5|Enter=6|Return=6|Pause=7|Capital=8|CapsLock=8|HangulMode=9|KanaMode=9|JunjaMode=10|FinalMode=11|HanjaMode=12|KanjiMode=12|Escape=13|ImeConvert=14|ImeNonConvert=15|ImeAccept=16|ImeModeChange=17|Space=18|PageUp=19|Prior=19|Next=20|PageDown=20|End=21|Home=22|Left=23|Up=24|Right=25|Down=26|Select=27|Print=28|Execute=29|PrintScreen=30|Snapshot=30|Insert=31|Delete=32|Help=33|D0=34|D1=35|D2=36|D3=37|D4=38|D5=39|D6=40|D7=41|D8=42|D9=43|A=44|B=45|C=46|D=47|E=48|F=49|G=50|H=51|I=52|J=53|K=54|L=55|M=56|N=57|O=58|P=59|Q=60|R=61|S=62|T=63|U=64|V=65|W=66|X=67|Y=68|Z=69|LWin=70|RWin=71|Apps=72|Sleep=73|NumPad0=74|NumPad1=75|NumPad2=76|NumPad3=77|NumPad4=78|NumPad5=79|NumPad6=80|NumPad7=81|NumPad8=82|NumPad9=83|Multiply=84|Add=85|Separator=86|Subtract=87|Decimal=88|Divide=89|F1=90|F2=91|F3=92|F4=93|F5=94|F6=95|F7=96|F8=97|F9=98|F10=99|F11=100|F12=101|F13=102|F14=103|F15=104|F16=105|F17=106|F18=107|F19=108|F20=109|F21=110|F22=111|F23=112|F24=113|NumLock=114|Scroll=115|LeftShift=116|RightShift=117|LeftCtrl=118|RightCtrl=119|LeftAlt=120|RightAlt=121|BrowserBack=122|BrowserForward=123|BrowserRefresh=124|BrowserStop=125|BrowserSearch=126|BrowserFavorites=127|BrowserHome=128|VolumeMute=129|VolumeDown=130|VolumeUp=131|MediaNextTrack=132|MediaPreviousTrack=133|MediaStop=134|MediaPlayPause=135|LaunchMail=136|SelectMedia=137|LaunchApplication1=138|LaunchApplication2=139|Oem1=140|OemSemicolon=140|OemPlus=141|OemComma=142|OemMinus=143|OemPeriod=144|Oem2=145|OemQuestion=145|Oem3=146|OemTilde=146|AbntC1=147|AbntC2=148|Oem4=149|OemOpenBrackets=149|Oem5=150|OemPipe=150|Oem6=151|OemCloseBrackets=151|Oem7=152|OemQuotes=152|Oem8=153|Oem102=154|OemBackslash=154|ImeProcessed=155|System=156|DbeAlphanumeric=157|OemAttn=157|DbeKatakana=158|OemFinish=158|DbeHiragana=159|OemCopy=159|DbeSbcsChar=160|OemAuto=160|DbeDbcsChar=161|OemEnlw=161|DbeRoman=162|OemBackTab=162|Attn=163|DbeNoRoman=163|CrSel=164|DbeEnterWordRegisterMode=164|DbeEnterImeConfigureMode=165|ExSel=165|DbeFlushString=166|EraseEof=166|DbeCodeInput=167|Play=167|DbeNoCodeInput=168|Zoom=168|DbeDetermineString=169|NoName=169|DbeEnterDialogConversionMode=170|Pa1=170|OemClear=171|DeadCharProcessed=172
+KeyboardNavigationMode:Continue|Once|Cycle|None|Contained|Local LineStackingStrategy:BlockLineHeight|MaxHeight MediaState:Manual|Play|Close|Pause|Stop
+MenuItemRole:TopLevelItem|TopLevelHeader|SubmenuItem|SubmenuHeader ModifierKeys:None=0|Alt=1|Control=2|Shift=4|Windows=8
+MouseAction:None|LeftClick|RightClick|MiddleClick|WheelClick|LeftDoubleClick|RightDoubleClick|MiddleDoubleClick NavigationUIVisibility:Automatic|Visible|Hidden
+NonClientFrameEdges:None=0|Left=1|Top=2|Right=4|Bottom=8 NumberCultureSource:Text|User|Override NumberSubstitutionMethod:AsCulture|Context|European|NativeNational|Traditional
+Orientation:Horizontal|Vertical OverflowMode:AsNeeded|Always|Never PanningMode:None|HorizontalOnly|VerticalOnly|Both|HorizontalFirst|VerticalFirst PathAnimationSource:X|Y|Angle
+PenLineCap:Flat|Square|Round|Triangle PenLineJoin:Miter|Bevel|Round PlacementMode:Absolute|Relative|Bottom|Center|Right|AbsolutePoint|RelativePoint|Mouse|MousePoint|Left|Top|Custom
+PopupAnimation:None|Fade|Slide|Scroll RenderingBias:Performance|Quality ResizeGripDirection:None|TopLeft|Top|TopRight|Right|BottomRight|Bottom|BottomLeft|Left
+ResizeMode:NoResize|CanMinimize|CanResize|CanResizeWithGrip Rotation:Rotate0|Rotate90|Rotate180|Rotate270 ScrollBarVisibility:Disabled|Auto|Hidden|Visible ScrollUnit:Pixel|Item
+SelectionMode:Single|Multiple|Extended SelectiveScrollingOrientation:None|Horizontal|Vertical|Both ShaderRenderMode:Auto|SoftwareOnly|HardwareOnly
+SizeToContent:Manual|Width|Height|WidthAndHeight SlipBehavior:Grow|Slip SpellingReform:PreAndPostreform|Prereform|Postreform StickyNoteType:Text|Ink Stretch:None|Fill|Uniform|UniformToFill
+StretchDirection:UpOnly|DownOnly|Both StyleSimulations:None|BoldSimulation|ItalicSimulation|BoldItalicSimulation SweepDirection:Counterclockwise|Clockwise
+TaskbarItemProgressState:None|Indeterminate|Normal|Error|Paused TextAlignment:Left|Right|Center|Justify TextDecorationLocation:Underline|OverLine|Strikethrough|Baseline
+TextDecorationUnit:FontRecommended|FontRenderingEmSize|Pixel TextFormattingMode:Ideal|Display TextHintingMode:Auto|Fixed|Animated
+TextMarkerStyle:None|Disc|Circle|Square|Box|LowerRoman|UpperRoman|LowerLatin|UpperLatin|Decimal TextRenderingMode:Auto|Aliased|Grayscale|ClearType
+TextTrimming:None|CharacterEllipsis|WordEllipsis TextWrapping:WrapWithOverflow|NoWrap|Wrap TickBarPlacement:Left|Top|Right|Bottom TickPlacement:None|TopLeft|BottomRight|Both
+TileMode:None|FlipX|FlipY|FlipXY|Tile VerticalAlignment:Top|Center|Bottom|Stretch VirtualizationCacheLengthUnit:Pixel|Item|Page VirtualizationMode:Standard|Recycling
+Visibility:Visible|Hidden|Collapsed WindowState:Normal|Minimized|Maximized WindowStyle:None|SingleBorderWindow|ThreeDBorderWindow|ToolWindow WrapDirection:None|Left|Right|Both
+`).map((s) => { const [n, l] = s.split(':'); return [n, new Map(l.split('|').map((v, i) => { const [k, x] = v.split('='); return [x === undefined ? i : Number(x), k] as [number, string]; }))] as [string, Map<number, string>]; }));
+/** Properties that only exist to be set on other elements: always written Owner.Property. */
+export const ATTACHED = new Set(words(`
+NameScope:NameScope BaseUriHelper:BaseUri RenderOptions:BitmapScalingMode|CacheInvalidationThresholdMaximum|CacheInvalidationThresholdMinimum|CachingHint|ClearTypeHint|EdgeMode
+Viewport2DVisual3D:IsVisualHostMaterial Timeline:DesiredFrameRate FocusManager:FocusedElement|IsFocusScope InputLanguageManager:InputLanguage|RestoreInputLanguage
+InputMethod:InputScope|IsInputMethodEnabled|IsInputMethodSuspended|PreferredImeConversionMode|PreferredImeSentenceMode|PreferredImeState
+Stylus:IsFlicksEnabled|IsPressAndHoldEnabled|IsTapFeedbackEnabled|IsTouchFeedbackEnabled
+AutomationProperties:AcceleratorKey|AccessKey|AutomationId|HeadingLevel|HelpText|IsColumnHeader|IsDialog|IsOffscreenBehavior|IsRequiredForForm|IsRowHeader|ItemStatus|ItemType|LabeledBy|LiveSetting|Name|PositionInSet|SizeOfSet
+Localization:Attributes|Comments VisualStateManager:CustomVisualStateManager|VisualStateGroups WindowChrome:IsHitTestVisibleInChrome|ResizeGripDirection|WindowChrome JournalEntry:KeepAlive
+JournalEntryUnifiedViewConverter:JournalEntryPosition TextOptions:TextFormattingMode|TextHintingMode|TextRenderingMode Storyboard:Target|TargetName|TargetProperty
+XmlAttributeProperties:XmlNamespaceMaps|XmlnsDefinition|XmlnsDictionary|XmlSpace KeyboardNavigation:AcceptsReturn|ControlTabNavigation|DirectionalNavigation|IsTabStop|TabIndex|TabNavigation
+FixedPage:Bottom|Left|NavigateUri|Right|Top Binding:XmlNamespaceManager Canvas:Bottom|Left|Right|Top
+ContextMenuService:ContextMenu|HasDropShadow|HorizontalOffset|IsEnabled|Placement|PlacementRectangle|PlacementTarget|ShowOnDisabled|VerticalOffset DockPanel:Dock
+Grid:Column|ColumnSpan|IsSharedSizeScope|Row|RowSpan GridView:ColumnCollection InkCanvas:Bottom|Left|Right|Top ItemsControl:AlternationIndex Panel:ZIndex TextSearch:Text|TextPath
+ToolBar:IsOverflowItem|OverflowMode
+ToolTipService:BetweenShowDelay|HasDropShadow|HorizontalOffset|InitialShowDelay|IsEnabled|IsOpen|Placement|PlacementRectangle|PlacementTarget|ShowDuration|ShowOnDisabled|ShowsToolTipOnKeyboardFocus|ToolTip|VerticalOffset
+Validation:Errors|ErrorTemplate|HasError|ValidationAdornerSite|ValidationAdornerSiteFor
+VirtualizingPanel:CacheLength|CacheLengthUnit|IsContainerVirtualizable|IsVirtualizing|IsVirtualizingWhenGrouping|ScrollUnit|VirtualizationMode DocumentViewerBase:IsMasterPage
+SelectiveScrollingGrid:SelectiveScrollingOrientation Selector:IsSelected|IsSelectionActive
+`).flatMap((s) => { const [o, l] = s.split(':'); return l.split('|').map((p) => `${o}.${p}`); }));
+/** Named colours (RRGGBB, opaque unless eight digits). */
+export const COLORS = new Map(words(`
+AliceBlue=F0F8FF AntiqueWhite=FAEBD7 Aqua=00FFFF Aquamarine=7FFFD4 Azure=F0FFFF Beige=F5F5DC Bisque=FFE4C4 Black=000000 BlanchedAlmond=FFEBCD Blue=0000FF BlueViolet=8A2BE2 Brown=A52A2A
+BurlyWood=DEB887 CadetBlue=5F9EA0 Chartreuse=7FFF00 Chocolate=D2691E Coral=FF7F50 CornflowerBlue=6495ED Cornsilk=FFF8DC Crimson=DC143C Cyan=00FFFF DarkBlue=00008B DarkCyan=008B8B
+DarkGoldenrod=B8860B DarkGray=A9A9A9 DarkGreen=006400 DarkKhaki=BDB76B DarkMagenta=8B008B DarkOliveGreen=556B2F DarkOrange=FF8C00 DarkOrchid=9932CC DarkRed=8B0000 DarkSalmon=E9967A
+DarkSeaGreen=8FBC8F DarkSlateBlue=483D8B DarkSlateGray=2F4F4F DarkTurquoise=00CED1 DarkViolet=9400D3 DeepPink=FF1493 DeepSkyBlue=00BFFF DimGray=696969 DodgerBlue=1E90FF Firebrick=B22222
+FloralWhite=FFFAF0 ForestGreen=228B22 Fuchsia=FF00FF Gainsboro=DCDCDC GhostWhite=F8F8FF Gold=FFD700 Goldenrod=DAA520 Gray=808080 Green=008000 GreenYellow=ADFF2F Honeydew=F0FFF0
+HotPink=FF69B4 IndianRed=CD5C5C Indigo=4B0082 Ivory=FFFFF0 Khaki=F0E68C Lavender=E6E6FA LavenderBlush=FFF0F5 LawnGreen=7CFC00 LemonChiffon=FFFACD LightBlue=ADD8E6 LightCoral=F08080
+LightCyan=E0FFFF LightGoldenrodYellow=FAFAD2 LightGreen=90EE90 LightGray=D3D3D3 LightPink=FFB6C1 LightSalmon=FFA07A LightSeaGreen=20B2AA LightSkyBlue=87CEFA LightSlateGray=778899
+LightSteelBlue=B0C4DE LightYellow=FFFFE0 Lime=00FF00 LimeGreen=32CD32 Linen=FAF0E6 Magenta=FF00FF Maroon=800000 MediumAquamarine=66CDAA MediumBlue=0000CD MediumOrchid=BA55D3
+MediumPurple=9370DB MediumSeaGreen=3CB371 MediumSlateBlue=7B68EE MediumSpringGreen=00FA9A MediumTurquoise=48D1CC MediumVioletRed=C71585 MidnightBlue=191970 MintCream=F5FFFA MistyRose=FFE4E1
+Moccasin=FFE4B5 NavajoWhite=FFDEAD Navy=000080 OldLace=FDF5E6 Olive=808000 OliveDrab=6B8E23 Orange=FFA500 OrangeRed=FF4500 Orchid=DA70D6 PaleGoldenrod=EEE8AA PaleGreen=98FB98
+PaleTurquoise=AFEEEE PaleVioletRed=DB7093 PapayaWhip=FFEFD5 PeachPuff=FFDAB9 Peru=CD853F Pink=FFC0CB Plum=DDA0DD PowderBlue=B0E0E6 Purple=800080 Red=FF0000 RosyBrown=BC8F8F RoyalBlue=4169E1
+SaddleBrown=8B4513 Salmon=FA8072 SandyBrown=F4A460 SeaGreen=2E8B57 SeaShell=FFF5EE Sienna=A0522D Silver=C0C0C0 SkyBlue=87CEEB SlateBlue=6A5ACD SlateGray=708090 Snow=FFFAFA SpringGreen=00FF7F
+SteelBlue=4682B4 Tan=D2B48C Teal=008080 Thistle=D8BFD8 Tomato=FF6347 Transparent=00FFFFFF Turquoise=40E0D0 Violet=EE82EE Wheat=F5DEB3 White=FFFFFF WhiteSmoke=F5F5F5 Yellow=FFFF00
+YellowGreen=9ACD32
+`).map((s) => { const [n, c] = s.split('='); return [c.length === 6 ? `FF${c}` : c, n] as [string, string]; }).reverse());

@@ -8,24 +8,29 @@ const withPage = async <T>(t: CdpTarget, f: (c: Cdp) => Promise<T>): Promise<T> 
 
 // ---------- Network in HAR format ----------
 export class HarRecorder {
-  #r = new Map<string, any>(); #c: Cdp; bodies: boolean;
-  constructor(c: Cdp, bodies = false) {
-    this.#c = c; this.bodies = bodies;
+  #r = new Map<string, any>(); #c: Cdp; bodies: boolean; /** largest body kept */ max: number; skipped = 0;
+  constructor(c: Cdp, bodies = false, max = 2 << 20) {
+    this.#c = c; this.bodies = bodies; this.max = max;
     c.on('Network.requestWillBeSent', (p) => { const old = this.#r.get(p.requestId); if (old && p.redirectResponse) { this.#response(old, p.redirectResponse); this.#r.set(`${p.requestId}#${this.#r.size}`, old); } this.#r.set(p.requestId, { wall: p.wallTime, t0: p.timestamp, type: p.type, request: p.request, initiator: p.initiator }); });
     c.on('Network.responseReceived', (p) => { const r = this.#r.get(p.requestId); if (r) { this.#response(r, p.response); r.type = p.type; } });
     c.on('Network.dataReceived', (p) => { const r = this.#r.get(p.requestId); if (r) r.size = (r.size ?? 0) + p.dataLength; });
-    c.on('Network.loadingFinished', (p) => { const r = this.#r.get(p.requestId); if (r) { r.t1 = p.timestamp; r.wire = p.encodedDataLength; if (this.bodies && (r.size ?? 0) < 2 << 20) r.body = c.send('Network.getResponseBody', { requestId: p.requestId }).catch(() => undefined); } });
+    c.on('Network.loadingFinished', (p) => { const r = this.#r.get(p.requestId); if (r) { r.t1 = p.timestamp; r.wire = p.encodedDataLength; if (this.bodies && (r.size ?? 0) <= this.max) r.body = c.send('Network.getResponseBody', { requestId: p.requestId }).catch(() => undefined); else if (this.bodies) this.skipped++; } });
+    // WebSocket messages, written as Chrome writes them in its own HAR files
+    c.on('Network.webSocketCreated', (p) => { this.#r.set(p.requestId, { type: 'websocket', request: { method: 'GET', url: p.url, headers: {} }, initiator: p.initiator, ws: [], wsLeft: 0 }); });
+    c.on('Network.webSocketHandshakeResponseReceived', (p) => { const r = this.#r.get(p.requestId); if (r) this.#response(r, p.response); });
+    const frame = (type: string) => (p: any): void => { const r = this.#r.get(p.requestId); if (!r?.ws) return; if (r.ws.length < 2000) r.ws.push({ type, time: p.timestamp, opcode: p.response.opcode, data: cutText(String(p.response.payloadData), 20_000) }); else r.wsLeft++; };
+    c.on('Network.webSocketFrameSent', frame('send')); c.on('Network.webSocketFrameReceived', frame('receive'));
     c.on('Network.loadingFailed', (p) => { const r = this.#r.get(p.requestId); if (r) { r.t1 = p.timestamp; r.error = p.errorText; } });
   }
   #response(r: any, x: any) { r.response = x; r.timing = x.timing; }
-  async start() { await this.#c.send('Network.enable', { maxTotalBufferSize: 50 << 20, maxResourceBufferSize: 5 << 20 }).catch(() => undefined); }
+  async start() { await this.#c.send('Network.enable', { maxTotalBufferSize: Math.max(50 << 20, this.max * 4), maxResourceBufferSize: Math.max(5 << 20, this.max) }).catch(() => undefined); }
   async har(title: string): Promise<any> {
     const H = (o: any) => Object.entries(o ?? {}).map(([name, value]) => ({ name, value: String(value) })), entries: any[] = [];
     for (const r of this.#r.values()) {
       const u = (() => { try { return new URL(r.request.url); } catch { return null; } })(), x = r.response ?? {}, body = await r.body;
-      entries.push({ startedDateTime: new Date((r.wall ?? Date.now() / 1000) * 1000).toISOString(), time: r.t1 ? Math.round((r.t1 - r.t0) * 1000) : 0, request: { method: r.request.method, url: r.request.url, httpVersion: x.protocol ?? 'HTTP/1.1', headers: H(r.request.headers), queryString: u ? [...u.searchParams].map(([name, value]) => ({ name, value })) : [], cookies: [], headersSize: -1, bodySize: r.request.postData?.length ?? 0, ...(r.request.postData ? { postData: { mimeType: r.request.headers?.['Content-Type'] ?? '', text: r.request.postData } } : {}) }, response: { status: x.status ?? 0, statusText: x.statusText ?? r.error ?? '', httpVersion: x.protocol ?? '', headers: H(x.headers), cookies: [], content: { size: r.size ?? 0, mimeType: x.mimeType ?? '', ...(body ? { text: body.body, ...(body.base64Encoded ? { encoding: 'base64' } : {}) } : {}) }, redirectURL: x.headers?.location ?? '', headersSize: -1, bodySize: r.wire ?? -1, ...(r.error ? { _error: r.error } : {}) }, cache: {}, timings: { send: 0, wait: r.timing ? Math.round(r.timing.receiveHeadersEnd ?? 0) : 0, receive: 0 }, serverIPAddress: x.remoteIPAddress, _resourceType: r.type?.toLowerCase(), _initiator: r.initiator?.type });
+      entries.push({ startedDateTime: new Date((r.wall ?? Date.now() / 1000) * 1000).toISOString(), time: r.t1 ? Math.round((r.t1 - r.t0) * 1000) : 0, request: { method: r.request.method, url: r.request.url, httpVersion: x.protocol ?? 'HTTP/1.1', headers: H(r.request.headers), queryString: u ? [...u.searchParams].map(([name, value]) => ({ name, value })) : [], cookies: [], headersSize: -1, bodySize: r.request.postData?.length ?? 0, ...(r.request.postData ? { postData: { mimeType: r.request.headers?.['Content-Type'] ?? '', text: r.request.postData } } : {}) }, response: { status: x.status ?? 0, statusText: x.statusText ?? r.error ?? '', httpVersion: x.protocol ?? '', headers: H(x.headers), cookies: [], content: { size: r.size ?? 0, mimeType: x.mimeType ?? '', ...(body ? { text: body.body, ...(body.base64Encoded ? { encoding: 'base64' } : {}) } : {}) }, redirectURL: x.headers?.location ?? '', headersSize: -1, bodySize: r.wire ?? -1, ...(r.error ? { _error: r.error } : {}) }, cache: {}, timings: { send: 0, wait: r.timing ? Math.round(r.timing.receiveHeadersEnd ?? 0) : 0, receive: 0 }, serverIPAddress: x.remoteIPAddress, _resourceType: r.type?.toLowerCase(), _initiator: { type: r.initiator?.type ?? 'other', ...(r.initiator?.url ?? r.initiator?.stack?.callFrames?.[0]?.url ? { url: r.initiator.url ?? r.initiator.stack.callFrames[0].url } : {}) }, ...(r.ws ? { _webSocketMessages: r.ws, ...(r.wsLeft ? { _webSocketMessagesNotKept: r.wsLeft } : {}) } : {}) });
     }
-    return { log: { version: '1.2', creator: { name: 'Opsis', version: '2.1' }, pages: [{ startedDateTime: entries[0]?.startedDateTime ?? new Date().toISOString(), id: 'page_1', title, pageTimings: {} }], entries } };
+    return { log: { version: '1.2', creator: { name: 'Opsis', version: '3' }, pages: [{ startedDateTime: entries[0]?.startedDateTime ?? new Date().toISOString(), id: 'page_1', title, pageTimings: {} }], entries } };
   }
 }
 export const cdpHar = (t: CdpTarget, seconds: number, reload: boolean, bodies: boolean, signal?: AbortSignal): Promise<any> => withPage(t, async (c) => { const h = new HarRecorder(c, bodies); await h.start(); if (reload) await c.send('Page.reload', { ignoreCache: true }).catch(() => undefined); await sleep(seconds * 1000, signal); return h.har(t.title); });

@@ -10,6 +10,7 @@ import { openArchive, type Archive } from '../archive/archive.ts';
 import { identify } from '../formats/identify.ts';
 import { scanStrings } from './strings.ts';
 import { goModulesRaw } from './go.ts';
+import { ownIdentity, statedComponents, statesComponents, webComponents } from './installed.ts';
 import { VERSION } from '../core/version.ts';
 import { matcher, matchAt, type Matcher } from '../util/scan.ts';
 
@@ -430,14 +431,17 @@ export function archiveComponents(z: Archive, where: string, deep = true, depth 
       else if ((m = /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\/package\.json$/.exec(p))) { const j = JSON.parse(e.read().toString('utf8')); if (j.name && j.version) comps.push({ type: 'library', name: j.name, version: j.version, purl: `pkg:npm/${j.name.replace(/^@/, '%40')}@${j.version}`, licenses: typeof j.license === 'string' ? [j.license] : undefined, source: 'npm (package.json)', where: `${where}!${p}` }); }
       else if (/\.dist-info\/METADATA$|\.egg-info\/PKG-INFO$|^PKG-INFO$/.test(p)) { const k = kv(e.read().toString('utf8').split(/\r?\n\r?\n/)[0]); if (k.name && k.version) comps.push({ type: 'library', name: k.name, version: k.version, purl: `pkg:pypi/${k.name.toLowerCase().replace(/[_.]+/g, '-')}@${k.version}`, licenses: k.license && k.license !== 'UNKNOWN' ? [k.license] : undefined, source: 'PyPI (metadata)', where: `${where}!${p}` }); }
       else if (/^[^/]+\.nuspec$/.test(p)) { const t = e.read().toString('utf8'), id = /<id>([^<]+)<\/id>/.exec(t)?.[1], v = /<version>([^<]+)<\/version>/.exec(t)?.[1]; if (id && v) comps.push({ type: 'library', name: id, version: v, purl: `pkg:nuget/${id}@${v}`, licenses: /<license type="expression">([^<]+)</.exec(t)?.[1] ? [/<license type="expression">([^<]+)</.exec(t)![1]] : undefined, source: 'NuGet (.nuspec)', where: `${where}!${p}` }); }
+      // Lock files of every package manager, records of installed packages
+      else if (statesComponents(p)) { if (e.size >= 64 << 20) skips.large_file = (skips.large_file ?? 0) + 1; else comps.push(...statedComponents(p, e.read(), `${where}!${p}`)); }
+      else if (/\.(?:css|x?html?)$/i.test(p) && e.size < 64 << 20) comps.push(...webComponents(p, e.read(), `${where}!${p}`));
       // Archives in the archive: libraries of a “fat” JAR (BOOT-INF/lib, WEB-INF/lib), APKs, Python wheels…
       else if (deep && NESTED.test(p)) {
         if (depth >= 3) skips.nested_deep = (skips.nested_deep ?? 0) + 1;
         else if (e.size >= 256 << 20) skips.nested_large = (skips.nested_large ?? 0) + 1;
         else { const nz = openArchive(e.read(), 'zip', p); if (nz) { const r = archiveComponents(nz, `${where}!${p}`, deep, depth + 1, { skips }); comps.push(...r.comps); tools.push(...r.tools); notes.push(...r.notes); } }
-      } else if (deep && /\.(so|dll|dylib|node)$|\.(js|mjs)$/.test(p)) {
+      } else if (deep && /\.(so|dll|dylib|node)$|\.(js|mjs|cjs)$/.test(p)) {
         if (e.size >= 256 << 20) skips.large_library = (skips.large_library ?? 0) + 1;
-        else { const b = e.read(), r = /\.(js|mjs)$/.test(p) ? versionStrings(b, `${where}!${p}`) : rawBinaryComponents(b, `${where}!${p}`); comps.push(...r.comps); tools.push(...r.tools); if (r.capped) skips.strings = (skips.strings ?? 0) + 1; }
+        else { const b = e.read(), js = /\.(js|mjs|cjs)$/.test(p), r = js ? versionStrings(b, `${where}!${p}`) : rawBinaryComponents(b, `${where}!${p}`); if (js) { const web = webComponents(p, b, `${where}!${p}`), had = new Set(web.map((q) => `${q.name.toLowerCase()}@${q.version}`)); comps.push(...web); r.comps = r.comps.filter((q) => !/^pkg:npm\//.test(q.purl ?? '') || !had.has(`${q.name.toLowerCase()}@${q.version}`)); } comps.push(...r.comps); tools.push(...r.tools); if (r.capped) skips.strings = (skips.strings ?? 0) + 1; }
       }
       // Extensionless executables of a file system (bin, sbin, lib, opt…)
       else if (deep && e.size > 64 && (/(?:^|\/)(?:s?bin|libexec|lib(?:32|64)?|opt|app)\//.test(p) || !/\.[^/]+$/.test(p))) {
@@ -447,7 +451,10 @@ export function archiveComponents(z: Archive, where: string, deep = true, depth 
     } catch { skips.unreadable = (skips.unreadable ?? 0) + 1; }
     if (own && comps.length > before) comps.push(...ownedBy(comps.splice(before), own));
   }
-  return finish({ comps, tools, notes });
+  // A library shipped as an archive (HarmonyOS): its own manifest names it
+  const self = depth === 0 ? [...idx.entries()].find(([p]) => /^(?:package\/)?oh-package\.json5?$/.test(p)) : undefined;
+  let pkg: Component | undefined; if (self) try { const o = ownIdentity(self[0], self[1].read()); if (o) pkg = { type: 'library', where, name: where, source: '', ...o }; } catch { skips.unreadable = (skips.unreadable ?? 0) + 1; }
+  return finish({ comps, tools, notes, ...(pkg ? { pkg } : {}) });
 }
 /** Inventory of a folder: extracted file system, installation, decompressed container image. */
 export function dirComponents(root: string, max: number, signal?: AbortSignal, progress?: (i: number, n: number, what: string) => void): { comps: Component[]; tools: { name: string; version: string }[]; notes: string[]; files: number } {
@@ -570,7 +577,7 @@ export function spdx(main: Component, comps: Component[]): string {
 }
 
 // ───── Known vulnerabilities (OSV.dev) ─────
-const OSV_TYPES = /^pkg:(cargo|golang|npm|maven|nuget|pypi|gem|composer|hex|pub)\//;
+const OSV_TYPES = /^pkg:(cargo|golang|npm|maven|nuget|pypi|gem|composer|hex|pub|hackage|cran|conan|swift|julia)\//;
 /** Version comparison (numbers separated by dots; a pre-release comes before the final version). */
 export function cmpVer(a: string, b: string): number {
   const norm = (v: string) => { const s = v.trim().replace(/^(?:go|v)(?=\d)/, ''), k = s.search(/[-+]/); return { core: (k < 0 ? s : s.slice(0, k)).split('.').map((t) => parseInt(t, 10) || 0), pre: k >= 0 && s[k] === '-' ? s.slice(k + 1) : '' }; };
@@ -654,7 +661,7 @@ export const sysCmp = (ecosystem: string) => (/^Alpine/.test(ecosystem) ? apkCmp
 /** Package name as OSV knows it, from the purl (Maven: group:artifact). */
 const osvName = (purl: string) => { const m = /^pkg:([^/]+)\/(.+?)@[^@]*$/.exec(purl); if (!m) return ''; const n = decodeURIComponent(m[2]); return m[1] === 'maven' ? n.replace('/', ':') : n; };
 /** OSV ecosystem of a language purl. */
-const PURL_ECO: Record<string, string> = { cargo: 'crates.io', golang: 'Go', npm: 'npm', maven: 'Maven', nuget: 'NuGet', pypi: 'PyPI', gem: 'RubyGems', composer: 'Packagist', hex: 'Hex', pub: 'Pub' };
+const PURL_ECO: Record<string, string> = { cargo: 'crates.io', golang: 'Go', npm: 'npm', maven: 'Maven', nuget: 'NuGet', pypi: 'PyPI', gem: 'RubyGems', composer: 'Packagist', hex: 'Hex', pub: 'Pub', hackage: 'Hackage', cran: 'CRAN', conan: 'ConanCenter', swift: 'SwiftURL', julia: 'Julia' };
 /**
  * Queries OSV.dev (names and versions of the components only, never the content of the file): by purl for the
  *  language ecosystems, by ecosystem and source package for the systems (Debian, Ubuntu, Alpine, Rocky, Alma).

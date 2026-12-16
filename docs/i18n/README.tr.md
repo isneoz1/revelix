@@ -11,7 +11,7 @@
 
 Her türlü ikili dosyayı derlemeden geri çevirin, inceleyin ve açıklayın — yerel kod, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, ürün yazılımı ve 300'den fazla dosya biçimi — tek bir motorla; MCP sunucusu, komut satırı ve web arayüzü olarak sunulur. Her şey yerelde çalışır.
 
-[NeoZ](https://github.com/isneoz1) tarafından oluşturuldu ve sürdürülüyor · özgür ve açık kaynak (MIT) · sürüm 3.0.0 · 136 araç
+[NeoZ](https://github.com/isneoz1) tarafından oluşturuldu ve sürdürülüyor · özgür ve açık kaynak (MIT) · sürüm 3.0.0 · 137 araç
 
 > Bu sayfa yapay zekâ yardımıyla yapılmış bir çeviridir: esas alınan metin İngilizce README'dir, düzeltmeler memnuniyetle karşılanır. Opsis'in arayüzü ve araç çıktıları İngilizcedir.
 

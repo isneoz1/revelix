@@ -2,7 +2,8 @@
 import type { Target } from '../core/session.ts';
 import { contents, leftNotes, newLeft, openCarrier, peel, type Left, type Piece, type WalkOpts } from '../archive/contents.ts';
 import type { Archive } from '../archive/archive.ts';
-import { scanStrings } from '../native/strings.ts';
+import type { Str } from '../native/strings.ts';
+import { stringsIn, tableStrings } from '../formats/strtables.ts';
 
 /** Images, sounds, fonts: no address, secret or text of interest, and by far the largest part of many packages. */
 export const MEDIA = /\.(?:png|jpe?g|webp|avif|heic|gif|bmp|mp[34]|m4[av]|aac|flac|mov|avi|webm|mkv|ttf|otf|ttc|woff2?|eot|ogg|opus|wav)$/i;
@@ -16,12 +17,17 @@ export function* piecesOf(x: Target, left: Left, o: WalkOpts = {}): Generator<Pi
   if (c.archive) yield* contents(x.data, x.name, left, { ident: x.ident, opened: c.archive, ...o });
 }
 
+/** Strings of the target itself: those of its string tables, of its sections (native code, with addresses), or of its bytes. */
+export function ownStrings(x: Target, min = 5): { list: Str[]; native: boolean } {
+  const t = x.isNative && x.ident.type !== 'dotnet' ? null : x.slot('table-strings:' + min, () => ({ l: tableStrings(x.data, x.ident.type, min) })).l;
+  return t ? { list: t, native: false } : x.isNative ? { list: x.strings.list, native: true } : { list: stringsIn(x.data, x.ident.type, { min }), native: false };
+}
 export interface Text { text: string; where: string }
 /** Texts of a target, contents included: `where` is an address, an offset, or the file inside and its offset. */
 export function* textsOf(x: Target, left: Left, min = 5, o: WalkOpts = {}): Generator<Text> {
-  if (x.isNative) for (const s of x.strings.list) yield { text: s.text, where: x.program.fmt(s.addr) };
-  if (x.isNative || isBox(x)) { for (const p of piecesOf(x, left, { skip: MEDIA, ...o })) for (const s of scanStrings(p.data, { min })) yield { text: s.text, where: `${p.path}:0x${s.off.toString(16)}` }; return; }
-  for (const s of scanStrings(x.data, { min })) yield { text: s.text, where: '0x' + s.off.toString(16) };
+  const own = !isBox(x) || x.isNative ? ownStrings(x, min) : null;
+  if (own) for (const s of own.list) yield { text: s.text, where: own.native ? x.program.fmt(s.addr) : '0x' + s.off.toString(16) };
+  if (x.isNative || isBox(x)) for (const p of piecesOf(x, left, { skip: MEDIA, ...o })) for (const s of stringsIn(p.data, p.ident.type, { min })) yield { text: s.text, where: `${p.path}:0x${s.off.toString(16)}` };
 }
 /** What a container holds: files by type, programs and scripts to look at first. */
 export function boxSummary(x: Target, signal?: AbortSignal): { data: any; limits: string[] } {

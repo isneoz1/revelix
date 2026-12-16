@@ -9,6 +9,7 @@ import { TARGET, identity } from './def-session.ts';
 import { parseOps, runOps, OPS, ALIASES, TransformError, printable, detectLayer } from '../native/transforms.ts';
 import { extractIocs, defang, toCsv, toStix, toMisp, toSuricata, type Ioc, type Source } from '../native/iocs.ts';
 import { scanStrings } from '../native/strings.ts';
+import { stringsIn, tableStrings } from '../formats/strtables.ts';
 import { xorSearch, stackStrings } from '../native/hidden.ts';
 import { identify } from '../formats/identify.ts';
 import { entropy, hexdump, parseNum, sizeText } from '../util/bin.ts';
@@ -126,11 +127,11 @@ function* sources(x: Target, hidden: boolean, notes: string[], left: Left, signa
   const native = x.isNative;
   // Package, archive, installer: every file inside, at its own position
   if (native || isBox(x)) { for (const p of piecesOf(x, left, { skip: MEDIA, signal })) yield* bufferSources(p.data, p.ident.type, p.path, hidden, notes); if (!native) return; }
-  const list = native ? x.strings.list : scanStrings(x.data, { min: 6, utf16: true, utf32: true, max: 10_000_000 });
+  const own = tableStrings(x.data, x.ident.type, 6), list = own ?? (native ? x.strings.list : scanStrings(x.data, { min: 6, utf16: true, utf32: true, max: 10_000_000 }));
   if (list.length >= 10_000_000) notes.push('10 million strings read at most: the end of the file was not scanned');
-  const fmt = native ? (n: number) => x.program.fmt(n) : (n: number) => '0x' + n.toString(16);
+  const mapped = native && !own, fmt = mapped ? (n: number) => x.program.fmt(n) : (n: number) => '0x' + n.toString(16);
   for (const s of list) {
-    const base = native ? s.addr : s.off;
+    const base = mapped ? s.addr : s.off;
     yield* windows(s.text, base, fmt, SCALE[s.enc] ?? 1, fmt(base));
     if (!hidden) continue;
     // Base64 blocks (including in the middle of a script line)
@@ -164,7 +165,7 @@ function* sources(x: Target, hidden: boolean, notes: string[], left: Left, signa
 /** Texts of one content: its strings, its Base64 blocks and, for a script, its deobfuscated layers. */
 function* bufferSources(b: Buffer, type: string, path: string, hidden: boolean, notes: string[]): Generator<Source> {
   const fmt = (n: number) => `${path}:0x${n.toString(16)}`;
-  for (const s of scanStrings(b, { min: 6, utf16: true, max: 10_000_000 })) {
+  for (const s of stringsIn(b, type, { min: 6, utf16: true, max: 10_000_000 })) {
     yield* windows(s.text, s.off, fmt, SCALE[s.enc] ?? 1, fmt(s.off));
     if (hidden) for (const m of s.text.matchAll(/[A-Za-z0-9+/]{16,}={0,2}/g)) { if (m[0].length % 4) continue; const t = base64Text(m[0]); if (t) { const w = `${fmt(s.off)} (${t.how})`; yield* windows(t.text, s.off, () => w, 0, w); } }
   }

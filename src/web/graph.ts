@@ -22,8 +22,9 @@ function fnName(n: Node, par: Node | null): string {
   if (par.type === 'CallExpression') { const c = member(par.callee); return c ? `(argument of ${c})` : ''; }
   return '';
 }
-export function functions(src: string): JsFunc[] {
-  const ast = parseJs(src), at = liner(src), out: JsFunc[] = [], cls: { name: string; end: number }[] = [], open: JsFunc[] = [];
+export function functions(src: string): JsFunc[] { return functionsOf(parseJs(src), src); }
+function functionsOf(ast: Node, src: string): JsFunc[] {
+  const at = liner(src), out: JsFunc[] = [], cls: { name: string; end: number }[] = [], open: JsFunc[] = [];
   walk(ast, (n, par) => {
     while (cls.length && n.start >= cls[cls.length - 1].end) cls.pop();
     while (open.length && n.start >= open[open.length - 1].end) open.pop();
@@ -35,6 +36,24 @@ export function functions(src: string): JsFunc[] {
     } else if (n.type === 'CallExpression' || n.type === 'NewExpression') { const c = member(n.callee); if (c && open.length) { const l = open[open.length - 1].calls, t = n.type === 'NewExpression' ? `new ${c}` : c; if (l.length < 200 && !l.includes(t)) l.push(t); } }
   });
   return out;
+}
+
+/** Functions by name (“f”, “Class.method”, or the end of one) or by position (“line” or “line:column”), each printed again with its name. */
+export function functionText(src: string, what: string): { found: JsFunc[]; texts: string[] } {
+  const ast = parseJs(src), all = functionsOf(ast, src), low = what.toLowerCase(), pos = /^\d+(?::\d+)?$/.test(what);
+  const tries: ((f: JsFunc) => boolean)[] = pos ? [(f) => f.line === what, (f) => f.line.split(':')[0] === what] : [(f) => f.name === what, (f) => f.name.endsWith('.' + what), (f) => f.name.toLowerCase() === low, (f) => f.name.toLowerCase().includes(low)];
+  let found: JsFunc[] = [];
+  for (const t of tries) { found = all.filter(t); if (found.length) break; }
+  const want = new Map(found.slice(0, 20).map((f) => [`${f.start}:${f.end}`, f])), texts: string[] = [];
+  walk(ast, (n, par) => {
+    const f = isFn(n) ? want.get(`${n.start}:${n.end}`) : undefined;
+    if (!f) return;
+    const whole = par && /^(?:MethodDefinition|PropertyDefinition|Property|VariableDeclarator)$/.test(par.type) ? par : n;
+    let code: string;
+    try { code = print(whole); } catch { code = src.slice(whole.start, whole.end); }
+    texts.push(`// ${f.name || '(anonymous)'} — ${f.line}\n${code}`);
+  });
+  return { found, texts };
 }
 
 // ---------- Scopes and references ----------

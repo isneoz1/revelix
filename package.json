@@ -62,6 +62,7 @@
     "build": "node scripts/build.mjs",
     "prepack": "node scripts/build.mjs",
     "parity": "node scripts/parity.mjs",
+    "figures": "node scripts/figures.mjs",
     "docs": "node scripts/reference.mjs && node scripts/parity.mjs && node scripts/i18n.mjs",
     "media": "node scripts/media.ts",
     "social": "node scripts/social.ts",

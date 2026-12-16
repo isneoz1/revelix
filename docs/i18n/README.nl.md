@@ -11,7 +11,7 @@
 
 Decompileer, verken en verklaar elk binair bestand — native code, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware en meer dan 300 bestandsformaten — met één engine, beschikbaar als MCP-server, opdrachtregel en webinterface. Alles draait lokaal.
 
-Gemaakt en onderhouden door [NeoZ](https://github.com/isneoz1) · vrij en open source (MIT) · versie 3.0.0 · 136 tools
+Gemaakt en onderhouden door [NeoZ](https://github.com/isneoz1) · vrij en open source (MIT) · versie 3.0.0 · 137 tools
 
 > Deze pagina is een vertaling gemaakt met hulp van AI: de Engelse README is leidend en correcties zijn welkom. De interface en de uitvoer van de tools van Opsis zijn in het Engels.
 

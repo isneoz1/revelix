@@ -7,7 +7,7 @@ import { lzfse, isLzfse } from './lzfse.ts';
 import { crc16, crc32 } from './crc.ts';
 import { parseXml, child, childrenOf, type XNode } from '../util/xml.ts';
 import type { Archive, Entry } from './archive.ts';
-import { cutTail } from '../util/scan.ts';
+import { httpMessage, sitePath, warcRecords } from '../web/saved.ts';
 
 const none = () => Buffer.alloc(0);
 // ---------- lzip, lzop ----------
@@ -235,18 +235,14 @@ export function appleArchive(b: Buffer): Archive {
 }
 // ---------- WARC ----------
 export function warc(b: Buffer): Archive {
-  const entries: Entry[] = [];
-  for (let p = b.indexOf('WARC/', 0, 'latin1'), n = 0; p >= 0 && n < 100_000; n++) {
-    const e = b.indexOf('\r\n\r\n', p, 'latin1');
-    if (e < 0) break;
-    const h = Object.fromEntries(b.toString('utf8', p, e).split('\r\n').slice(1).map((l) => [l.slice(0, l.indexOf(':')).toLowerCase(), l.slice(l.indexOf(':') + 1).trim()])), len = Number(h['content-length'] ?? 0), at = e + 4, type = h['warc-type'] ?? '?';
-    let from = at;
-    if (type === 'response' && b.toString('latin1', at, at + 5) === 'HTTP/') { const x = b.indexOf('\r\n\r\n', at, 'latin1'); if (x > 0 && x < at + len) from = x + 4; }
-    const uri = cutTail((h['warc-target-uri'] ?? `record${n}`).replace(/^<|>$/g, '').replace(/^\w+:\/\//, ''), ['?', '#']);
-    entries.push({ path: `${type}/${uri.replace(/\/$/, '/index')}`, size: at + len - from, method: h['content-type'], read: () => b.subarray(from, at + len) });
-    p = b.indexOf('WARC/', at + len, 'latin1');
+  const entries: Entry[] = []; let n = 0, again = 0;
+  for (const r of warcRecords(b)) {
+    if (n++ >= 1_000_000) break; if (r.type === 'revisit') again++;
+    const http = r.type === 'response' && r.block.toString('latin1', 0, 5) === 'HTTP/', x = r.block.length, at = http ? Math.max(0, r.block.indexOf('\r\n\r\n', 0, 'latin1') + 4) : 0;
+    entries.push({ path: `${r.type}/${r.uri ? sitePath(r.uri) : `record${n}`}`, size: x - at, method: r.headers['content-type'], read: () => (http ? httpMessage(r.block).body : r.block) });
   }
-  return { type: 'warc', entries, notes: [] };
+  const seen = new Map<string, number>(); for (const e of entries) { const k = seen.get(e.path) ?? 0; seen.set(e.path, k + 1); if (k) e.path += `~${k + 1}`; }
+  return { type: 'warc', entries, notes: again ? [`${again} “revisit” record${again > 1 ? 's' : ''}: same content as an earlier capture, not stored again`] : [] };
 }
 // ---------- ZIP encryption ----------
 const CT = Uint32Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });

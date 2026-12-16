@@ -11,7 +11,7 @@
 
 Decompila, esplora e spiega qualsiasi binario — codice nativo, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware e oltre 300 formati di file — con un solo motore, disponibile come server MCP, riga di comando e interfaccia web. Tutto gira in locale.
 
-Creato e mantenuto da [NeoZ](https://github.com/isneoz1) · libero e open source (MIT) · versione 3.0.0 · 136 strumenti
+Creato e mantenuto da [NeoZ](https://github.com/isneoz1) · libero e open source (MIT) · versione 3.0.0 · 137 strumenti
 
 > Questa pagina è una traduzione realizzata con l'aiuto dell'IA: il README in inglese fa fede e le correzioni sono benvenute. L'interfaccia e l'output degli strumenti di Opsis sono in inglese.
 

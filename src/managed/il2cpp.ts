@@ -4,7 +4,7 @@ import type { Program } from '../native/program.ts';
 interface Td { name: string; ns: string; full: string; flags: number; fieldStart: number; methodStart: number; propStart: number; methodCount: number; fieldCount: number; token: number; declaring: number; parent: number; image: number; byval: number }
 interface Md { name: string; type: number; ret: number; paramStart: number; paramCount: number; token: number; flags: number }
 export class Il2Cpp {
-  readonly b: Buffer; version = 0; sub = ''; types: Td[] = []; methods: Md[] = []; fields: { name: string; type: number; token: number }[] = []; params: { name: string; type: number }[] = []; images: { name: string; typeStart: number; typeCount: number; token: number }[] = []; literals: string[] = []; warnings: string[] = []; #str = 0; #strEnd = 0;
+  readonly b: Buffer; version = 0; sub = ''; types: Td[] = []; methods: Md[] = []; fields: { name: string; type: number; token: number }[] = []; params: { name: string; type: number }[] = []; images: { name: string; typeStart: number; typeCount: number; token: number }[] = []; literals: string[] = []; /** Position of each literal in the file, and the section of names. */ literalAt: number[] = []; names = { off: 0, size: 0 }; warnings: string[] = []; #str = 0; #strEnd = 0;
   constructor(b: Buffer) {
     this.b = b;
     if (b.readUInt32LE(0) !== 0xfab11baf) throw new Error('IL2CPP metadata expected');
@@ -14,10 +14,10 @@ export class Il2Cpp {
     // From v38 on, each section also carries a number of elements (12 bytes)
     const tri = v >= 38, sec = (i: number) => (tri ? { off: b.readUInt32LE(8 + i * 12), size: b.readUInt32LE(12 + i * 12), count: b.readUInt32LE(16 + i * 12) } : { ...pair(i), count: 0 });
     const lit = sec(0), litData = sec(1), str = sec(2), meth = sec(5), par = sec(10), fld = sec(11), tdef = sec(19);
-    this.#str = str.off; this.#strEnd = str.off + str.size;
+    this.#str = str.off; this.#strEnd = str.off + str.size; this.names = { off: str.off, size: str.size };
     // Literals: {length, offset}; from v35 on, only the offset
     const ls = v >= 35 ? 4 : 8;
-    for (let i = 0; (i + 1) * ls <= lit.size && i < 2_000_000; i++) { const p = lit.off + i * ls; let o: number, n: number; if (ls === 8) { n = b.readUInt32LE(p); o = b.readUInt32LE(p + 4); } else { o = b.readUInt32LE(p); n = (i + 2) * 4 <= lit.size ? b.readUInt32LE(p + 4) - o : 0; } if (o + n <= litData.size && n >= 0) this.literals.push(b.toString('utf8', litData.off + o, litData.off + o + n)); }
+    for (let i = 0; (i + 1) * ls <= lit.size && i < 2_000_000; i++) { const p = lit.off + i * ls; let o: number, n: number; if (ls === 8) { n = b.readUInt32LE(p); o = b.readUInt32LE(p + 4); } else { o = b.readUInt32LE(p); n = (i + 2) * 4 <= lit.size ? b.readUInt32LE(p + 4) - o : 0; } if (o + n <= litData.size && n >= 0) { this.literalAt.push(litData.off + o); this.literals.push(b.toString('utf8', litData.off + o, litData.off + o + n)); } }
     const ok = (nm: number) => nm < str.size && this.name(nm).length > 0 && /^[\x20-\x7e\u00a0-\uffff]+$/.test(this.name(nm));
     const guess = (s: { off: number; size: number; count: number }, sizes: number[], nameAt = 0): number => { if (s.count) return s.size / s.count; let best = sizes[0], bs = -1; for (const z of sizes) { if (s.size % z) continue; const n = Math.min(400, s.size / z); let sc = 0; for (let i = 0; i < n; i++) if (ok(b.readUInt32LE(s.off + i * z + nameAt))) sc++; const r = sc / Math.max(1, n); if (r > bs + 0.02) { bs = r; best = z; } } return best; };
     const tsz = guess(tdef, v >= 27 ? [88, 92, 84, 80] : [92, 100, 104, 88, 120, 112]);
@@ -91,12 +91,4 @@ export class Il2Cpp {
     }
     return this.#ptrIndex.get(target) ?? [];
   }
-}
-/** Dart AOT snapshots (Flutter). */
-export function dartInfo(p: Program): any {
-  const out: any = { symbols: {} };
-  for (const n of ['_kDartVmSnapshotData', '_kDartVmSnapshotInstructions', '_kDartIsolateSnapshotData', '_kDartIsolateSnapshotInstructions', '_kDartSnapshotBuildId']) { const a = p.byName.get(n); if (a !== undefined) out.symbols[n] = p.fmt(a); }
-  const a = p.byName.get('_kDartVmSnapshotData') ?? p.byName.get('_kDartIsolateSnapshotData');
-  if (a !== undefined) { const r = p.read(a, 4096), b = r && Buffer.from(r); if (b && b.readUInt32LE(0) === 0xdcdcf5f5) { out.magic = 'valid'; out.size = Number(b.readBigUInt64LE(4)); out.kind = ['Full', 'FullCore', 'FullJIT', 'FullAOT', 'Module', 'None', 'Invalid'][Number(b.readBigUInt64LE(12))] ?? Number(b.readBigUInt64LE(12)); const z = b.indexOf(0, 20 + 32); out.version_hash = b.toString('latin1', 20, 52); out.options = b.toString('latin1', 52, z < 0 ? 400 : z); } }
-  return out;
 }

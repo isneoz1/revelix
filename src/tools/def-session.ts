@@ -1,6 +1,6 @@
 // Session tools, evidence, open questions and knowledge.
 import { t, InputError } from '../core/schema.ts';
-import type { Registry, Tool } from '../core/registry.ts';
+import type { Ctx, Out, Registry, Tool } from '../core/registry.ts';
 import { human, entropy, hexdump, parsePattern, findPattern, sizeText } from '../util/bin.ts';
 import { tokens } from '../core/render.ts';
 import { GROUPS } from '../core/registry.ts';
@@ -17,6 +17,7 @@ import { writeNew } from '../util/write.ts';
 import { plural } from '../util/cut.ts';
 import { newLeft, leftNotes } from '../archive/contents.ts';
 import { isBox, piecesOf } from './inside.ts';
+import { NEXT } from './own.ts';
 
 /** Value of a C type read from memory: fields, elements, resolved pointers, named enumerations. */
 function typedValue(x: Target, at: number, t0: CType, depth: number, budget: { n: number }): any {
@@ -83,6 +84,16 @@ function typedValue(x: Target, at: number, t0: CType, depth: number, budget: { n
   }
 }
 
+/** A web address: a page opens as a website; any other file is downloaded in memory and opened like a local one (null: carry on with it). */
+async function fromWeb(url: string, c: Ctx): Promise<Out | null> {
+  let host = url; try { host = new URL(url).host; } catch { throw new InputError(`“${url}” is not a web address.`); }
+  c.session.need('network', `reading ${host}`);
+  const { follow, fileName } = await import('../web/net.ts'), r = (await follow(url, { signal: c.signal, timeout: 30_000, max: 2 ** 31 - 1, accept: '*/*', onData: (n, m) => c.progress(n, m, host) }).catch((e) => { throw new InputError(`${host}: ${e.message}`); })).last, type = r.headers.find(([k]) => k === 'content-type')?.[1] ?? '';
+  if (/html/i.test(type) || /^\s*<(?:!doctype html|html)/i.test(r.body.toString('latin1', 0, 300))) return { data: await c.call('website', { url }), next: ['website view=api', 'website view=technologies', 'website view=scripts', 'website view=open path=<file>'] };
+  if (r.status >= 400) throw new InputError(`${url}: status ${r.status} ${r.reason}`.trim() + '.');
+  if (r.cut) throw new InputError(`${url}: larger than 2 GB, not opened.`);
+  const x = c.session.add(fileName(r), r.body, {}, true); x.slot('origin', () => r.url); return null;
+}
 export const TARGET = t.str('target: path, identifier (t1), name or hash; the current target by default');
 
 /** Short identity of a target. */
@@ -99,15 +110,6 @@ export function identity(x: Target): any {
   }
   return d;
 }
-const NEXT: Record<string, string[]> = {
-  pe: ['inspect', 'functions', 'strings', 'decompile'], elf: ['inspect', 'functions', 'strings', 'decompile'], macho: ['inspect', 'functions', 'strings', 'decompile'], dotnet: ['dotnet'], class: ['java'], jar: ['java'], apk: ['android'], dex: ['android'], pyc: ['python'], wasm: ['wasm'], zip: ['unpack'], sqlite: ['sqlite'],
-  aar: ['java'], war: ['java'], aab: ['android'], axml: ['android'], arsc: ['android'], ipa: ['ios'], pdb: ['pdb'], swf: ['swf', 'swf view=classes', 'unpack'], ppdb: ['pdb', 'pdb view=functions'], llvmbc: ['llvm', 'llvm view=functions'], llvmbcw: ['llvm'], lua: ['lua'], luac: ['lua'], luajit: ['lua'], hermes: ['hermes'], beam: ['beam'], evm: ['evm'], il2cpp: ['il2cpp'], js: ['js'], ts: ['js'], pdf: ['pdf'], ole: ['ole', 'deobfuscate'], doc: ['ole', 'deobfuscate'], xls: ['ole', 'deobfuscate'], ppt: ['ole'], docx: ['ole', 'deobfuscate'], xlsx: ['ole'], pptx: ['ole'], pcap: ['pcap'], pcapng: ['pcap'], uefi: ['uefi'], evtx: ['windows_artifact'], lnk: ['windows_artifact'], regf: ['windows_artifact'], mft: ['windows_artifact'], jumplist: ['windows_artifact'], recycle: ['windows_artifact'], minidump: ['windows_artifact'], har: ['har'], openapi: ['har'], graphql: ['har'], v8cache: ['v8cache'], bplist: ['decode'], plist: ['decode'], pem: ['decode'], cbor: ['decode'], javaser: ['decode'], pickle: ['decode', 'model', 'model view=source'], tfrecord: ['decode'], hdf5: ['model', 'decode'], mar: ['model', 'unpack'],
-  mitm: ['har', 'endpoints'],
-  powershell: ['deobfuscate', 'iocs'], batch: ['deobfuscate', 'iocs'], vbs: ['deobfuscate', 'iocs'], qlog: ['har'], saz: ['har', 'endpoints'],
-  spirv: ['gpu', 'gpu view=code'], dxbc: ['gpu'], metallib: ['gpu'], gpuobj: ['gpu'], fatbin: ['gpu'], ptx: ['gpu'], sigrok: ['signal'], vcd: ['signal'], nib: ['apple_resources'], bom: ['apple_resources'], linux: ['linux_kernel', 'linux_kernel view=open', 'unpack'], hap: ['harmony', 'unpack'], ohpkg: ['harmony', 'unpack'], abc: ['harmony', 'harmony view=classes'], png: ['image_diff other=…'],
-  one: ['decode', 'unpack', 'iocs'], a3x: ['decode', 'unpack', 'iocs'], innosetup: ['decode', 'unpack'], glb: ['decode', 'unpack'], ktx: ['decode', 'unpack'], dds: ['decode', 'unpack'], bink: ['decode', 'unpack'], vkcache: ['decode'], labview: ['decode', 'unpack'], auditd: ['decode', 'iocs'], k8saudit: ['decode', 'iocs'],
-  md: ['decode', 'unpack', 'functions', 'decompile'], n64: ['decode', 'unpack', 'functions', 'decompile'], nds: ['decode', 'unpack', 'functions'], xar: ['package', 'unpack'], esp: ['firmware', 'functions', 'strings'],
-};
 /** Cases that take precedence over the type: packed executable, installer, memory dump. */
 function special(x: Target): string[] | null {
   if (isCore(x.data)) return ['windows_artifact', 'find_keys', 'iocs', 'strings'];
@@ -121,16 +123,18 @@ const CAT: Record<string, string[]> = { archive: ['unpack', 'scan_embedded'], fi
 export const sessionTools: Tool[] = [
   {
     name: 'open', group: 'session', title: 'Open a target', core: true,
-    desc: 'Opens a file (any format): identity, hashes, architecture and recommended steps. Raw binary: give lang (e.g. ARM:LE:32:Cortex) and base.',
-    input: { path: t.req('file path'), arch: t.str('slice of a universal Mach-O (arm64, x86_64)'), lang: t.str('SLEIGH language for a raw binary (see languages)'), base: t.int('base address of a raw binary'), entry: t.int('entry point of a raw binary') },
-    run: (a, c) => {
-      const x = c.session.open(a.path, Object.fromEntries(Object.entries({ arch: a.arch, lang: a.lang, base: a.base, entry: a.entry }).filter(([, v]) => v !== undefined)));
+    desc: 'Opens a file (any format) or a web address (https://…, network permission): identity, hashes, architecture and recommended steps. Raw binary: give lang (e.g. ARM:LE:32:Cortex) and base.',
+    input: { path: t.req('file path, or web address'), arch: t.str('slice of a universal Mach-O (arm64, x86_64)'), lang: t.str('SLEIGH language for a raw binary (see languages)'), base: t.int('base address of a raw binary'), entry: t.int('entry point of a raw binary') },
+    run: async (a, c) => {
+      if (/^https?:\/\//i.test(a.path)) { const r = await fromWeb(a.path, c); if (r) return r; }
+      const x = /^https?:\/\//i.test(a.path) ? c.session.current! : c.session.open(a.path, Object.fromEntries(Object.entries({ arch: a.arch, lang: a.lang, base: a.base, entry: a.entry }).filter(([, v]) => v !== undefined)));
       const known = c.session.db.notes(x.sha256).length;
       // Bundled application (Bun, pkg, nexe, Node SEA, .NET single-file, AutoIt, AutoHotkey, Inno Setup, Burn, PS2EXE): reported right at
       // opening. A Delphi program (forms) or the resources of a .NET assembly are not one.
       let pk: Packed | null = null;
       if (/^(pe|elf|macho|dotnet)$/.test(x.ident.type)) try { pk = packedOf(x.data, x.ident.type); if (pk?.kind === '.NET resources' || pk?.kind === 'Delphi') pk = null; } catch { pk = null; }
-      return { data: { ...identity(x), entropy: entropy(x.data), ...(pk ? { bundled_app: { kind: pk.kind, files: pk.files.length, ...(pk.anomalies.length ? { anomalies: pk.anomalies.length } : {}) } } : {}), ...(known ? { annotations: `${plural(known, 'annotation')} recovered from a previous session` } : {}) }, next: (pk ? ['decode', 'unpack', 'triage'] : null) ?? special(x) ?? NEXT[x.ident.type] ?? (x.isNative ? NEXT.elf : CAT[x.ident.category] ?? ['identify', 'strings', 'scan_embedded', 'cpu_guess']) };
+      const origin = x.slots.get('origin') as string | undefined;
+      return { data: { ...identity(x), ...(origin ? { downloaded_from: origin } : {}), entropy: entropy(x.data), ...(pk ? { bundled_app: { kind: pk.kind, files: pk.files.length, ...(pk.anomalies.length ? { anomalies: pk.anomalies.length } : {}) } } : {}), ...(known ? { annotations: `${plural(known, 'annotation')} recovered from a previous session` } : {}) }, next: (pk ? ['decode', 'unpack', 'triage'] : null) ?? special(x) ?? NEXT[x.ident.type] ?? (x.isNative ? NEXT.elf : CAT[x.ident.category] ?? ['identify', 'strings', 'scan_embedded', 'cpu_guess']) };
     },
   },
   { name: 'targets', group: 'session', title: 'Targets', core: true, desc: 'Lists the open targets and those already seen.', input: { known: t.bool('include the targets of past sessions', { def: false }) }, run: (a, c) => ({ data: { open: [...c.session.targets.values()].map((x) => ({ id: x.id, name: x.name, type: x.ident.type, size: x.data.length, current: x === c.session.current, analyzed: x.analyzed })), ...(a.known ? { known: c.session.db.targets().map((x) => ({ name: x.name, type: x.kind, sha: x.sha.slice(0, 12), path: x.path })) } : {}) } }) },

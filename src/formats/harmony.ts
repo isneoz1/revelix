@@ -35,7 +35,6 @@ export class Abc {
     }
     return r;
   }
-  strings(): string[] { const out = new Set<string>(); for (const m of Buffer.from(this.d.buffer, this.d.byteOffset, this.d.length).toString('latin1').matchAll(/[\x20-\x7e]{5,}/g)) out.add(m[0]); return [...out]; }
 }
 /** HAR: library published on ohpm (JavaScript or ArkTS sources, Ark bytecode, native libraries, declarations). */
 export function harInfo(a: Archive, p: any, mod: any): any {

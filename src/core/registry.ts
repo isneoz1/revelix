@@ -1,5 +1,5 @@
 // Single tool registry: one definition serves MCP, the CLI and the web interface.
-import { validate, closest, toJsonSchema, InputError, type Field } from './schema.ts';
+import { validate, closest, toJsonSchema, InputError, NotNative, type Field } from './schema.ts';
 import { render, budget, tokens, looksInjected } from './render.ts';
 import { Session, type Permission, type Target } from './session.ts';
 import { cutText, plural } from '../util/cut.ts';
@@ -37,6 +37,8 @@ function readable(e: any, tool: Tool): any {
 
 export class Registry {
   readonly tools = new Map<string, Tool>();
+  /** Hands a general tool called on something it does not read to the tool of that format (`first`: before trying it). */
+  forward?: (tool: string, a: any, c: Ctx, first: boolean) => Promise<Out | null>;
   add(...ts: Tool[]) { for (const t of ts) { if (this.tools.has(t.name)) throw new Error(`Duplicate tool: ${t.name}`); this.tools.set(t.name, t); } return this; }
   get(n: string): Tool { const t = this.tools.get(n); if (!t) { const c = closest(n, this.tools.keys(), 4); throw new InputError(`Unknown tool “${n}”${c ? `. Did you mean “${c}”?` : ''}`); } return t; }
   list(filter?: (t: Tool) => boolean) { return [...this.tools.values()].filter((t) => !t.hidden && (!filter || filter(t))); }
@@ -54,7 +56,11 @@ export class Registry {
       call: async (n, x) => (await this.call(n, x, session, { signal, progress: o.progress, raw: true })).out.data,
     };
     let r: any;
-    try { r = await tool.run(a, ctx); } catch (e: any) { throw readable(e, tool); }
+    try { r = await this.forward?.(name, a, ctx, true) ?? await tool.run(a, ctx); } catch (e: any) {
+      if (!(e instanceof NotNative) || !this.forward) throw readable(e, tool);
+      try { r = await this.forward(name, a, ctx, false); } catch (q: any) { throw readable(q, tool); }
+      if (!r) throw e;
+    }
     const out: Out = r && typeof r === 'object' && !Array.isArray(r) && ('text' in r || 'data' in r || 'image' in r) && Object.keys(r).every((k) => ['text', 'data', 'limits', 'next', 'image', 'noEvidence'].includes(k)) ? r : { data: r };
     const ms = performance.now() - t0;
     if (!o.raw) session.relieve(target);

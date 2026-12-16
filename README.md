@@ -18,7 +18,7 @@
   <a href="https://github.com/isneoz1/opsis/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/isneoz1/opsis?color=e0703a"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-e0703a"></a>
   <img alt="Node.js ≥ 22.18" src="https://img.shields.io/badge/node-%E2%89%A5%2022.18-3c873a">
-  <img alt="136 tools" src="https://img.shields.io/badge/tools-136-7b61ff">
+  <img alt="137 tools" src="https://img.shields.io/badge/tools-137-7b61ff">
   <img alt="MCP ready" src="https://img.shields.io/badge/MCP-ready-0a84ff">
   <img alt="No Java, no Python" src="https://img.shields.io/badge/no%20Java%20%C2%B7%20no%20Python-%E2%9C%93-2ea043">
 </p>
@@ -28,7 +28,7 @@
   <a href="https://isneoz1.github.io/opsis/">Website</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/MCP.md">Use with AI</a> ·
-  <a href="docs/REFERENCE.md">All 136 tools</a> ·
+  <a href="docs/REFERENCE.md">All 137 tools</a> ·
   <a href="CHANGELOG.md">What's new</a>
 </p>
 
@@ -48,9 +48,9 @@
 
 ## Why Opsis?
 
-- **One engine, three faces.** Every capability is a single tool definition served identically to an AI (MCP), to your terminal (`opsis …`) and to a local web UI. 136 tools, one behavior.
+- **One engine, three faces.** Every capability is a single tool definition served identically to an AI (MCP), to your terminal (`opsis …`) and to a local web UI. 137 tools, one behavior.
 - **Real decompilers, zero heavy dependencies.** The Ghidra decompiler runs compiled to WebAssembly with 180 SLEIGH processor variants; a C#, Java, Python, Hermes, BEAM, WebAssembly, ActionScript and **Rust** decompiler sit beside it. No Java, no Python, no IDA license: `npm install` and go.
-- **Made for AI agents.** A compact default profile (50 tools + `find_tools` / `call_tool` to reach the rest), every result stamped with an evidence id (`ev_…`) the model can re-read, content from targets flagged as untrusted, progress and cancellation over MCP.
+- **Made for AI agents.** A compact default profile (51 tools + `find_tools` / `call_tool` to reach the rest), every result stamped with an evidence id (`ev_…`) the model can re-read, content from targets flagged as untrusted, progress and cancellation over MCP.
 - **Rust decompilation that checks itself.** Panics rebuilt with `file:line`, `&str` literals, `match`, labeled loops, inferred structs — and each function is verified against the binary (calls, literals, positions, flow) and labeled *complete*, *partial* or *fallback*.
 - **Safe by default.** Samples are parsed, never executed. Network, execution, device access and writes are off until you allow them (`opsis policy`). Everything stays on your machine.
 - **Nothing hidden.** Every limit, bound, skipped entry, loop and damaged structure is counted and said in the result — never dropped in silence. Safety refusals say why, and the main bounds are parameters you can raise (`limit`, `max`, `regex_ms`…).
@@ -102,7 +102,7 @@ Details, profiles, the HTTP transport and the security model: **[docs/MCP.md](do
   </tr>
   <tr>
     <td><img src="docs/media/06-go.png" alt="Go"><br><b>Go.</b> Version, modules, functions by package.</td>
-    <td><img src="docs/media/07-tools.png" alt="Tools"><br><b>136 tools</b> in the UI, the CLI and over MCP.</td>
+    <td><img src="docs/media/07-tools.png" alt="Tools"><br><b>137 tools</b> in the UI, the CLI and over MCP.</td>
   </tr>
   <tr>
     <td><img src="docs/media/09-cli-call-args.png" alt="call_args"><br><b>What does each call receive?</b> <code>call_args</code></td>
@@ -237,7 +237,7 @@ Add `--json` for machine-readable output. Tool output, messages and the web inte
 
 | Check | Result |
 |---|---|
-| Automated tests | 222 tests (`npm test`) on Linux, macOS and Windows in CI — none skipped: CI fetches the real files they need (Rust standard library, Newtonsoft.Json) from their official archives |
+| Automated tests | 329 tests (`npm test`) on Linux, macOS and Windows in CI — none skipped: CI fetches the real files they need (Rust standard library, Newtonsoft.Json) from their official archives |
 | End-to-end scenario | 451 tool calls on real files: 441 results, 10 expected refusals checked word for word, 0 failure |
 | C# decompiler | 0 lost calls/fields/strings on 41,653 methods |
 | Hermes / BEAM / WebAssembly | 0 losses on 72,116 / 13,983 / 2,432 functions |

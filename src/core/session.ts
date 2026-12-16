@@ -3,7 +3,7 @@ import { readFileSync, statSync, existsSync, writeFileSync, openSync, readSync, 
 import { basename, join, resolve, isAbsolute, sep } from 'node:path';
 import { totalmem } from 'node:os';
 import { Db } from './db.ts';
-import { InputError } from './schema.ts';
+import { InputError, NotNative } from './schema.ts';
 import { inside, openCarrier, peel } from '../archive/contents.ts';
 import { sha256 as hashSha256, sha1, md5 } from '../util/bin.ts';
 import { identify, type Ident } from '../formats/identify.ts';
@@ -74,7 +74,7 @@ export class Target {
   slot<T>(k: string, make: () => T): T { let v = this.slots.get(k); if (v === undefined) { v = make(); this.slots.set(k, v); } return v; }
   get program(): Program {
     if (!this.#prog) {
-      if (!this.isNative) throw new InputError(`“${this.name}” (${this.ident.desc}) is not a native binary. For a raw binary, reopen it with “lang” (e.g. ARM:LE:32:Cortex, MIPS:BE:32:default) and “base”.`);
+      if (!this.isNative) throw new NotNative(`“${this.name}” (${this.ident.desc}) is not a native binary. For a raw binary, reopen it with “lang” (e.g. ARM:LE:32:Cortex, MIPS:BE:32:default) and “base”.`);
       this.#prog = loadProgram(this.data, this.load);
       attachApis(this.#prog);
       this.#apkJni(this.#prog);

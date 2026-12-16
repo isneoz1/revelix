@@ -10,7 +10,7 @@ flowchart LR
     UI["Web UI<br/>(local, token)"]
   end
   subgraph Core["Core"]
-    REG["Registry<br/>136 tools · schemas · validation"]
+    REG["Registry<br/>137 tools · schemas · validation"]
     SES["Session<br/>targets · policy · slots cache"]
     DB[("Knowledge base<br/>SQLite: notes, evidence,<br/>questions, signatures")]
   end
@@ -92,7 +92,7 @@ Nothing is dropped in silence. Every directory walk of an image counts what it l
 |---|---|
 | `bin/` | `opsis` launcher (`revelix` and `rea2` kept as aliases) |
 | `src/core/` | registry, schemas, session, database, rendering, settings |
-| `src/tools/` | the 136 tool definitions |
+| `src/tools/` | the 137 tool definitions |
 | `src/native/` | binary loading, analysis, decompiler front end, types, symbols; fuzzy hashes (ssdeep, TLSH), byte signatures, transforms, IOC extraction, script deobfuscation, key recovery; code signatures and Windows catalogs (`codesign.ts`); software inventories of files, archives, container images and whole systems, with vulnerability lookup and prioritization (`sbom.ts`); direct system calls (`syscalls.ts`, with `syscalltab.ts` generated from the kernels' tables by `scripts/gen-syscalls.mjs`) |
 | `src/engines/` | Ghidra WebAssembly host and SLEIGH |
 | `src/rust/` | Rust translation and verification |

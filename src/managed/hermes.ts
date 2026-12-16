@@ -41,7 +41,7 @@ export interface HFunc { id: number; name: string; params: number; frame: number
 export interface HIns { pc: number; op: Op; a: number[]; code: number }
 
 export class Hermes {
-  readonly b: Buffer; version = 0; opVersion = 0; hash = ''; globalId = 0; funcs: HFunc[] = []; strings: string[] = []; identifiers = new Set<number>(); header: Record<string, number> = {}; warnings: string[] = []; #ops: Op[]; #arr = 0; #okey = 0; #oval = 0; #big: string[] = []; #shape = 0;
+  readonly b: Buffer; version = 0; opVersion = 0; hash = ''; globalId = 0; funcs: HFunc[] = []; strings: string[] = []; /** Position of each string in the file, and those stored as UTF-16. */ stringAt: number[] = []; wide = new Set<number>(); identifiers = new Set<number>(); header: Record<string, number> = {}; warnings: string[] = []; #ops: Op[]; #arr = 0; #okey = 0; #oval = 0; #big: string[] = []; #shape = 0;
   constructor(b: Buffer) {
     this.b = b;
     if (b.length < 128 || b.readBigUInt64LE(0) !== 0x1f1903c103bc1fc6n) throw new Error('Hermes signature missing');
@@ -73,6 +73,7 @@ export class Hermes {
       const x = b.readUInt32LE(small + i * 4), u16 = x & 1;
       let off = (x >>> 1) & 0x7fffff, len = x >>> 24;
       if (len === 0xff) { len = b.readUInt32LE(over + off * 8 + 4); off = b.readUInt32LE(over + off * 8); }
+      this.stringAt.push(store + off); if (u16) this.wide.add(i);
       this.strings.push(u16 ? b.toString('utf16le', store + off, store + off + len * 2) : b.toString('latin1', store + off, store + off + len));
     }
     for (let i = 0; i < h.functionCount; i++) {

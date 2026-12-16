@@ -30,14 +30,18 @@ import { externalTools } from './tools/def-external.ts';
 import { controlTools } from './tools/def-control.ts';
 import { bytecodeTools } from './tools/def-bytecode.ts';
 import { modelTools } from './tools/def-model.ts';
+import { webTools } from './tools/def-web.ts';
+import { dartTools } from './tools/def-dart.ts';
+import { forwarder } from './tools/own.ts';
 import { loadSettings } from './core/settings.ts';
 import { autoDebug } from './native/debuginfo.ts';
 
 export function createRegistry(): Registry {
   const reg = new Registry();
-  reg.add(...sessionTools, ...nativeTools, ...navTools, ...appTools, ...symbolTools, ...exportTools, ...cpuTools, ...hiddenTools, ...sigTools, ...transformTools, ...structTools, ...keyTools, ...trustTools, ...behaviorTools, ...firmwareTools, ...dynamicTools, ...rustTools, ...managedTools, ...iosTools, ...formatTools, ...format2Tools, ...modelTools, ...bytecodeTools, ...diffTools, ...externalTools);
+  reg.add(...sessionTools, ...nativeTools, ...navTools, ...appTools, ...symbolTools, ...exportTools, ...cpuTools, ...hiddenTools, ...sigTools, ...transformTools, ...structTools, ...keyTools, ...trustTools, ...behaviorTools, ...firmwareTools, ...dynamicTools, ...rustTools, ...managedTools, ...iosTools, ...formatTools, ...format2Tools, ...modelTools, ...webTools, ...dartTools, ...bytecodeTools, ...diffTools, ...externalTools);
   reg.add(...triageTools(reg), ...controlTools(reg));
   reg.add(...metaTools(reg));
+  reg.forward = forwarder(reg);
   return reg;
 }
 export function createSession(opts: { db?: string; cwd?: string } = {}): Session {

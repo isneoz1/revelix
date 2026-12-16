@@ -1,5 +1,5 @@
 // Strings that “strings” does not see: built on the stack, or masked by a one-byte XOR / addition.
-import { t, InputError } from '../core/schema.ts';
+import { t, InputError, NotNative } from '../core/schema.ts';
 import type { Tool } from '../core/registry.ts';
 import { TARGET } from './def-session.ts';
 import { stackStrings, xorSearch } from '../native/hidden.ts';
@@ -13,7 +13,7 @@ export const hiddenTools: Tool[] = [
     input: { target: TARGET, func: t.str('function (otherwise: all)'), min: t.int('characters at least', { def: 4, min: 2, max: 64 }), filter: t.str('regex on the text'), limit: t.int('results', { def: 200, min: 1, max: 20000 }) },
     run: (a, c) => {
       const x = c.target();
-      if (!x.isNative) throw new InputError('stack_strings applies to x86/x64 native code.');
+      if (!x.isNative) throw new NotNative('stack_strings applies to x86/x64 native code.');
       const p = x.program, an = x.analysis;
       if (p.arch.cpu !== 'x86' && p.arch.cpu !== 'x64') throw new InputError(`Processor ${p.arch.display}: stack_strings only handles x86 and x64.`);
       const f = rx(a.filter), fns = a.func ? [x.func(a.func)] : an.list.filter((g) => !g.isImport), rows: any[] = [];

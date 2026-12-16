@@ -131,6 +131,8 @@ table.kv table.mini td{padding:2px 16px 2px 0;overflow-wrap:break-word}
 .home h1{font-size:26px;margin:0 0 4px}
 .home p{color:var(--mut);max-width:70ch}
 .home .drop{border:1.5px dashed var(--line);border-radius:12px;padding:26px;margin:18px 0;text-align:center;color:var(--mut)}
+.home .addr{display:flex;gap:8px;margin:0 0 18px}
+.home .addr input{flex:1;min-width:0}
 .home .drop.over{border-color:var(--acc);background:var(--sel)}
 .home .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px;margin:6px 0 16px}
 .home .card{display:block;text-align:left;padding:9px 12px;border-radius:9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

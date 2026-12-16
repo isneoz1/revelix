@@ -1,5 +1,6 @@
 // HTTP captures from other tools, converted to HAR: mitmproxy, Fiddler (SAZ); QUIC/HTTP3 qlog traces.
 import { cutList, cutText, topCounts } from '../util/cut.ts';
+import { decodeBody, harEntry, httpMessage, type Saved } from '../web/saved.ts';
 
 /** tnetstring (format of mitmproxy flow files). */
 function tnet(b: Buffer, p: number): [any, number] {
@@ -22,43 +23,35 @@ function tnet(b: Buffer, p: number): [any, number] {
 }
 export const isMitm = (b: Uint8Array): boolean => { const s = Buffer.from(b.buffer, b.byteOffset, Math.min(b.length, 4096)).toString('latin1'); return /^\d{2,9}:/.test(s) && /(?<!\d)\d+:(version|intercepted|client_conn|server_conn|request|type);/.test(s) || (/^\d{2,9}:/.test(s) && /(?<!\d)\d+:(version|intercepted|client_conn|server_conn),/.test(s)); };
 const S = (v: any): string => (Buffer.isBuffer(v) ? v.toString('utf8') : v === null || v === undefined ? '' : String(v));
-const heads = (l: any): { name: string; value: string }[] => (Array.isArray(l) ? l.map((h) => ({ name: S(h[0]), value: S(h[1]) })) : []);
-const hget = (l: { name: string; value: string }[], k: string) => l.find((h) => h.name.toLowerCase() === k)?.value;
+const heads = (l: any): [string, string][] => (Array.isArray(l) ? l.map((h): [string, string] => [S(h[0]).toLowerCase(), S(h[1])]) : []);
+const hget = (l: [string, string][], k: string): string | undefined => l.find(([n]) => n === k)?.[1];
 
-export function mitmFlows(b: Buffer): any {
-  const entries: any[] = [], other: any[] = [];
+export function mitmSaved(b: Buffer): { list: Saved[]; others: any[] } {
+  const list: Saved[] = [], others: any[] = [];
   for (let p = 0; p < b.length;) {
     let f: any;
     try { [f, p] = tnet(b, p); } catch { break; }
     const q = f.request, r = f.response;
-    if (!q) { other.push({ type: S(f.type), client: f.client_conn?.address?.map?.(S).join(':') ?? '', server: f.server_conn?.address?.map?.(S).join(':') ?? '', messages: f.messages?.length ?? 0 }); continue; }
-    const rh = heads(q.headers), sh = heads(r?.headers), host = S(q.host) || S(q.authority), port = Number(q.port) || 0, scheme = S(q.scheme) || 'http';
-    const url = `${scheme}://${host}${port && !((scheme === 'https' && port === 443) || (scheme === 'http' && port === 80)) ? ':' + port : ''}${S(q.path)}`;
-    entries.push({ startedDateTime: q.timestamp_start ? new Date(q.timestamp_start * 1000).toISOString() : '', time: r?.timestamp_end && q.timestamp_start ? (r.timestamp_end - q.timestamp_start) * 1000 : 0, request: { method: S(q.method), url, httpVersion: S(q.http_version), headers: rh, postData: q.content?.length ? { mimeType: hget(rh, 'content-type') ?? '', text: cutText(S(q.content), 200_000) } : undefined }, response: r ? { status: Number(r.status_code), statusText: S(r.reason), headers: sh, content: { size: r.content?.length ?? 0, mimeType: hget(sh, 'content-type') ?? '', text: cutText(S(r.content), 200_000) } } : { status: 0, headers: [], content: { size: 0, mimeType: '' } } });
-    if (f.websocket) other.push({ type: 'websocket', url, messages: f.websocket.messages?.length ?? 0 });
+    if (!q) { others.push({ type: S(f.type), client: f.client_conn?.address?.map?.(S).join(':') ?? '', server: f.server_conn?.address?.map?.(S).join(':') ?? '', messages: f.messages?.length ?? 0 }); continue; }
+    const rh = heads(q.headers), sh = heads(r?.headers), host = S(q.host) || S(q.authority), port = Number(q.port) || 0, scheme = S(q.scheme) || 'http', bytes = (v: any): Buffer => (Buffer.isBuffer(v) ? v : Buffer.from(S(v)));
+    const url = `${scheme}://${host}${port && !((scheme === 'https' && port === 443) || (scheme === 'http' && port === 80)) ? ':' + port : ''}${S(q.path)}`, d = r?.content?.length ? decodeBody(bytes(r.content), hget(sh, 'content-encoding') ?? '') : null;
+    list.push({ url, status: r ? Number(r.status_code) || 0 : 0, mime: hget(sh, 'content-type') ?? '', headers: sh, body: d?.body ?? null, size: d?.body.length ?? 0, wire: r?.content?.length, method: S(q.method), asked: rh, sent: q.content?.length ? decodeBody(bytes(q.content), hget(rh, 'content-encoding') ?? '').body.toString('utf8') : undefined, http: S(q.http_version).replace(/^HTTP\//i, ''), ip: Array.isArray(f.server_conn?.ip_address) ? S(f.server_conn.ip_address[0]) || undefined : undefined, when: q.timestamp_start ? new Date(q.timestamp_start * 1000).toISOString() : '', ms: r?.timestamp_end && q.timestamp_start ? Math.round((r.timestamp_end - q.timestamp_start) * 1000) : 0, ...(d?.note ? { note: d.note } : {}) });
+    if (f.websocket) others.push({ type: 'websocket', url, messages: f.websocket.messages?.length ?? 0 });
   }
-  if (!entries.length && !other.length) throw new Error('Unreadable mitmproxy capture');
-  return { log: { version: '1.2', creator: { name: 'mitmproxy', version: '' }, entries }, others: other };
+  if (!list.length && !others.length) throw new Error('Unreadable mitmproxy capture');
+  return { list, others };
 }
-
-/** Raw HTTP message (SAZ): first line, headers, body. */
-function message(b: Buffer): { first: string; headers: { name: string; value: string }[]; body: Buffer } {
-  let e = b.indexOf('\r\n\r\n');
-  if (e < 0) e = b.length;
-  const l = b.toString('latin1', 0, e).split('\r\n');
-  return { first: l[0] ?? '', headers: l.slice(1).map((s) => { const i = s.indexOf(':'); return { name: s.slice(0, i).trim(), value: s.slice(i + 1).trim() }; }).filter((h) => h.name), body: b.subarray(Math.min(b.length, e + 4)) };
-}
-export function sazSessions(files: Map<string, () => Buffer>): any {
-  const ids = [...files.keys()].map((k) => k.match(/^raw[\\/](\d+)_c\.txt$/i)?.[1]).filter((v): v is string => !!v).sort((a, b) => Number(a) - Number(b));
-  const get = (re: RegExp) => { const k = [...files.keys()].find((q) => re.test(q)); return k ? files.get(k)!() : undefined; };
-  const entries = ids.map((id) => {
-    const c = message(get(new RegExp(`^raw[\\\\/]${id}_c\\.txt$`, 'i'))!), sb = get(new RegExp(`^raw[\\\\/]${id}_s\\.txt$`, 'i')), s = sb?.length ? message(sb) : null, [m, u, v] = c.first.split(' '), meta = get(new RegExp(`^raw[\\\\/]${id}_m\\.xml$`, 'i'))?.toString('utf8') ?? '', host = hget(c.headers, 'host') ?? '';
-    const t0 = meta.match(/ClientBeginRequest="([^"]+)"/)?.[1], t1 = meta.match(/ClientDoneResponse="([^"]+)"/)?.[1];
-    return { startedDateTime: t0 ?? '', time: t0 && t1 ? Math.max(0, Date.parse(t1) - Date.parse(t0)) : 0, _process: meta.match(/N="x-processinfo" V="([^"]+)"/)?.[1], request: { method: m, url: /^https?:/i.test(u ?? '') ? u : m === 'CONNECT' ? `https://${u}/` : `http://${host}${u ?? ''}`, httpVersion: v ?? '', headers: c.headers, postData: c.body.length ? { mimeType: hget(c.headers, 'content-type') ?? '', text: cutText(c.body.toString('utf8'), 200_000) } : undefined }, response: s ? { status: Number(s.first.split(' ')[1]) || 0, statusText: s.first.split(' ').slice(2).join(' '), headers: s.headers, content: { size: s.body.length, mimeType: hget(s.headers, 'content-type') ?? '', text: cutText(s.body.toString('utf8'), 200_000) } } : { status: 0, headers: [], content: { size: 0, mimeType: '' } } };
+export const mitmFlows = (b: Buffer): any => { const { list, others } = mitmSaved(b); return { log: { version: '1.2', creator: { name: 'mitmproxy', version: '' }, entries: list.map(harEntry) }, others }; };
+export function sazSaved(files: Map<string, () => Buffer>): Saved[] {
+  const at = new Map<string, () => Buffer>(); for (const [k, v] of files) { const m = /^raw[\\/](\d+)_([csm])\.(?:txt|xml)$/i.exec(k); if (m) at.set(`${Number(m[1])}${m[2].toLowerCase()}`, v); }
+  const l = [...at.keys()].filter((k) => k.endsWith('c')).map((k) => Number(k.slice(0, -1))).sort((m, n) => m - n).map((id): Saved => {
+    const c = httpMessage(at.get(`${id}c`)!()), sb = at.get(`${id}s`)?.(), s = sb?.length ? httpMessage(sb) : null, [m, u, v] = c.first.split(' '), meta = at.get(`${id}m`)?.().toString('utf8') ?? '', t0 = meta.match(/ClientBeginRequest="([^"]+)"/)?.[1], t1 = meta.match(/ClientDoneResponse="([^"]+)"/)?.[1];
+    return { url: /^https?:/i.test(u ?? '') ? u : m === 'CONNECT' ? `https://${u}/` : `http://${hget(c.headers, 'host') ?? ''}${u ?? ''}`, status: s ? Number(s.first.split(' ')[1]) || 0 : 0, mime: hget(s?.headers ?? [], 'content-type') ?? '', headers: s?.headers ?? [], body: s?.body.length ? s.body : null, size: s?.body.length ?? 0, wire: sb?.length, method: m, asked: c.headers, sent: c.body.length ? c.body.toString('utf8') : undefined, http: (v ?? '').replace(/^HTTP\//i, ''), when: t0 ?? '', ms: t0 && t1 ? Math.max(0, Date.parse(t1) - Date.parse(t0)) : 0, process: meta.match(/N="x-processinfo" V="([^"]+)"/)?.[1], ...(s?.note ? { note: s.note } : {}) };
   });
-  if (!entries.length) throw new Error('SAZ archive without a session');
-  return { log: { version: '1.2', creator: { name: 'Fiddler', version: '' }, entries } };
+  if (!l.length) throw new Error('SAZ archive without a session');
+  return l;
 }
+export const sazSessions = (files: Map<string, () => Buffer>): any => ({ log: { version: '1.2', creator: { name: 'Fiddler', version: '' }, entries: sazSaved(files).map(harEntry) } });
 
 export const isQlog = (s: string): boolean => /"qlog_(version|format)"\s*:/.test(s.slice(0, 4000)) || (s.charCodeAt(0) === 0x1e && /"qlog/.test(s.slice(0, 4000)));
 /** qlog (JSON, JSON-SEQ or NDJSON): QUIC connections, events, packets, frames, HTTP/3 requests. */

@@ -5,9 +5,10 @@ import { TARGET } from './def-session.ts';
 import { hex } from '../util/bin.ts';
 import { XK, XK_NAME, type Func, type Analysis } from '../native/analyze.ts';
 import { disassemble, formatAsm, pcode, type AsmLine } from '../native/disasm.ts';
-import { classify, scanStrings } from '../native/strings.ts';
+import { classify } from '../native/strings.ts';
+import { stringsIn } from '../formats/strtables.ts';
 import { newLeft, leftNotes } from '../archive/contents.ts';
-import { isBox, piecesOf, MEDIA } from './inside.ts';
+import { isBox, ownStrings, piecesOf, MEDIA } from './inside.ts';
 import { peCertificates, peVersion, peManifest, authentihash, peChecksum } from '../formats/pe.ts';
 import { fatSlices, isFat } from '../formats/macho.ts';
 import { peOverlay, machoFunctionStarts, peUnwindChains } from '../native/layout.ts';
@@ -222,13 +223,12 @@ export const nativeTools: Tool[] = [
       const keep = (s: string) => s.length >= a.min && (!f || f.test(s)) && (!a.kind || classify(s).includes(a.kind));
       if (isBox(x)) { // a container: the strings of every file inside, never those of the packed bytes
         const left = newLeft(), rows: any[] = [], from = a.offset ?? 0, lim = a.limit ?? 100; let n = 0;
-        for (const p of piecesOf(x, left, { skip: MEDIA, signal: c.signal })) { c.progress(left.files, 0, p.path); for (const s of scanStrings(p.data, { min: a.min })) { if (!keep(s.text)) continue; if (n >= from && rows.length < lim) rows.push({ file: p.path, offset: hex(s.off), text: s.text.length > 300 ? s.text.slice(0, 297) + '…' : s.text, class: classify(s.text), encoding: s.enc === 'ascii' ? '' : s.enc }); n++; } }
+        for (const p of piecesOf(x, left, { skip: MEDIA, signal: c.signal })) { c.progress(left.files, 0, p.path); for (const s of stringsIn(p.data, p.ident.type, { min: a.min })) { if (!keep(s.text)) continue; if (n >= from && rows.length < lim) rows.push({ file: p.path, offset: hex(s.off), text: s.text.length > 300 ? s.text.slice(0, 297) + '…' : s.text, class: classify(s.text), encoding: s.enc === 'ascii' ? '' : s.enc }); n++; } }
         return { data: rows.length ? rows : n ? `Only ${plural(n, 'string')} in all: offset is past the end.` : 'no matching string', limits: [...(n > from + rows.length ? [`${plural(n, 'string')} in all (offset/limit to continue)`] : []), ...leftNotes(left)] };
       }
-      const list = x.isNative ? x.strings.list : scanStrings(x.data, { min: a.min });
-      const l = list.filter((s) => keep(s.text));
+      const { list, native } = ownStrings(x, a.min), l = list.filter((s) => keep(s.text));
       const { items, more } = page(l, a);
-      return { data: !l.length ? 'no matching string' : items.map((s) => ({ [x.isNative ? 'address' : 'offset']: x.isNative ? x.program.fmt(s.addr) : hex(s.off), text: s.text.length > 300 ? s.text.slice(0, 297) + '…' : s.text, class: classify(s.text), encoding: s.enc === 'ascii' ? '' : s.enc, ...(a.xrefs && x.isNative ? { functions: [...new Set(x.analysis.xrefs.toRange(s.addr, s.addr + 1).map((r) => x.analysis.containing(r.from)).filter(Boolean).map((g) => x.analysis.display(g!)))].slice(0, 5) } : {}) })), limits: more };
+      return { data: !l.length ? 'no matching string' : items.map((s) => ({ [native ? 'address' : 'offset']: native ? x.program.fmt(s.addr) : hex(s.off), text: s.text.length > 300 ? s.text.slice(0, 297) + '…' : s.text, class: classify(s.text), encoding: s.enc === 'ascii' ? '' : s.enc, ...(a.xrefs && native ? { functions: [...new Set(x.analysis.xrefs.toRange(s.addr, s.addr + 1).map((r) => x.analysis.containing(r.from)).filter(Boolean).map((g) => x.analysis.display(g!)))].slice(0, 5) } : {}) })), limits: more };
     },
   },
   {

@@ -2,7 +2,7 @@
 // data flow, imported execution coverage, progress, evidence import.
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
-import { t, InputError } from '../core/schema.ts';
+import { t, InputError, NotNative } from '../core/schema.ts';
 import type { Tool } from '../core/registry.ts';
 import type { Target } from '../core/session.ts';
 import { TARGET } from './def-session.ts';
@@ -148,7 +148,7 @@ export const navTools: Tool[] = [
   { name: 'call_args', group: 'flow', title: 'Call arguments', core: true, slow: true, desc: 'Values passed to each call of a function or an import (strings, constants, names), read in the callers\' pseudo-C: what GetProcAddress, dlsym, LoadLibrary, open, RegOpenKeyEx, CreateFile… receive.', input: { target: TARGET, func: t.req('called function or import'), filter: t.str('regex on the arguments'), limit: t.int('calling functions decompiled', { def: 30, min: 1, max: 500 }), offset: t.int('offset in the list of callers', { def: 0, min: 0 }), timeout: t.int('seconds per function', { def: 120, min: 5, max: 900 }) },
     run: async (a, c) => {
       const x = c.target();
-      if (!x.isNative) throw new InputError('call_args applies to native code; for .NET, Java or JavaScript, use search_code on the decompiled code.');
+      if (!x.isNative) throw new NotNative('call_args applies to native code; for .NET, Java or JavaScript, use search_code on the decompiled code.');
       const p = x.program, an = x.analysis, f = rx(a.filter), want = String(a.func), bare = (n: string) => n.replace(/^(__imp_|_imp__|j_|_+)/, '').replace(/@\d+$/, '').replace(/@plt$/, '');
       // Callee: function, import (by name, even decorated) and the relays that lead to it (PLT stubs, thunks)
       const T = new Set<number>();

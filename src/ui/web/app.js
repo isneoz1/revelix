@@ -89,8 +89,10 @@ function home() {
   S.info = null; S.funcs = null; S.tab = null;
   $('#tabs').replaceChildren(); $('#right').replaceChildren(); $('#main').classList.add('no-right'); setList(null);
   const drop = el('div', { class: 'drop' }, 'Drop a file here, or ', el('button', { class: 'link', onclick: openDialog }, 'browse the disk'), '.');
+  const site = el('input', { type: 'text', placeholder: 'https://example.com, or the address of a file to download', spellcheck: false, autocomplete: 'off', 'aria-label': 'Web address' });
+  const web = el('form', { class: 'addr', onsubmit: guard(async (e) => { e.preventDefault(); const u = site.value.trim(); if (u) await openPath(/^https?:\/\//i.test(u) ? u : `https://${u}`); }) }, site, el('button', { type: 'submit' }, 'Analyse'));
   const cards = (l, f) => el('div', { class: 'cards' }, l.map(f));
-  $('#view').replaceChildren(el('div', { class: 'home' }, el('h1', {}, 'Opsis'), el('p', {}, 'Local reverse engineering: native binaries (180 processors), Rust, .NET, Java, Android, Python, WebAssembly, JavaScript, firmware, network captures, documents and archives.'), el('p', {}, el('small', {}, 'Created by NeoZ · free and open source (MIT)')), drop, S.known?.length ? el('h3', {}, 'Recent') : null, S.known?.length ? cards(S.known.filter((k) => !k.path.includes('!')).slice(0, 18), (k) => el('button', { class: 'card', title: k.path, onclick: guard(() => openPath(k.path)) }, k.name, el('small', {}, `${k.type} · ${human(k.size)} · ${k.path}`))) : null, el('h3', {}, 'Tools'), cards(Object.entries(S.groups).filter(([g]) => S.tools.some((t) => t.group === g)), ([g, n]) => el('button', { class: 'card', onclick: () => toolsView(g) }, n, el('small', {}, S.tools.filter((t) => t.group === g).map((t) => t.name).join(', '))))));
+  $('#view').replaceChildren(el('div', { class: 'home' }, el('h1', {}, 'Opsis'), el('p', {}, 'Local reverse engineering: native binaries (180 processors), Rust, .NET, Java, Android, Python, WebAssembly, JavaScript, firmware, websites, network captures, documents and archives.'), el('p', {}, el('small', {}, 'Created by NeoZ · free and open source (MIT)')), drop, web, S.known?.length ? el('h3', {}, 'Recent') : null, S.known?.length ? cards(S.known.filter((k) => !k.path.includes('!')).slice(0, 18), (k) => el('button', { class: 'card', title: k.path, onclick: guard(() => openPath(k.path)) }, k.name, el('small', {}, `${k.type} · ${human(k.size)} · ${k.path}`))) : null, el('h3', {}, 'Tools'), cards(Object.entries(S.groups).filter(([g]) => S.tools.some((t) => t.group === g)), ([g, n]) => el('button', { class: 'card', onclick: () => toolsView(g) }, n, el('small', {}, S.tools.filter((t) => t.group === g).map((t) => t.name).join(', '))))));
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); }; drop.ondragleave = () => drop.classList.remove('over');
 }
 document.addEventListener('dragover', (e) => e.preventDefault());
@@ -418,7 +420,7 @@ function renameDlg() { if (!S.at) return; const f = S.byAddr.get(S.at); ask('Ren
 function commentDlg() { const at = S.tab === 'asm' && S.line ? S.line : S.at; if (!at) return; ask('Comment', `Comment at ${at} (empty: remove)`, '', async (v) => { await call('annotate', { ...T(), at, comment: v }); show(S.tab, { quiet: true }); }); }
 function gotoDlg() { if (!isNative()) return; ask('Go to', 'Address, function name, name+0x10, file:0x400, rva:0x1000', '', async (v) => goAny(v.trim())); }
 function openDialog() {
-  const path = el('input', { value: store.get('dir', ''), placeholder: 'Full path of a file', spellcheck: false }), files = el('div', { class: 'files' }), lang = el('input', { placeholder: 'raw binary: ARM:LE:32:Cortex, MIPS:BE:32:default…' }), base = el('input', { placeholder: 'base, e.g. 0x08000000' });
+  const path = el('input', { value: store.get('dir', ''), placeholder: 'Full path of a file, or web address', spellcheck: false }), files = el('div', { class: 'files' }), lang = el('input', { placeholder: 'raw binary: ARM:LE:32:Cortex, MIPS:BE:32:default…' }), base = el('input', { placeholder: 'base, e.g. 0x08000000' });
   const extra = () => ({ lang: lang.value.trim(), base: base.value.trim() ? String(Number(base.value)) : '' });
   const pick = guard(async (p) => { await openPath(p, extra()); dlg.close(); });
   const nav = guard(async (d) => {
@@ -427,7 +429,7 @@ function openDialog() {
     files.replaceChildren(...(r.parent ? [el('button', { class: 'd', onclick: () => nav(r.parent) }, '↑ ..')] : r.roots.map((x) => el('button', { class: 'd', onclick: () => nav(x) }, x))), ...r.items.map((x) => el('button', { class: x.dir ? 'd' : '', onclick: () => { const p = r.path.endsWith(r.sep) ? r.path + x.name : r.path + r.sep + x.name; if (x.dir) nav(p); else pick(p); } }, x.dir ? '▸' : '·', x.name, el('span', { class: 'z' }, x.dir ? '' : human(x.size)))), ...(r.more ? [el('div', { class: 'more' }, `${r.more} more entries not shown: type the path`)] : []));
     files.scrollTop = 0;
   });
-  path.onkeydown = guard(async (e) => { if (e.key !== 'Enter') return; const p = path.value.trim().replace(/^"|"$/g, ''); try { await api('browse', { dir: p }); nav(p); } catch { pick(p); } });
+  path.onkeydown = guard(async (e) => { if (e.key !== 'Enter') return; const p = path.value.trim().replace(/^"|"$/g, ''); if (/^https?:\/\//i.test(p)) { await openPath(p); dlg.close(); return; } try { await api('browse', { dir: p }); nav(p); } catch { pick(p); } });
   modal('Open a file', el('div', { class: 'dlg-b' }, path, files, el('div', { class: 'pane-head' }, lang, base)), [el('button', { onclick: () => dlg.close() }, 'Cancel')]);
   nav(path.value).catch(() => nav(''));
   path.focus();

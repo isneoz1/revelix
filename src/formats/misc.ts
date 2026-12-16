@@ -25,8 +25,8 @@ export function parseGguf(b: Buffer): any {
 export function parseSafetensors(b: Buffer): any { const n = Number(b.readBigUInt64LE(0)); if (n > 100 << 20 || n + 8 > b.length) throw new Error('safetensors expected'); const j = JSON.parse(b.toString('utf8', 8, 8 + n)), meta = j.__metadata__; delete j.__metadata__; let params = 0; const types: any = {}, list = Object.entries<any>(j).map(([name, t]) => { const c = t.shape.reduce((a: number, x: number) => a * x, 1); params += c; types[t.dtype] = (types[t.dtype] ?? 0) + 1; return { name, dims: t.shape.join('×'), type: t.dtype, bytes: t.data_offsets[1] - t.data_offsets[0] }; }); return { format: 'safetensors', parameters: params, tensors: list.length, types, metadata: meta, list }; }
 
 // ---------- Web ----------
-export function harSummary(t: string): any {
-  const h = JSON.parse(t).log, es: any[] = h.entries ?? [], hosts = new Map<string, number>(), types = new Map<string, number>();
+export function harSummary(j: any): any {
+  const h = j.log, es: any[] = h.entries ?? [], hosts = new Map<string, number>(), types = new Map<string, number>();
   const rows = es.map((e) => { let host = ''; try { host = new URL(e.request.url).host; } catch { /* relative URL */ } hosts.set(host, (hosts.get(host) ?? 0) + 1); const ct = (e.response?.content?.mimeType ?? '').split(';')[0]; types.set(ct, (types.get(ct) ?? 0) + 1); return { method: e.request.method, url: cutText(e.request.url, 500), status: e.response?.status, type: ct, bytes: e.response?.content?.size, ms: Math.round(e.time ?? 0) }; });
   const api = es.filter((e) => /json|graphql|protobuf|xml/.test(e.response?.content?.mimeType ?? '') || e.request.method !== 'GET').map((e) => { let u = e.request.url; try { const x = new URL(u); u = `${x.origin}${x.pathname.replace(/\/(\d+|[0-9a-f]{8}-[0-9a-f-]{27,}|[0-9a-f]{16,})(?=\/|$)/gi, '/{id}')}`; } catch { /* raw */ } return `${e.request.method} ${u}`; });
   const cnt = new Map<string, number>(); for (const a of api) cnt.set(a, (cnt.get(a) ?? 0) + 1);

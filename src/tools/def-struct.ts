@@ -1,6 +1,6 @@
 // Reconstruction of a C structure from the accesses to a pointer (a function parameter) in the pseudo-C:
 // offsets, sizes, types, reads and writes, arrays, tracking into called functions.
-import { t, InputError } from '../core/schema.ts';
+import { t, InputError, NotNative } from '../core/schema.ts';
 import type { Ctx, Tool } from '../core/registry.ts';
 import type { Target } from '../core/session.ts';
 import type { Decompiled } from '../native/decompile.ts';
@@ -142,7 +142,7 @@ export const structTools: Tool[] = [
     slow: true,
     run: async (a, c) => {
       const x = c.target();
-      if (!x.isNative) throw new InputError('infer_struct applies to native code (the decompiler\'s pseudo-C).');
+      if (!x.isNative) throw new NotNative('infer_struct applies to native code (the decompiler\'s pseudo-C).');
       const p = x.program, an = x.analysis, f = x.func(a.func), ptr = p.arch.bits / 8, longSize = p.pe ? 4 : p.arch.bits === 64 ? 8 : 4;
       const top = await decompile(x, f.addr, c);
       if (!top) throw new InputError(`Could not decompile ${an.display(f)}.`);

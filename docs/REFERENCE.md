@@ -1,6 +1,6 @@
 # Tool reference
 
-The 136 tools of Opsis, group by group. Each one is called the same way from an AI (MCP), the command line (`opsis <tool> <file> --parameter value`) and the web interface. Document produced by `npm run docs` from the registry: it always follows the code.
+The 137 tools of Opsis, group by group. Each one is called the same way from an AI (MCP), the command line (`opsis <tool> <file> --parameter value`) and the web interface. Document produced by `npm run docs` from the registry: it always follows the code.
 
 **Legend** — ⭐ in the default MCP profile (the others stay reachable through `find_tools` then `call_tool`, or with `--profile full`) · ⏳ long (progress, cancellable) · ✍️ writes a file or the local database · 🔒 requires a permission (`opsis policy allow …`).
 
@@ -16,11 +16,11 @@ The 136 tools of Opsis, group by group. Each one is called the same way from an 
 - [Emulation](#emulation) —[`coverage`](#coverage), [`hooks`](#hooks), [`emulate`](#emulate), [`solve`](#solve)
 - [Modification](#modification) —[`assemble`](#assemble), [`patch`](#patch)
 - [Comparison](#comparison) —[`image_diff`](#image_diff), [`har_diff`](#har_diff), [`diff`](#diff), [`diff_function`](#diff_function), [`similar`](#similar), [`port_names`](#port_names)
-- [Formats and containers](#formats-and-containers) —[`app`](#app), [`package`](#package), [`unpack`](#unpack), [`decode`](#decode), [`sqlite`](#sqlite), [`pdf`](#pdf), [`ole`](#ole), [`windows_artifact`](#windows_artifact), [`model`](#model), [`gpu`](#gpu)
-- [Managed languages](#managed-languages) —[`dotnet`](#dotnet), [`java`](#java), [`python`](#python), [`wasm`](#wasm), [`evm`](#evm), [`lua`](#lua), [`hermes`](#hermes), [`beam`](#beam), [`il2cpp`](#il2cpp), [`dart`](#dart), [`v8cache`](#v8cache), [`swf`](#swf), [`llvm`](#llvm)
+- [Formats and containers](#formats-and-containers) —[`app`](#app), [`package`](#package), [`unpack`](#unpack), [`decode`](#decode), [`sqlite`](#sqlite), [`pdf`](#pdf), [`ole`](#ole), [`windows_artifact`](#windows_artifact), [`gpu`](#gpu), [`model`](#model)
+- [Managed languages](#managed-languages) —[`dotnet`](#dotnet), [`java`](#java), [`python`](#python), [`wasm`](#wasm), [`evm`](#evm), [`lua`](#lua), [`hermes`](#hermes), [`beam`](#beam), [`il2cpp`](#il2cpp), [`v8cache`](#v8cache), [`dart`](#dart), [`swf`](#swf), [`llvm`](#llvm)
 - [Rust](#rust) —[`rust_info`](#rust_info), [`rust_decompile`](#rust_decompile), [`rust_functions`](#rust_functions), [`rust_project`](#rust_project)
 - [Mobile](#mobile) —[`android`](#android), [`ios`](#ios), [`apple_resources`](#apple_resources), [`harmony`](#harmony)
-- [Web and JavaScript](#web-and-javascript) —[`har`](#har), [`js`](#js)
+- [Web and JavaScript](#web-and-javascript) —[`har`](#har), [`js`](#js), [`website`](#website)
 - [Network and protocols](#network-and-protocols) —[`endpoints`](#endpoints), [`pcap`](#pcap), [`signal`](#signal), [`protobuf_schemas`](#protobuf_schemas)
 - [Firmware](#firmware) —[`firmware`](#firmware), [`scan_embedded`](#scan_embedded), [`extract_firmware`](#extract_firmware), [`uefi`](#uefi), [`linux_kernel`](#linux_kernel)
 - [Execution and devices](#execution-and-devices) —[`console`](#console), [`browser`](#browser), [`device`](#device), [`process`](#process)
@@ -33,11 +33,11 @@ The 136 tools of Opsis, group by group. Each one is called the same way from an 
 <a id="open"></a>
 ### `open` — Open a target ⭐
 
-Opens a file (any format): identity, hashes, architecture and recommended steps. Raw binary: give lang (e.g. ARM:LE:32:Cortex) and base.
+Opens a file (any format) or a web address (https://…, network permission): identity, hashes, architecture and recommended steps. Raw binary: give lang (e.g. ARM:LE:32:Cortex) and base.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `path` *(required)* | string |  | file path |
+| `path` *(required)* | string |  | file path, or web address |
 | `arch` | string |  | slice of a universal Mach-O (arm64, x86_64) |
 | `lang` | string |  | SLEIGH language for a raw binary (see languages) |
 | `base` | integer |  | base address of a raw binary |
@@ -430,7 +430,7 @@ opsis read target --at …
 <a id="search_bytes"></a>
 ### `search_bytes` — Search bytes
 
-Looks for a hexadecimal pattern (?? = any), an ASCII/UTF-16 text or an integer in the file.
+Looks for a hexadecimal pattern (?? = any) or an ASCII/UTF-16 text in the file, and in every file inside a package or an archive.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -447,7 +447,7 @@ opsis search_bytes target
 <a id="strings"></a>
 ### `strings` — Strings ⭐
 
-Strings of the target (any format), classified (url, path, key, format…), with the function that uses them.
+Strings of the target (any format; the files inside a package or an archive included), classified (url, path, key, format…), with the function that uses them.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -745,7 +745,7 @@ opsis hardening target
 <a id="exposure"></a>
 ### `exposure` — Traces in a shipped build ⏳
 
-What a shipped file or folder reveals and should better be removed before release: symbols and source maps, paths and user names, keys, .env/.git files, internal addresses, missing protections.
+What a shipped file, package (APK, IPA, JAR, MSIX, ZIP…) or folder reveals and should better be removed before release: symbols and source maps, paths and user names, keys, .env/.git files, internal addresses, missing protections.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -1248,9 +1248,9 @@ opsis port_names target --from …
 ## Formats and containers
 
 <a id="app"></a>
-### `app` — Installed application ⭐
+### `app` — Application ⭐
 
-Application folder (Windows, macOS, Linux) or ASAR archive: technologies (Electron, Qt, Unity, .NET, Flutter…), executables, updates, macOS/MSIX package; Electron: fuses, IPC channels, window preferences, exposed APIs.
+What an application is made with: folder (Windows, macOS, Linux), APK, IPA, MSIX, JAR, AppImage, ASAR or lone executable. About 120 engines, frameworks and runtimes with their version and the files that prove it (Electron, Flutter, React Native, Unity, Unreal, Godot, Qt, .NET…), 150 libraries recognized by their classes (measurement, advertising, payment, network…), executables, updates, macOS/MSIX package; Electron: fuses, IPC channels, window preferences, exposed APIs.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -1285,7 +1285,7 @@ ZIP, 7z, RAR, TAR, LHA, ARJ, XAR, RPM, DEB, CAB, ISO, WIM, DMG (HFS+, APFS), vir
 |---|---|---|---|
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 | `action` | `list` · `read` · `open` · `extract` | `"list"` | action |
-| `path` | string |  | entry (read, open) |
+| `path` | string |  | entry (read, open); through nested containers too: lib/a.jar/META-INF/MANIFEST.MF |
 | `filter` | string |  | regex on the path |
 | `out` | string |  | output folder (extract), must not exist |
 | `password` | string |  | password (ZIP, 7z, RAR) |
@@ -1384,23 +1384,6 @@ LNK shortcut (target times, ID list with long names, times and NTFS references, 
 opsis windows_artifact target --as auto
 ```
 
-<a id="model"></a>
-### `model` — AI models
-
-GGUF, safetensors, ONNX: architecture, metadata, tensors, operators.
-
-| Parameter | Type | Default | Description |
-|---|---|---|---|
-| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
-| `view` | `overview` · `tensors` | `"overview"` | view |
-| `filter` | string |  | regex |
-| `offset` | integer | `0` | offset (min 0) |
-| `limit` | integer | `100` | count (min 1, max 200000) |
-
-```sh
-opsis model target --view overview
-```
-
 <a id="gpu"></a>
 ### `gpu` — GPU code
 
@@ -1417,20 +1400,38 @@ SPIR-V (disassembly, reconstructed GLSL, entry points, resources), DXBC/DXIL (SM
 opsis gpu target --view overview
 ```
 
+<a id="model"></a>
+### `model` — AI models
+
+AI models of every common framework, read without running them: PyTorch (.pt, TorchScript, exported program), pickle (scikit-learn, joblib), Keras, TensorFlow, TF Lite, TF.js, ONNX, ONNX Runtime, GGUF, GGML, safetensors, Core ML, XGBoost, LightGBM, CatBoost, PaddlePaddle, Caffe, Caffe2, MXNet, CNTK, ML.NET, Deeplearning4j, ncnn, MNN, RKNN, ExecuTorch, OpenVINO, PMML, Torch7, Darknet, Flax, SentencePiece: architecture, layers, tensors, embedded code, and what loading the file would run. Finds the models stored in an application or an archive.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `layers` · `tensors` · `code` · `source` · `models` | `"overview"` | view (models: those inside an archive; source: a pickle rewritten as Python) |
+| `name` | string |  | model inside an archive or an application (view=models lists them) |
+| `filter` | string |  | regex |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
+
+```sh
+opsis model target --view overview
+```
+
 ## Managed languages
 
 <a id="dotnet"></a>
 ### `dotnet` — .NET ⭐
 
-.NET assembly: types, decompiled C#, IL, resources, P/Invoke, references, search, complete export as C#.
+.NET assembly: types, methods, decompiled C#, IL, cross-references, resources, P/Invoke, references, search, complete export as C#. xaml: the WPF windows and dictionaries compiled into it, back to XAML, each button with the method it calls. features: enumerations and the code that uses each value, GUIDs, command-line options, settings, registry and environment keys.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
-| `view` | `overview` · `types` · `type` · `method` · `il` · `resources` · `references` · `pinvoke` · `strings` · `search` · `debug` · `sources` · `export` | `"overview"` | view |
-| `name` | string |  | type, method or 0x06… token |
+| `view` | `overview` · `types` · `type` · `methods` · `method` · `xrefs` · `il` · `resources` · `references` · `pinvoke` · `strings` · `search` · `xaml` · `features` · `debug` · `sources` · `export` | `"overview"` | view |
+| `name` | string |  | type, method or 0x06… token; document (xaml); list to page (features) |
 | `filter` | string |  | regex |
-| `out` | string |  | folder (export) or file (resources) |
+| `out` | string |  | folder (export) |
 | `offset` | integer | `0` | offset (min 0) |
 | `limit` | integer | `100` | count (min 1, max 200000) |
 
@@ -1446,8 +1447,8 @@ Class, JAR, WAR, DEX or APK: Java source (embedded Vineflower + fallback decompi
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
-| `view` | `overview` · `classes` · `class` · `bytecode` · `members` · `search` · `xrefs` · `strings` · `signature` · `maven` · `export` | `"overview"` | view |
-| `name` | string |  | class, or method to look for |
+| `view` | `overview` · `classes` · `class` · `methods` · `method` · `bytecode` · `members` · `search` · `xrefs` · `strings` · `signature` · `maven` · `export` | `"overview"` | view |
+| `name` | string |  | class, method “Class.method”, or name to look for |
 | `filter` | string |  | regex |
 | `out` | string |  | folder (export) |
 | `max` | integer | `20000` | maximum number of classes (export) |
@@ -1571,7 +1572,7 @@ global-metadata.dat: classes, methods, fields, strings; with the native binary, 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
-| `view` | `overview` · `classes` · `class` · `strings` · `link` | `"overview"` | view |
+| `view` | `overview` · `classes` · `class` · `methods` · `strings` · `link` | `"overview"` | view |
 | `binary` | string |  | libil2cpp.so or GameAssembly.dll (link) |
 | `apply` | boolean | `false` | rename the binary's functions |
 | `name` | string |  | class |
@@ -1583,30 +1584,40 @@ global-metadata.dat: classes, methods, fields, strings; with the native binary, 
 opsis il2cpp target --view overview
 ```
 
-<a id="dart"></a>
-### `dart` — Dart AOT (Flutter)
-
-Dart snapshot in libapp.so / App.framework: version hash, options, symbols.
-
-| Parameter | Type | Default | Description |
-|---|---|---|---|
-| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
-
-```sh
-opsis dart target
-```
-
 <a id="v8cache"></a>
 ### `v8cache` — V8 code cache
 
-Header of a V8 code cache (.jsc, .cache): version, options, size.
+JavaScript compiled by V8 (bytenode .jsc, Node.js, Electron and Chrome code cache): exact V8 version found from its hash, Node.js releases or Chrome version that produced it, length of the source, options, names and strings of the script.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `strings` | `"overview"` | view |
+| `filter` | string |  | regex on the strings |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-opsis v8cache target
+opsis v8cache target --view overview
+```
+
+<a id="dart"></a>
+### `dart` — Dart and Flutter
+
+Flutter applications and Dart programs, from the whole package (APK, AAB, IPA…), libapp.so, App.framework/App, or a kernel file (.dill, kernel_blob.bin). Compiled code: exact version of the Dart runtime, build options, packages and libraries it is made of, names of classes and members, every string with its offset (read from the snapshot itself). Debug builds: the original source code (view=source, out= writes the files). The machine code is read with the native tools (functions, decompile).
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `packages` · `libraries` · `classes` · `members` · `strings` · `source` | `"overview"` | view |
+| `name` | string |  | source: file (end of its address), e.g. main.dart |
+| `filter` | string |  | regex |
+| `out` | string |  | source: folder to write the files in (must not exist) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 1000000) |
+
+```sh
+opsis dart target --view overview
 ```
 
 <a id="swf"></a>
@@ -1724,7 +1735,7 @@ APK, DEX, AXML, ARSC: manifest, permissions, components, verified signatures (v1
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
-| `view` | `overview` · `manifest` · `signature` · `resources` · `classes` · `class` · `smali` · `method` · `search` · `xrefs` · `strings` · `jni` · `files` · `export` | `"overview"` | view |
+| `view` | `overview` · `manifest` · `signature` · `resources` · `classes` · `class` · `methods` · `method` · `smali` · `search` · `xrefs` · `strings` · `jni` · `files` · `export` | `"overview"` | view |
 | `name` | string |  | class, method “Class.method”, resource or file |
 | `filter` | string |  | regex |
 | `out` | string |  | folder (export) |
@@ -1774,7 +1785,7 @@ opsis apple_resources target --view overview
 <a id="harmony"></a>
 ### `harmony` — HarmonyOS
 
-HAP/HSP package (module, abilities, permissions, libraries) and Ark .abc bytecode (classes, methods, fields, strings).
+HarmonyOS and OpenHarmony: applications (HAP, HSP, APP: module, abilities, permissions, libraries), library packages (HAR: version, author, licence, dependencies, sources or bytecode) and Ark bytecode .abc (classes, methods, fields, strings), read directly inside the package.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -1810,12 +1821,12 @@ opsis har target
 <a id="js"></a>
 ### `js` — JavaScript ⭐
 
-Analysis (APIs, URLs, imports, obfuscation), formatting, unbundling (webpack, Metro, Browserify, esbuild, Parcel…), module graph and cycles, functions and calls, references to a variable, imports, exports (and their comparison), tracing a text, static deobfuscation without execution, source map, search, comparison, routes (Expo Router, React Router, Vue, Angular, Next.js, HTTP server).
+Analysis (APIs, URLs, imports, obfuscation), formatting, unbundling (webpack, Metro, Browserify, esbuild, Parcel…), module graph and cycles, functions and calls, source of one function, references to a variable, imports, exports (and their comparison), tracing a text, static deobfuscation without execution, source map, search, comparison, routes (Expo Router, React Router, Vue, Angular, Next.js, HTTP server).
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
-| `view` | `analyze` · `beautify` · `modules` · `module` · `graph` · `functions` · `refs` · `imports` · `exports` · `trace` · `deobfuscate` · `sourcemap` · `search` · `compare` · `unbundle` · `routes` | `"analyze"` | view |
+| `view` | `analyze` · `beautify` · `modules` · `module` · `graph` · `functions` · `function` · `refs` · `imports` · `exports` · `trace` · `deobfuscate` · `sourcemap` · `search` · `compare` · `unbundle` · `routes` | `"analyze"` | view |
 | `name` | string |  | module, function, variable (refs), text (trace), or line:column position (sourcemap) |
 | `filter` | string |  | regex |
 | `other` | string |  | other file (compare) or source map |
@@ -1825,6 +1836,35 @@ Analysis (APIs, URLs, imports, obfuscation), formatting, unbundling (webpack, Me
 
 ```sh
 opsis js target --view analyze
+```
+
+<a id="website"></a>
+### `website` — Website ⭐ ⏳
+
+Any website, from its address (url=https://…), in the installed browser (render=true, for pages built by their scripts), or from a HAR, saved page, MHTML, WARC, ZIP, Burp, Fiddler or mitmproxy file, or a folder: technologies with version and evidence, files, scripts, network calls and APIs found in the code, original sources (source maps), headers and cookies, links and forms, certificate and DNS. Reads only what the site serves: a login, CAPTCHA or bot protection is named, never bypassed.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `url` | string |  | web address to read (network permission) |
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `dir` | string |  | folder of a saved or built site |
+| `view` | `overview` · `technologies` · `resources` · `scripts` · `api` · `sources` · `headers` · `links` · `files` · `certificate` · `open` · `save` | `"overview"` | view |
+| `path` | string |  | file of the site (open), or original source to read (sources) |
+| `filter` | string |  | regex |
+| `out` | string |  | file.har or folder to create (save, sources) |
+| `render` | boolean | `false` | open the page in the installed Chrome, Edge or Brave, without a window (exec permission) |
+| `pages` | integer | `1` | pages to read, following the links of the site (min 1, max 5000) |
+| `files` | integer | `400` | files fetched at most (min 1, max 50000) |
+| `mb` | integer | `100` | megabytes fetched at most (min 1, max 1500) |
+| `timeout` | integer | `20` | seconds per request (min 1, max 300) |
+| `images` | boolean | `false` | fetch the images too |
+| `agent` | string |  | User-Agent to send |
+| `refresh` | boolean | `false` | read the site again |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `200` | count (min 1, max 200000) |
+
+```sh
+opsis website target
 ```
 
 ## Network and protocols
@@ -1869,15 +1909,15 @@ opsis pcap target --view overview
 <a id="signal"></a>
 ### `signal` — Logic signals
 
-Logic analyzer capture (sigrok .sr, VCD, CSV, raw): channels, rates, and decoding of UART, Modbus, MIDI, LIN, DMX512, I²C, SPI, SPI flash, SD card, 1-Wire, JTAG, SWD, CAN, DHT, NEC/RC-5 infrared, PS/2, MDIO, I²S, PWM, WS2812, parallel bus, USB.
+Logic analyzer capture (sigrok .sr, VCD, CSV, raw): channels, rates, and decoding of UART, Modbus, MIDI, LIN, DMX512, I²C, SPI, SPI flash, SD card, 1-Wire, JTAG, SWD, CAN, DHT, NEC/RC-5 infrared, PS/2, MDIO, I²S, TDM, PWM, WS2812, parallel bus, USB, USB Power Delivery, CAN FD, FlexRay, SENT, J1850, HDMI-CEC, S/PDIF, AC97, DALI, DCC, DCF77, Qi, every usual infrared and 433 MHz remote, Wiegand, EM4100, NFC, smart cards, ARM SWO, AVR ISP and PDI, STM8 SWIM, GPIB, LPC and more (decoder=list). Finds the protocol, the lanes and the rates by itself (decoder=auto); analog captures are read too.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
-| `decoder` | `none` · `list` · `uart` · `modbus` · `midi` · `lin` · `dmx512` · `i2c` · `spi` · `spiflash` · `sdcard` · `onewire` · `jtag` · `swd` · `can` · `dht` · `ir_nec` · `ir_rc5` · `ps2` · `mdio` · `i2s` · `pwm` · `ws2812` · `parallel` · `usb` | `"none"` | protocol |
+| `decoder` | `none` · `auto` · `list` · `uart` · `modbus` · `midi` · `lin` · `dmx512` · `i2c` · `spi` · `spiflash` · `sdcard` · `onewire` · `jtag` · `swd` · `can` · `dht` · `ir_nec` · `ir_rc5` · `ps2` · `mdio` · `i2s` · `pwm` · `ws2812` · `parallel` · `usb` · `cec` · `dcf77` · `dcc` · `dali` · `sent` · `em4100` · `spdif` · `usb_pd` · `j1850` · `qi` · `infrared` · `ook` · `wiegand` · `sd` · `microwire` · `tdm` · `quadrature` · `gpib` · `lpc` · `avr_isp` · `ac97` · `flexray` · `swim` · `sht` · `sle4442` · `step_dir` · `xy2_100` · `nfc` · `sdq` · `oregon` · `swo` · `pdi` · `caliper` · `seven_segments` · `signature` · `nrf24` · `maple` | `"none"` | protocol (auto: found from the lanes and checked by decoding) |
 | `rate` | number |  | samples per second (raw capture or capture without a rate) |
 | `channels` | integer | `8` | channels (raw capture) |
-| `rx` | string |  | single channel (UART, CAN, 1-Wire, DHT, infrared, PWM…) |
+| `rx` | string |  | single channel (UART, CAN, 1-Wire, DHT, infrared, PWM…); without it, every lane that changes |
 | `baud` | integer |  | rate (otherwise guessed) |
 | `data_baud` | integer |  | CAN FD: data rate |
 | `bits` | integer |  | bits per word |
@@ -1885,19 +1925,21 @@ Logic analyzer capture (sigrok .sr, VCD, CSV, raw): channels, rates, and decodin
 | `invert` | boolean |  | inverted signal (otherwise guessed) |
 | `scl` | string |  | I²C: clock |
 | `sda` | string |  | I²C: data |
-| `clk` | string |  | clock (SPI, SWD, PS/2, MDIO, I²S, parallel) |
+| `clk` | string |  | clock (SPI, SWD, PS/2, MDIO, I²S, parallel…) |
+| `a` | string |  | first lane of a pair (encoder A, Wiegand D0, step) |
+| `b` | string |  | second lane of a pair (encoder B, Wiegand D1, direction) |
 | `mosi` | string |  | SPI: MOSI |
 | `miso` | string |  | SPI: MISO |
 | `cs` | string |  | SPI: chip select |
-| `mode` | integer | `0` | SPI: mode 0 to 3 (min 0, max 3) |
+| `mode` | integer |  | SPI: mode 0 to 3 (otherwise found) (min 0, max 3) |
 | `lsb` | boolean | `false` | SPI: least significant bit first |
-| `cs_high` | boolean | `false` | SPI: chip select active high |
+| `cs_high` | boolean |  | SPI: chip select active high (otherwise found) |
 | `tck` | string |  | JTAG |
 | `tms` | string |  | JTAG |
 | `tdi` | string |  | JTAG |
 | `tdo` | string |  | JTAG |
-| `data` | string |  | data (SWD, PS/2, MDIO, I²S) |
-| `ws` | string |  | I²S: word select |
+| `data` | string |  | data (SWD, PS/2, MDIO, I²S, SD: CMD) |
+| `ws` | string |  | word select or synchronization (I²S, TDM, AC97) |
 | `lines` | list of string |  | parallel bus: channels, bit 0 first |
 | `dp` | string |  | USB D+ |
 | `dm` | string |  | USB D- |
@@ -2002,15 +2044,18 @@ opsis uefi target --view overview
 <a id="linux_kernel"></a>
 ### `linux_kernel` — Linux kernel
 
-Embedded configuration (IKCONFIG) of a kernel, information of a .ko module.
+Linux kernel of any image: vmlinuz (bzImage, zImage, EFI zboot), vmlinux, ARM64 and RISC-V Image, uImage, boot.img, or the kernel inside a firmware or a disk. Decompressed (gzip, xz, zstd, lz4, lzo, lzma, bzip2), version, compiler, configuration (IKCONFIG), protections, and symbol table rebuilt from the image alone (kallsyms, else exported symbols); view=open analyzes it as code, with its names; view=modules lists the drivers of a package or an image. Modules (.ko, .ko.xz, .ko.zst, .ko.gz): parameters, devices, exports, versions, signature.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
-| `filter` | string |  | regex |
+| `view` | `overview` · `modules` · `config` · `symbols` · `open` | `"overview"` | view |
+| `filter` | string |  | regex (options, symbols, modules) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 200000) |
 
 ```sh
-opsis linux_kernel target
+opsis linux_kernel target --view overview
 ```
 
 ## Execution and devices

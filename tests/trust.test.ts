@@ -169,7 +169,7 @@ test('sbom: archive (Maven, AndroidX, npm, native library, JavaScript), CycloneD
   assert.equal(by['@scope/pkg'].purl, 'pkg:npm/%40scope/pkg@0.1.0');
   assert.equal(by.zlib.version, '1.2.11');
   assert.equal(by.openssl.version, '1.1.1k');
-  assert.equal(by.jQuery.purl, 'pkg:npm/jquery@3.5.1');
+  assert.equal(by.jquery.purl, 'pkg:npm/jquery@3.5.1');
   assert.deepEqual(d.build_tools, ['GCC 9.3.0']);
   const cdx = JSON.parse((await call('sbom', { target: f, format: 'cyclonedx' })).text);
   assert.equal(cdx.bomFormat, 'CycloneDX'); assert.equal(cdx.specVersion, '1.5');
