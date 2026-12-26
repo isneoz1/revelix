@@ -1,6 +1,6 @@
 # Tool reference
 
-The 137 tools of Opsis, group by group. Each one is called the same way from an AI (MCP), the command line (`opsis <tool> <file> --parameter value`) and the web interface. Document produced by `npm run docs` from the registry: it always follows the code.
+The 138 tools of Opsis, group by group. Each one is called the same way from an AI (MCP), the command line (`opsis <tool> <file> --parameter value`) and the web interface. Document produced by `npm run docs` from the registry: it always follows the code.
 
 **Legend** — ⭐ in the default MCP profile (the others stay reachable through `find_tools` then `call_tool`, or with `--profile full`) · ⏳ long (progress, cancellable) · ✍️ writes a file or the local database · 🔒 requires a permission (`opsis policy allow …`).
 
@@ -22,7 +22,7 @@ The 137 tools of Opsis, group by group. Each one is called the same way from an 
 - [Mobile](#mobile) —[`android`](#android), [`ios`](#ios), [`apple_resources`](#apple_resources), [`harmony`](#harmony)
 - [Web and JavaScript](#web-and-javascript) —[`har`](#har), [`js`](#js), [`website`](#website)
 - [Network and protocols](#network-and-protocols) —[`endpoints`](#endpoints), [`pcap`](#pcap), [`signal`](#signal), [`protobuf_schemas`](#protobuf_schemas)
-- [Firmware](#firmware) —[`firmware`](#firmware), [`scan_embedded`](#scan_embedded), [`extract_firmware`](#extract_firmware), [`uefi`](#uefi), [`linux_kernel`](#linux_kernel)
+- [Firmware](#firmware) —[`firmware`](#firmware), [`hardware`](#hardware), [`scan_embedded`](#scan_embedded), [`extract_firmware`](#extract_firmware), [`uefi`](#uefi), [`linux_kernel`](#linux_kernel)
 - [Execution and devices](#execution-and-devices) —[`console`](#console), [`browser`](#browser), [`device`](#device), [`process`](#process)
 - [External tools](#external-tools) —[`external`](#external), [`external_install`](#external_install), [`external_run`](#external_run), [`federate`](#federate)
 - [Automation](#automation) —[`appgraph`](#appgraph), [`report`](#report), [`batch`](#batch), [`job`](#job), [`explain`](#explain), [`guide`](#guide), [`check`](#check)
@@ -179,7 +179,7 @@ opsis function target --func …
 <a id="decompile"></a>
 ### `decompile` — Decompile ⭐
 
-Pseudo-C (embedded Ghidra engine, 180 processors) of one or more native functions, with each line's address if needed.
+Pseudo-C (embedded Ghidra engine, 235 processors) of one or more native functions, with each line's address if needed.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -211,7 +211,7 @@ opsis decompile_all target --out …
 <a id="disassemble"></a>
 ### `disassemble` — Disassemble ⭐
 
-Assembly of a function or an address (180 processors), with names, strings and your comments next to the instructions.
+Assembly of a function or an address (235 processors), with names, strings and your comments next to the instructions.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -827,7 +827,7 @@ opsis identify target
 <a id="cpu_guess"></a>
 ### `cpu_guess` — Guess the processor
 
-Raw code (firmware, memory dump, headerless code): most likely processor and endianness from the returns, prologues and characteristic calls of 25 architectures (ARM, Thumb, AArch64, MIPS, PowerPC, RISC-V, x86, SPARC, SuperH, 68000, AVR, MSP430, LoongArch, Xtensa, s390x…), beyond chance; language to pass to open.
+Raw code (firmware, memory dump, headerless code): processor and endianness from two independent clues, the returns, prologues and calls typical of 25 architectures, and the code itself followed from its start under 26 processors (only the right one holds together: AVR, 8051, MSP430, PIC, Z80, HC08, HCS12… are told apart this way). Then the load address (vector table, dynamic table left by the linker, addresses of the texts) and the exact command that opens the file. Intel HEX, S-Record, UF2, DfuSe and TI-TXT are decoded first; a U-Boot header is read.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -902,13 +902,13 @@ opsis deobfuscate target --lang auto
 <a id="iocs"></a>
 ### `iocs` — Indicators of compromise ⭐ ⏳ ✍️
 
-Indicators drawn from the target or a folder: URLs, domains, IPv4/IPv6, emails, registry keys, paths, mutexes, named pipes, HTTP user agents, wallets (Bitcoin verified by checksum, Ethereum, Monero), hashes, CVEs, including in strings masked by XOR, built on the stack or encoded in Base64. Benign infrastructure and private addresses set aside. CSV, JSON, STIX 2.1 and Suricata rule exports.
+Indicators drawn from the target or a folder: URLs, domains, IPv4/IPv6, emails, registry keys, paths, mutexes, named pipes, HTTP user agents, wallets of 19 cryptocurrencies recognized by their checksum (Bitcoin, Ethereum, Monero, Litecoin, Tron, XRP, Nano…), hashes, CVEs, including in strings masked by XOR, built on the stack or encoded in Base64. Benign infrastructure and private addresses set aside. CSV, JSON, STIX 2.1, MISP and Suricata rule exports.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
 | `path` | string |  | folder to scan (instead of the target) |
-| `type` | string |  | types to keep, separated by commas (url, domain, ipv4, ipv6, email, registry, path, named_object, named_pipe, user_agent, bitcoin, ethereum, monero, hash, cve) |
+| `type` | string |  | types to keep, separated by commas (url, domain, ipv4, ipv6, email, registry, path, named_object, named_pipe, user_agent, bitcoin, ethereum, monero, litecoin, dogecoin, dash, zcash, bitcoin_cash, tron, ripple, stellar, cardano, nano, polkadot, algorand, tezos, ton, cosmos, solana, hash, cve; wallet: every currency) |
 | `format` | `table` · `csv` · `json` · `stix` · `misp` · `suricata` | `"table"` | display or export |
 | `defang` | boolean | `false` | defang the values (hxxp://, [.]) to share them without a live link |
 | `private` | boolean | `false` | keep private or reserved IP addresses |
@@ -1082,9 +1082,9 @@ Runs a function in an isolated emulator (any processor, without launching the bi
 | `func` *(required)* | string |  | starting function or address |
 | `args` | list of string |  | arguments |
 | `regs` | list of string |  | registers, e.g. “RAX=5” |
-| `mem` | list of string |  | memory to write, e.g. “0x404000=hex:0102” |
+| `mem` | list of string |  | memory to write, e.g. “0x404000=hex:0102”; data:0x100 names the data memory of AVR, 8051, PIC and other processors with a separate one |
 | `until` | string |  | stop address (instead of the return) |
-| `read` | list of string |  | areas to read back at the end, e.g. “0x404000:32” |
+| `read` | list of string |  | areas to read back at the end, e.g. “0x404000:32” or “data:0x100:16” |
 | `steps` | integer | `2000000` | maximum number of instructions (max 100000000) |
 | `trace` | integer | `0` | traced instructions (max 20000) |
 
@@ -1785,7 +1785,7 @@ opsis apple_resources target --view overview
 <a id="harmony"></a>
 ### `harmony` — HarmonyOS
 
-HarmonyOS and OpenHarmony: applications (HAP, HSP, APP: module, abilities, permissions, libraries), library packages (HAR: version, author, licence, dependencies, sources or bytecode) and Ark bytecode .abc (classes, methods, fields, strings), read directly inside the package.
+HarmonyOS and OpenHarmony: applications (HAP, HSP, APP: module, abilities, permissions, libraries), library packages (HAR: version, author, license, dependencies, sources or bytecode) and Ark bytecode .abc (classes, methods, fields, strings), read directly inside the package.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -1987,6 +1987,29 @@ Firmware-specific structures, recognized automatically: ARM M-profile vector tab
 
 ```sh
 opsis firmware target --view auto
+```
+
+<a id="hardware"></a>
+### `hardware` — Hardware access
+
+What code does to the machine, for any processor. Firmware: the chip is recognized from the addresses the program uses and its interrupt table (287 families: STM32, nRF, SAM, RP2040, ESP32, Kinetis, i.MX RT, AVR, MSP430, PIC, dsPIC, 8051…, also PC, consoles, HCS12; or any CMSIS-SVD file), then every register read, written or tested at a fixed address gets its name and the bits concerned (“RCC->CR |= 0x10000, HSEON=1”), addresses followed through calls. Drivers, kernels, boot code and applications: privileged and system instructions (control registers, MSRs, I/O ports, coprocessors, traps, hypervisor and secure-world calls, interrupt masks, sleep). Views: overview (chip, facts such as flash unlocked, watchdog, debugger check, reset; peripherals with their role), registers, accesses, instructions, vectors (interrupt handlers), chips (the table itself: registers and bits of a chip, even without a file). The names then appear in decompile, disassemble, xrefs and address.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `target` | string |  | target: path, identifier (t1), name or hash; the current target by default |
+| `view` | `overview` · `registers` · `accesses` · `instructions` · `vectors` · `chips` | `"overview"` | view |
+| `func` | string |  | only this function |
+| `at` | string |  | one register, by name or address: RCC->CR, PORTB, 0x40023800 |
+| `chip` | string |  | use this chip (stm32f407, atmega328p…; remembered for this file; auto: recognize it again) |
+| `svd` | string |  | CMSIS-SVD file that describes the chip (remembered for this file) |
+| `filter` | string |  | regex |
+| `all` | boolean | `false` | also what is ordinary: atomics and barriers, reads that prepare a write, unused interrupts, unnamed addresses outside the peripherals |
+| `seconds` | integer | `60` | time allowed to go through the whole program (min 1, max 3600) |
+| `offset` | integer | `0` | offset (min 0) |
+| `limit` | integer | `100` | count (min 1, max 100000) |
+
+```sh
+opsis hardware target --view overview
 ```
 
 <a id="scan_embedded"></a>

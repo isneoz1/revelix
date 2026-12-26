@@ -146,7 +146,7 @@ export const format2Tools: Tool[] = [
       if (d.toString('latin1', 0, 6) === 'bplist') { const p = parsePlistAny(d); if (!Array.isArray(p?.$objects)) throw new InputError('Binary plist without a keyed archive: use decode.'); return { data: nibKeyed(p), next: ['decode'] }; }
       throw new InputError('Compiled NIB or Assets.car expected.');
     } },
-  { name: 'harmony', group: 'mobile', title: 'HarmonyOS', desc: 'HarmonyOS and OpenHarmony: applications (HAP, HSP, APP: module, abilities, permissions, libraries), library packages (HAR: version, author, licence, dependencies, sources or bytecode) and Ark bytecode .abc (classes, methods, fields, strings), read directly inside the package.', input: { target: TARGET, view: t.oneOf(['overview', 'classes', 'class', 'strings', 'open'], 'view', { def: 'overview' }), name: t.str('class, or .abc to open'), filter: t.str('regex'), ...PAGE },
+  { name: 'harmony', group: 'mobile', title: 'HarmonyOS', desc: 'HarmonyOS and OpenHarmony: applications (HAP, HSP, APP: module, abilities, permissions, libraries), library packages (HAR: version, author, license, dependencies, sources or bytecode) and Ark bytecode .abc (classes, methods, fields, strings), read directly inside the package.', input: { target: TARGET, view: t.oneOf(['overview', 'classes', 'class', 'strings', 'open'], 'view', { def: 'overview' }), name: t.str('class, or .abc to open'), filter: t.str('regex'), ...PAGE },
     run: (a, c) => {
       const x = c.target(), f = rx(a.filter), limits: string[] = [];
       let z: Abc;

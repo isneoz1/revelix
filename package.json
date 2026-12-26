@@ -1,7 +1,7 @@
 {
   "name": "opsis",
-  "version": "3.0.0",
-  "description": "Opsis — the open reverse-engineering platform for humans and AI agents: MCP server, command line and web UI. Embedded Ghidra decompiler (180 processors), Rust decompiler, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware, Sigma hunting and 300+ file formats — no Java, no Python.",
+  "version": "3.1.0",
+  "description": "Opsis — the open reverse-engineering platform for humans and AI agents: MCP server, command line and web UI. Embedded Ghidra decompiler (235 processors), Rust decompiler, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware, Sigma hunting and 300+ file formats — no Java, no Python.",
   "type": "module",
   "license": "MIT",
   "author": "NeoZ (https://github.com/isneoz1)",

@@ -1,5 +1,5 @@
 // Technologies of a site, each with its evidence. Two sources: rules (below, written for this tool) and generic
-// readers that need no list — version in a CDN address, licence banner of a library, packages named by a source map.
+// readers that need no list — version in a CDN address, license banner of a library, packages named by a source map.
 import { cutText } from '../util/cut.ts';
 
 /**
@@ -1090,7 +1090,7 @@ export function technologies(s: Seen): Tech[] {
   return [...out.values()];
 }
 
-/** A version that only the licence banner or the address of the library states. */
+/** A version that only the license banner or the address of the library states. */
 export function dated(l: Tech[], libs: Lib[]): Tech[] { const by = new Map(libs.filter((x) => x.version).map((x) => [x.name.toLowerCase().replace(/\.js$/, ''), x.version!])); return l.map((t) => (t.version ? t : { ...t, ...(by.has(t.name.toLowerCase().replace(/\.js$/, '')) ? { version: by.get(t.name.toLowerCase().replace(/\.js$/, '')) } : {}) })); }
 export interface Lib { name: string; version?: string; where: string; how: string }
 const CDNS: [RegExp, string][] = [
@@ -1098,13 +1098,13 @@ const CDNS: [RegExp, string][] = [
   [/^https?:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/([\w.-]+)\/([\w.-]+)\//, 'cdnjs'], [/^https?:\/\/ajax\.googleapis\.com\/ajax\/libs\/([\w.-]+)\/([\w.-]+)\//, 'Google'], [/^https?:\/\/ajax\.aspnetcdn\.com\/ajax\/([\w.-]+)\/([\d.]+)\//, 'Microsoft'],
   [/^https?:\/\/code\.jquery\.com\/(jquery(?:-ui|-migrate|\.mobile)?)-(\d[\w.]*?)(?:\.slim)?(?:\.min)?\.js/, 'jQuery'], [/^https?:\/\/(?:maxcdn|stackpath|netdna)\.bootstrapcdn\.com\/([\w-]+)\/([\d.]+)\//, 'BootstrapCDN'], [/^https?:\/\/(?:lib\.baomitu|cdn\.bootcdn|cdn\.staticfile)\.(?:com|net|org)\/(?:ajax\/libs\/)?([\w.-]+)\/([\d][\w.-]*)\//, 'CDN'],
 ];
-/** Libraries with their version, from their address on a public CDN and from the licence banner at the top of their code. */
+/** Libraries with their version, from their address on a public CDN and from the license banner at the top of their code. */
 export function libraries(s: Pick<Seen, 'urls' | 'scripts' | 'styles'>): Lib[] {
   const out = new Map<string, Lib>(), add = (name: string, version: string | undefined, where: string, how: string): void => { const k = name.toLowerCase().replace(/(\.min)?\.js$/, ''); const o = out.get(`${k}@${version ?? ''}`) ?? (version ? undefined : [...out.values()].find((x) => x.name.toLowerCase() === k)); if (!o && out.size < 5000) out.set(`${k}@${version ?? ''}`, { name, version, where, how }); };
   for (const u of s.urls) for (const [re, how] of CDNS) { const m = re.exec(u); if (m) { add(m[1], m[2], u, `address on ${how}`); break; } }
   for (const f of [...s.scripts, ...s.styles]) for (const m of f.text.matchAll(/\/\*[*!]?(?:\s|\*)*(?:@(?:license|preserve|name)\s+)?([A-Za-z][\w.@/ -]{1,50}?)(?:\.js)?(?:\s+-)?(?:,?\s+v(?:ersion)?\.?:?\s*|\s+|@)(\d+\.\d+(?:\.\d+)?(?:-[\w.]+)?)\b/g)) {
     const n = m[1].trim().replace(/^(?:the|this)\s+/i, ''); if (n.length < 2 || /^(?:copyright|licensed|license|version|released|date|build|generated|since|use|file|eslint|istanbul|jshint|webpack|module|chunk|step|part|section|rgb|css|html|ie|ios|android|chrome|firefox|safari|node|es)$/i.test(n) || /\b(?:copyright|license|http)\b/i.test(n)) continue;
-    add(n, m[2], f.url, 'licence banner');
+    add(n, m[2], f.url, 'license banner');
   }
   return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
 }

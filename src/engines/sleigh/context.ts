@@ -18,14 +18,16 @@ export class Contexts {
     if (!this.#once.size && !this.#flow.size) return base;
     return this.#once.get(a) ?? this.#flow.get(a) ?? base;
   }
+  /** Context given to an address and to what follows it; true when it was another one. */
+  set(a: number, w: Uint32Array, base: Uint32Array): boolean { const o = this.get(a, base), same = o.every((x, i) => x === w[i]); if (w.every((x, i) => x === base[i])) this.#flow.delete(a); else this.#flow.set(a, w); return !same; }
   has(a: number) { return this.#once.has(a) || this.#flow.has(a); }
   /** Does the instruction change the Thumb mode of an address? */
   mode(c: Commit): number | null { const m = this.#mode; return m && c.word === m.word && (c.mask & m.mask) >>> 0 ? ((c.value & m.mask) >>> 0 ? 1 : 0) : null; }
   /** Records the effects of an instruction; returns the addresses whose context changed. */
-  note(a: number, len: number, commits: Commit[], base: Uint32Array, toOff: (x: bigint) => number, targets: number[] = []): number[] {
+  note(a: number, len: number, commits: Commit[], base: Uint32Array, toOff: (x: bigint) => number, targets: number[] = [], /** Addresses already read: they keep the context they were read with. */ read?: (a: number) => boolean): number[] {
     const changed: number[] = [], cur = this.#flow.get(a);
     const put = (map: Map<number, Uint32Array>, t: number, v: Uint32Array) => { const o = map.get(t); if (o && o.every((w, i) => w === v[i])) return; map.set(t, v); changed.push(t); };
-    if (cur) for (const t of [a + len, ...targets]) if (!this.#flow.has(t)) put(this.#flow, t, cur);
+    if (cur) for (const t of [a + len, ...targets]) if (!this.#flow.has(t) && !read?.(t)) put(this.#flow, t, cur);
     if (!commits.length) return changed;
     const acc = new Map<number, { once?: Uint32Array; flow?: Uint32Array }>();
     for (const c of commits) {

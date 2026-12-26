@@ -144,7 +144,7 @@ export const CONTENT: Record<string, string> = {
   VisualTree: '108 120 231 271 330',
   XmlSerializer: '754',
 };
-/** System colours, fonts and parameters by number. */
+/** System colors, fonts and parameters by number. */
 export const SYSTEM = words(`
 InternalSystemColorsStart ActiveBorderBrush ActiveCaptionBrush ActiveCaptionTextBrush AppWorkspaceBrush ControlBrush ControlDarkBrush ControlDarkDarkBrush ControlLightBrush
 ControlLightLightBrush ControlTextBrush DesktopBrush GradientActiveCaptionBrush GradientInactiveCaptionBrush GrayTextBrush HighlightBrush HighlightTextBrush HotTrackBrush InactiveBorderBrush
@@ -281,7 +281,7 @@ Validation:Errors|ErrorTemplate|HasError|ValidationAdornerSite|ValidationAdorner
 VirtualizingPanel:CacheLength|CacheLengthUnit|IsContainerVirtualizable|IsVirtualizing|IsVirtualizingWhenGrouping|ScrollUnit|VirtualizationMode DocumentViewerBase:IsMasterPage
 SelectiveScrollingGrid:SelectiveScrollingOrientation Selector:IsSelected|IsSelectionActive
 `).flatMap((s) => { const [o, l] = s.split(':'); return l.split('|').map((p) => `${o}.${p}`); }));
-/** Named colours (RRGGBB, opaque unless eight digits). */
+/** Named colors (RRGGBB, opaque unless eight digits). */
 export const COLORS = new Map(words(`
 AliceBlue=F0F8FF AntiqueWhite=FAEBD7 Aqua=00FFFF Aquamarine=7FFFD4 Azure=F0FFFF Beige=F5F5DC Bisque=FFE4C4 Black=000000 BlanchedAlmond=FFEBCD Blue=0000FF BlueViolet=8A2BE2 Brown=A52A2A
 BurlyWood=DEB887 CadetBlue=5F9EA0 Chartreuse=7FFF00 Chocolate=D2691E Coral=FF7F50 CornflowerBlue=6495ED Cornsilk=FFF8DC Crimson=DC143C Cyan=00FFFF DarkBlue=00008B DarkCyan=008B8B

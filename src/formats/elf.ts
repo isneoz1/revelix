@@ -3,7 +3,8 @@ import { Bin, hex, entropy } from '../util/bin.ts';
 
 export interface ElfSection { index: number; name: string; type: number; typeName: string; flags: number; addr: number; off: number; size: number; link: number; info: number; align: number; entsize: number; entropy: number }
 export interface ElfSegment { type: number; typeName: string; flags: number; off: number; vaddr: number; paddr: number; filesz: number; memsz: number; align: number }
-export interface ElfSymbol { name: string; value: number; size: number; type: number; bind: number; vis: number; shndx: number; version?: string; dynamic: boolean }
+/** Symbol; other: the whole st_other byte (vis is its visibility; on 64-bit PowerPC its bits 5 to 7 give the local entry point). */
+export interface ElfSymbol { name: string; value: number; size: number; type: number; bind: number; vis: number; other: number; shndx: number; version?: string; dynamic: boolean }
 export interface ElfReloc { off: number; type: number; sym: number; symName: string; addend: number; typeName?: string; plt: boolean }
 export interface FdeRange { start: number; end: number; lsda?: number; /** Comes from .ARM.exidx: only the start is known. */ exidx?: boolean }
 export interface Elf {
@@ -140,7 +141,7 @@ export function parseElf(data: Uint8Array, opts: { entropies?: boolean } = {}): 
       if (!b.has(o, ent)) break;
       const info = b.u8(o + (is64 ? 4 : 12));
       const v = versym >= 0 && b.has(versym + i * 2, 2) ? verIdx.get(b.u16(versym + i * 2) & 0x7fff) : undefined;
-      out.push({ name: b.cstr(strBase + b.u32(o), 8192, 'utf8'), value: norm(o + (is64 ? 8 : 4)), size: is64 ? b.n64(o + 16) : b.u32(o + 8), type: info & 0xf, bind: info >> 4, vis: b.u8(o + (is64 ? 5 : 13)) & 3, shndx: b.u16(o + (is64 ? 6 : 14)), dynamic: dyn, version: v });
+      out.push({ name: b.cstr(strBase + b.u32(o), 8192, 'utf8'), value: norm(o + (is64 ? 8 : 4)), size: is64 ? b.n64(o + 16) : b.u32(o + 8), type: info & 0xf, bind: info >> 4, vis: b.u8(o + (is64 ? 5 : 13)) & 3, other: b.u8(o + (is64 ? 5 : 13)), shndx: b.u16(o + (is64 ? 6 : 14)), dynamic: dyn, version: v });
     }
     return out;
   };

@@ -4,11 +4,22 @@ import { Bin } from '../util/bin.ts';
 import { lz4Block } from '../archive/codecs.ts';
 import { isSmd, smdLinear, isNds } from '../formats/roms.ts';
 import { plural } from '../util/cut.ts';
+import { blocks, cortexM, esp, fromBlocks, vectors, tableSize } from './mcu.ts';
+import { picobin, picobinNote } from './declared.ts';
+export { blocks, cortexM };
 
 export interface RawSeg { name: string; addr: number; data: Uint8Array; size?: number; w?: boolean; x?: boolean; off?: number }
 export interface RawImage {
   format: string; lang: string; base: number; entry?: number; segs: RawSeg[]; os?: 'windows' | 'linux' | 'macos' | 'baremetal' | 'efi';
   syms?: { addr: number; name: string; kind: 'func' | 'data' | 'import' }[]; starts?: number[]; imports?: { name: string; lib: string; addr: number }[]; ptrs?: [number, number][]; context?: Record<string, number>; notes?: string[]; thumb?: number[];
+  /** Data among the code (vector tables): start and end. */
+  tables?: [number, number][];
+  /** Registers whose value the file gives: segments and stack of a 16-bit program. */
+  regs?: Record<string, number>;
+  /** Segments that hold code, when several do (real mode). */
+  codeSegs?: number[];
+  /** Chip family the file names (UF2). */
+  family?: string;
 }
 const latin = (b: Uint8Array, o: number, n: number) => Buffer.from(b.buffer, b.byteOffset + o, Math.max(0, Math.min(n, b.length - o))).toString('latin1');
 const sub = (b: Uint8Array, o: number, n: number) => b.subarray(Math.min(o, b.length), Math.min(b.length, o + Math.max(0, n)));
@@ -17,9 +28,16 @@ const sub = (b: Uint8Array, o: number, n: number) => b.subarray(Math.min(o, b.le
 function mz(f: Uint8Array): RawImage {
   const b = new Bin(f), pages = b.u16(4), last = b.u16(2), hdr = b.u16(8) * 16, size = Math.min(f.length, last ? (pages - 1) * 512 + last : pages * 512) - hdr, P = 0x1000, base = P * 16;
   const data = Uint8Array.from(sub(f, hdr, size)), d = new DataView(data.buffer), rt = b.u16(24), n = b.u16(6);
-  for (let i = 0; i < n && b.has(rt + i * 4, 4); i++) { const o = b.u16(rt + i * 4 + 2) * 16 + b.u16(rt + i * 4); if (o + 2 <= data.length) d.setUint16(o, (d.getUint16(o, true) + P) & 0xffff, true); }
-  const cs = b.u16(22), ip = b.u16(20), entry = base + ((cs << 16) >> 16) * 16 + ip, bss = b.u16(10) * 16;
-  return { format: 'MZ', lang: 'x86:LE:16:Real Mode', base, entry, segs: [{ name: 'image', addr: base, data, size: data.length + bss, w: true, x: true, off: hdr }], os: 'baremetal', notes: [`DOS executable, stack ${b.u16(14).toString(16)}:${b.u16(16).toString(16)}, ${plural(n, 'relocation')}`] };
+  // Relocated words: the segment of a far call holds code, the one loaded in a register most often is the data segment
+  const code = new Set<number>(), loaded = new Map<number, number>();
+  for (let i = 0; i < n && b.has(rt + i * 4, 4); i++) {
+    const o = b.u16(rt + i * 4 + 2) * 16 + b.u16(rt + i * 4); if (o + 2 > data.length) continue;
+    const v = (d.getUint16(o, true) + P) & 0xffff; d.setUint16(o, v, true);
+    if (o >= 3 && (data[o - 3] === 0x9a || data[o - 3] === 0xea)) code.add(v); else if (o >= 1 && data[o - 1] >= 0xb8 && data[o - 1] <= 0xbf) loaded.set(v, (loaded.get(v) ?? 0) + 1);
+  }
+  const cs = b.u16(22), ip = b.u16(20), entry = base + ((cs << 16) >> 16) * 16 + ip, bss = b.u16(10) * 16, CS = (cs + P) & 0xffff, SS = (b.u16(14) + P) & 0xffff; code.add(CS);
+  const DS = [...loaded].filter(([v]) => !code.has(v) || v === SS).sort((x, y) => y[1] - x[1] || (y[0] === SS ? 1 : 0) - (x[0] === SS ? 1 : 0))[0]?.[0] ?? SS;
+  return { format: 'MZ', lang: 'x86:LE:16:Real Mode', base, entry, segs: [{ name: 'image', addr: base, data, size: data.length + bss, w: true, x: true, off: hdr }], os: 'baremetal', regs: { CS, DS, ES: DS, SS, SP: b.u16(16) || 0xfffe }, codeSegs: [...code].sort((x, y) => x - y), notes: [`DOS executable, stack ${b.u16(14).toString(16)}:${b.u16(16).toString(16)}, ${plural(n, 'relocation')}`] };
 }
 function ne(f: Uint8Array): RawImage {
   const b = new Bin(f), h = b.u32(0x3c), nseg = b.u16(h + 28), seg = h + b.u16(h + 34), align = b.u16(h + 50) || 9, names = h + b.u16(h + 42), mods = h + b.u16(h + 40), nmod = b.u16(h + 30);
@@ -57,7 +75,9 @@ function ne(f: Uint8Array): RawImage {
   if (ext.size) segs.push({ name: '.extern', addr: EXT, data: new Uint8Array(0), size: ext.size * 4 + 16, x: true });
   const cs = b.u16(h + 22), ip = b.u16(h + 20);
   for (let i = 1; i <= nmod; i++) notes.push(`imported module: ${modName(i)}`);
-  return { format: 'NE', lang: 'x86:LE:16:Real Mode', base: 0x10000, entry: segs[cs - 1] ? segs[cs - 1].addr + ip : undefined, segs, syms, imports, starts, os: 'windows', notes };
+  // Automatic data segment: the data, the stack and the local heap of the program
+  const auto = b.u16(h + 14), ds = segs[auto - 1] ? segs[auto - 1].addr >> 4 : 0, room = ds ? segs[auto - 1].size ?? 0 : 0, regs = ds ? { DS: ds, ES: ds, SS: ds, SP: Math.min(0xfffe, (room + Math.max(b.u16(h + 18), 0x1000)) & ~1) } : undefined;
+  return { format: 'NE', lang: 'x86:LE:16:Real Mode', base: 0x10000, entry: segs[cs - 1] ? segs[cs - 1].addr + ip : undefined, segs, syms, imports, starts, os: 'windows', regs, notes };
 }
 function le(f: Uint8Array): RawImage {
   const b = new Bin(f);
@@ -98,92 +118,6 @@ function le(f: Uint8Array): RawImage {
   const eo = b.u32(h + 0x18), eip = b.u32(h + 0x1c);
   return { format: lx ? 'LX' : 'LE', lang: 'x86:LE:32:default', base: segs[0]?.addr ?? 0, entry: segs[eo - 1] ? segs[eo - 1].addr + eip : undefined, segs, syms, imports, ptrs, os: 'baremetal', notes: mods.map((m) => `imported module: ${m}`) };
 }
-// ---------- Firmware ----------
-/** Plausible Cortex-M vector table; returns the load base. */
-export function cortexM(d: Uint8Array): { base: number; entry: number } | null {
-  if (d.length < 256) return null;
-  const b = new Bin(d), sp = b.u32(0), pc = b.u32(4);
-  if (sp % 4 || !((sp >= 0x1fff0000 && sp <= 0x20400000) || (sp >= 0x10000000 && sp <= 0x10100000) || (sp >= 0x24000000 && sp <= 0x24100000)) || !(pc & 1)) return null;
-  const v: number[] = [];
-  for (let i = 1; i < 16; i++) { const x = b.u32(i * 4); if (x) v.push(x); }
-  if (v.length < 4 || v.some((x) => !(x & 1))) return null;
-  const lo = Math.min(...v), hi = Math.max(...v);
-  if (hi - lo > d.length) return null;
-  // Base: multiple of 4 KiB that contains all the vectors, preferably one of the usual bases
-  const usual = [0x08000000, 0, 0x00400000, 0x10000000, 0x60000000, 0x1a000000, 0x20000000, 0x0c000000, 0x00008000, 0x00026000, 0x0001c000, 0x08004000, 0x08008000, 0x08010000, 0x08020000, 0x10000100];
-  for (const base of [...usual, (lo & ~0xfff) >>> 0, (lo & ~0xffff) >>> 0, (lo & ~0xfffff) >>> 0]) if (lo > base && hi < base + d.length) return { base, entry: pc - 1 };
-  return null;
-}
-const CHIP: Record<number, [string, string]> = { 0: ['ESP32', 'Xtensa:LE:32:default'], 2: ['ESP32-S2', 'Xtensa:LE:32:default'], 9: ['ESP32-S3', 'Xtensa:LE:32:default'], 5: ['ESP32-C3', 'RISCV:LE:32:default'], 12: ['ESP32-C2', 'RISCV:LE:32:default'], 13: ['ESP32-C6', 'RISCV:LE:32:default'], 16: ['ESP32-H2', 'RISCV:LE:32:default'], 18: ['ESP32-P4', 'RISCV:LE:32:default'] };
-/** Complete flash: the largest program (the application) wins over the bootloader. */
-function esp(f: Uint8Array): RawImage | null {
-  let best: RawImage | null = null, size = 0, n = 0;
-  const total = (r: RawImage) => r.segs.reduce((a, s) => a + s.data.length, 0);
-  for (let o = 0; o + 32 < f.length; o += 0x1000) { if (f[o] !== 0xe9 || f[o + 1] < 1 || f[o + 1] > 16) continue; const r = espAt(f.subarray(o)); if (!r) continue; n++; for (const s of r.segs) if (s.off !== undefined) s.off += o; if (total(r) > size) { size = total(r); best = r; if (o) r.notes!.push(`application found at 0x${o.toString(16)} in the flash image`); } }
-  if (best && n > 1) best.notes!.push(`${n} programs in the image`);
-  // ESP8266: the whole flash is visible from 0x40200000
-  if (best && /8266/.test(best.format)) best.segs.push({ name: 'irom', addr: 0x40200000, data: f, x: true, w: false, off: 0 });
-  return best;
-}
-function espAt(f: Uint8Array): RawImage | null {
-  const b = new Bin(f), n = f[1], entry = b.u32(4);
-  if (f[0] !== 0xe9 || n < 1 || n > 16) return null;
-  for (const hdr of [24, 8]) {
-    const chip = hdr === 24 ? CHIP[b.u16(12)] : ['ESP8266', 'Xtensa:LE:32:default'] as [string, string];
-    if (!chip) continue;
-    const segs: RawSeg[] = [];
-    let p = hdr, ok = true;
-    for (let i = 0; i < n; i++) { if (!b.has(p, 8)) { ok = false; break; } const a = b.u32(p), l = b.u32(p + 4); if (!a || l > f.length - p - 8 || l > 1 << 24) { ok = false; break; } segs.push({ name: `seg${i}`, addr: a, data: sub(f, p + 8, l), w: a >= 0x3ff00000 && a < 0x40000000 && !(a >= 0x3f400000 && a < 0x3f800000), x: a >= 0x40000000 && a < 0x50000000, off: p + 8 }); p += 8 + l; }
-    if (!ok || !segs.some((s) => entry >= s.addr && entry < s.addr + s.data.length)) continue;
-    return { format: chip[0], lang: chip[1], base: segs[0].addr, entry, segs, os: 'baremetal', notes: [`image ${chip[0]}, ${plural(n, 'segment')}`] };
-  }
-  return null;
-}
-const UF2: Record<number, [string, string, boolean]> = { 0xe48bff56: ['RP2040', 'ARM:LE:32:Cortex', true], 0xe48bff59: ['RP2350', 'ARM:LE:32:Cortex', true], 0xe48bff5a: ['RP2350 RISC-V', 'RISCV:LE:32:default', false], 0x68ed2b88: ['SAMD21', 'ARM:LE:32:Cortex', true], 0x55114460: ['SAMD51', 'ARM:LE:32:Cortex', true], 0xada52840: ['nRF52840', 'ARM:LE:32:Cortex', true], 0x1c5f21b0: ['ESP32', 'Xtensa:LE:32:default', false], 0xc47e5767: ['ESP32-S3', 'Xtensa:LE:32:default', false], 0xd42ba06c: ['ESP32-C3', 'RISCV:LE:32:default', false], 0x57755a57: ['STM32F4', 'ARM:LE:32:Cortex', true] };
-/** Image made of address blocks (HEX, S-Record, UF2), merged into ranges; the processor can sometimes be guessed. */
-export interface Blocks { segs: { base: number; data: Uint8Array }[]; entry?: number; family?: number; kind: string }
-export function blocks(f: Uint8Array): Blocks | null {
-  const hd = latin(f, 0, 64), ch: { a: number; d: Uint8Array }[] = [];
-  let entry: number | undefined, family: number | undefined, kind = '';
-  if (/^\s*:[0-9A-Fa-f]{10,}/.test(hd)) {
-    kind = 'Intel HEX';
-    let base = 0;
-    for (const l of latin(f, 0, f.length).split(/\r?\n/)) {
-      if (l[0] !== ':') continue;
-      const r = Buffer.from(l.slice(1).trim(), 'hex');
-      if (r.length < 5) continue;
-      const n = r[0], a = (r[1] << 8) | r[2], d = r.subarray(4, 4 + n);
-      // 0x0D: data of a micro:bit “universal hex”
-      if (r[3] === 0 || r[3] === 0x0d) ch.push({ a: base + a, d }); else if (r[3] === 2) base = d.readUInt16BE(0) * 16; else if (r[3] === 4) base = d.readUInt16BE(0) * 65536; else if (r[3] === 5) entry = d.readUInt32BE(0); else if (r[3] === 3) entry = d.readUInt16BE(0) * 16 + d.readUInt16BE(2); else if (r[3] === 1) { if (ch.length) break; }
-    }
-  } else if (/^S[0-9][0-9A-Fa-f]{6,}/.test(hd)) {
-    kind = 'S-Record';
-    for (const l of latin(f, 0, f.length).split(/\r?\n/)) { const m = l.match(/^S([1-3789])([0-9A-Fa-f]+)/); if (!m) continue; const t = Number(m[1]), w = t === 1 || t === 9 ? 2 : t === 2 || t === 8 ? 3 : 4, r = Buffer.from(m[2], 'hex'); if (r.length < w + 2) continue; const a = r.readUIntBE(1, w); if (t <= 3) ch.push({ a, d: r.subarray(1 + w, r.length - 1) }); else entry = a; }
-  } else if (f.length >= 512 && new Bin(f).u32(0) === 0x0a324655) {
-    kind = 'UF2';
-    const b = new Bin(f);
-    for (let p = 0; p + 512 <= f.length; p += 512) { if (b.u32(p) !== 0x0a324655 || b.u32(p + 4) !== 0x9e5d5157) continue; const fl = b.u32(p + 8); if (fl & 1) continue; const fam = fl & 0x2000 ? b.u32(p + 28) : undefined; if (family === undefined) family = fam; else if (fam !== family) continue; ch.push({ a: b.u32(p + 12), d: sub(f, p + 32, Math.min(476, b.u32(p + 16))) }); }
-  }
-  if (!ch.length) return null;
-  ch.sort((x, y) => x.a - y.a);
-  const runs: { base: number; end: number; l: typeof ch }[] = [];
-  for (const c of ch) { const t = runs[runs.length - 1]; if (t && c.a - t.end < 0x1000) { t.l.push(c); t.end = Math.max(t.end, c.a + c.d.length); } else runs.push({ base: c.a, end: c.a + c.d.length, l: [c] }); }
-  const segs = runs.filter((r) => r.end - r.base < 1 << 28).map((r) => { const data = new Uint8Array(r.end - r.base).fill(0xff); for (const c of r.l) data.set(c.d, c.a - r.base); return { base: r.base, data }; });
-  return { segs, entry, family, kind };
-}
-function fromBlocks(f: Uint8Array): RawImage | null {
-  const k = blocks(f);
-  if (!k || !k.segs.length) return null;
-  const fam = k.family !== undefined ? UF2[k.family] : undefined;
-  // Vector table: at the start of a range, or after the 256-byte boot stage of the RP2040
-  let vs: { seg: number; off: number } | null = null;
-  for (let i = 0; i < k.segs.length && !vs; i++) { if (cortexM(k.segs[i].data)) vs = { seg: i, off: 0 }; else if (k.segs[i].data.length > 1024 && cortexM(k.segs[i].data.subarray(256))) vs = { seg: i, off: 256 }; }
-  const lang = fam?.[1] ?? (vs ? 'ARM:LE:32:Cortex' : undefined);
-  if (!lang) return null;
-  const big = vs ? k.segs[vs.seg] : k.segs[0], entry = vs ? (new Bin(big.data).u32(vs.off + 4) & ~1) >>> 0 : k.entry ?? big.base, v = vs ? vectors(big.data, vs.off) : [];
-  return { format: k.kind, lang, base: big.base, entry, segs: k.segs.map((x, i) => ({ name: i ? `range${i}` : 'flash', addr: x.base, data: x.data, x: x.data.length > 64, w: false, off: -1 })), starts: v, thumb: v, os: 'baremetal', notes: [fam ? `family ${fam[0]}` : 'Cortex-M vector table', `${plural(k.segs.length, 'range')}`] };
-}
-function vectors(d: Uint8Array, at: number): number[] { const b = new Bin(d), out = new Set<number>(); for (let i = 1; i < 256 && b.has(at + i * 4, 4); i++) { const x = b.u32(at + i * 4); if (i >= 16 && x !== 0 && !(x & 1)) break; if (x & 1) out.add(x - 1); else if (x && i < 16) break; } return [...out]; }
 // ---------- Consoles ----------
 function psx(f: Uint8Array): RawImage { const b = new Bin(f), t = b.u32(0x18); return { format: 'PS-X EXE', lang: 'MIPS:LE:32:default', base: t, entry: b.u32(0x10), segs: [{ name: 'text', addr: t, data: sub(f, 0x800, b.u32(0x1c)), w: true, x: true, off: 0x800 }, ...(b.u32(0x2c) ? [{ name: 'bss', addr: b.u32(0x28), data: new Uint8Array(0), size: b.u32(0x2c), w: true, x: false }] : [])], os: 'baremetal' }; }
 function gba(f: Uint8Array): RawImage { return { format: 'GBA', lang: 'ARM:LE:32:v4t', base: 0x8000000, entry: 0x8000000, segs: [{ name: 'rom', addr: 0x8000000, data: f, x: true, w: false, off: 0 }, { name: 'ewram', addr: 0x2000000, data: new Uint8Array(0), size: 0x40000, w: true }, { name: 'iwram', addr: 0x3000000, data: new Uint8Array(0), size: 0x8000, w: true }, { name: 'io', addr: 0x4000000, data: new Uint8Array(0), size: 0x400, w: true }], os: 'baremetal', notes: [`title: ${latin(f, 0xa0, 12).replace(/\0.*/, '')}`] }; }
@@ -305,10 +239,12 @@ export function rawImage(f: Uint8Array): RawImage | null {
     if (f.length > 0xc0 && f[0xb2] === 0x96 && b.u32(4) === 0x51aeff24) return gba(f);
     if (f.length > 0x200 && isNds(f)) return nds(f);
     if (f[0] === 0xe9) { const r = esp(f); if (r) return r; }
-    if (f[0] === 0x3a || f[0] === 0x53 || b.u32(0) === 0x0a324655) { const r = fromBlocks(f); if (r) return r; }
+    if (f[0] === 0x3a || f[0] === 0x53 || f[0] === 0x40 || b.u32(0) === 0x0a324655 || m4 === 'DfuS') { const r = fromBlocks(f); if (r) return r; }
     if (isDol(f)) return dol(f);
-    const cm = f.length < 1 << 25 ? cortexM(f) : null;
-    if (cm) return { format: 'Cortex-M', lang: 'ARM:LE:32:Cortex', base: cm.base, entry: cm.entry, segs: [{ name: 'flash', addr: cm.base, data: f, x: true, w: false, off: 0 }], starts: vectors(f, 0), thumb: vectors(f, 0), os: 'baremetal', notes: ['Cortex-M vector table recognized; base inferred'] };
+    const cm = f.length < 1 << 25 ? cortexM(f) : null, pb = f.length >= 256 && f.length < 1 << 25 ? picobin(f) : null;
+    // RP2350 in RISC-V mode: no vector table, but an image definition that gives the entry point (else the start of the image)
+    if (pb?.cpu === 'RISC-V') { const at = pb.entry ?? 0x10000000, base = at >= 0x20000000 && at < 0x20082000 ? 0x20000000 : 0x10000000; if (at >= base && at < base + f.length) return { format: 'RP2350', lang: 'RISCV:LE:32:Zcmp', base, entry: at, segs: [{ name: 'flash', addr: base, data: f, x: true, w: false, off: 0 }], os: 'baremetal', notes: [picobinNote(pb)] }; }
+    if (cm) return { format: 'Cortex-M', lang: 'ARM:LE:32:Cortex', base: cm.base, entry: cm.entry, segs: [{ name: 'flash', addr: cm.base, data: f, x: true, w: false, off: 0 }], starts: vectors(f, cm.off), thumb: vectors(f, cm.off), tables: [[cm.base + cm.off, cm.base + cm.off + tableSize(f, cm.off, (x) => x >= cm.base && x < cm.base + f.length)]], os: 'baremetal', notes: [`Cortex-M vector table recognized${cm.off ? ` at offset 0x${cm.off.toString(16)}` : ''}; base inferred`, ...(pb ? [picobinNote(pb)] : [])] };
   } catch { /* inconsistent format */ }
   return null;
 }

@@ -4,7 +4,7 @@
 // typing, scrolling, tools run from the interface, then a terminal where the commands are typed.
 // No local path appears: a fake home folder is given to the interface and every path is erased
 // from the screen before each frame.
-//   node scripts/media.ts --apk termux.apk --rust rollup.node --go esbuild [--image debian.tar] [--ovmf OVMF_VARS_4M.ms.fd] [--pkg munkitools.pkg] [--autoit WhyNotWin11.exe] [--bun opencode.exe] [--out docs/media] [--no-stills] [--no-video]
+//   node scripts/media.ts --apk termux.apk --rust rollup.node --go esbuild [--image debian.tar] [--ovmf OVMF_VARS_4M.ms.fd] [--pkg munkitools.pkg] [--autoit WhyNotWin11.exe] [--bun opencode.exe] [--only '11-cli-mcp|social-preview'] [--out docs/media] [--no-stills] [--no-video]
 // --ovmf: UEFI variable store (Debian ovmf package, BSD); --pkg: signed macOS installer package (Munki, Apache-2.0).
 // --autoit: compiled AutoIt application (WhyNotWin11, LGPL-3.0); --bun: Bun --compile executable (opencode, MIT).
 // --image: container image (docker save) for a system inventory; the vulnerability search then queries
@@ -29,11 +29,14 @@ const { browsers, socialPreview } = await import(new URL('./social.ts', import.m
 
 const arg = (k: string, d = '') => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
 const flag = (k: string) => process.argv.includes('--' + k);
+// --only <regular expression>: takes again these pictures only (the animation and the film are left out)
+const only = arg('only') ? new RegExp(arg('only')) : null, wanted = (name: string) => !only || only.test(name);
 const APK = resolve(arg('apk')), RUST = resolve(arg('rust')), GO = resolve(arg('go')), OUT = resolve(arg('out', join(ROOT, 'docs', 'media'))), IMAGE = arg('image') ? resolve(arg('image')) : '', OVMF = arg('ovmf') ? resolve(arg('ovmf')) : '', PKG = arg('pkg') ? resolve(arg('pkg')) : '', AU3 = arg('autoit') ? resolve(arg('autoit')) : '', BUN = arg('bun') ? resolve(arg('bun')) : '';
 for (const f of [APK, RUST, GO, ...(IMAGE ? [IMAGE] : []), ...(OVMF ? [OVMF] : []), ...(PKG ? [PKG] : [])]) if (!existsSync(f)) { console.error('Missing file:', f); process.exit(2); }
 // Tool counts read from the registry (never written by hand)
 const { createRegistry } = await import(new URL('../src/app.ts', import.meta.url).href);
 const TOOLS = createRegistry().list() as { core?: boolean }[], NT = TOOLS.length, NC = TOOLS.filter((t) => t.core).length;
+const { languages } = await import(new URL('../src/engines/sleigh/languages.ts', import.meta.url).href), CPUS = languages().size;
 mkdirSync(OUT, { recursive: true });
 const TMP = mkdtempSync(join(tmpdir(), 'opsis-media-')), HOME = join(TMP, 'home'), WORK = join(TMP, 'demo'), W = 1600, H = 900, VW = 1920, VH = 1080;
 mkdirSync(WORK, { recursive: true });
@@ -213,6 +216,7 @@ const shots: { name: string; png: Buffer; small: Buffer; caption: string; sub: s
 const hideHelpers = () => ev(`(() => { for (const id of ['__cur', '__rip', '__cap', '__key']) { const e = document.getElementById(id); if (e) e.style.display = 'none'; } return true; })()`);
 const showHelpers = () => ev(`(() => { for (const id of ['__cur', '__rip', '__cap', '__key']) { const e = document.getElementById(id); if (e) e.style.display = ''; } return true; })()`);
 const shot = async (name: string, caption: string, sub: string) => {
+  if (!wanted(name)) return;
   await hideHelpers(); await sleep(150);
   const big = Buffer.from((await c.send('Page.captureScreenshot', { format: 'png' })).data, 'base64');
   const small = Buffer.from((await c.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: W, height: H, scale: 0.75 } })).data, 'base64');
@@ -222,7 +226,9 @@ const shot = async (name: string, caption: string, sub: string) => {
 const run = (args: string[], env: Record<string, string> = {}) => clean(execFileSync(process.execPath, [join(ROOT, 'bin', 'opsis.mjs'), ...args], { cwd: WORK, env: { ...process.env, OPSIS_HOME: HOME, NO_COLOR: '1', ...env }, encoding: 'utf8', maxBuffer: 64 << 20 }).replace(/\x1b\[[0-9;]*m/g, ''));
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const termHtml = (title: string) => `<!doctype html><meta charset="utf-8"><style>body{margin:0;background:radial-gradient(1000px 600px at 20% 0,#24123a,transparent 60%),#0b1020;font:16px/1.5 Consolas,'Cascadia Mono',monospace;color:#d6e2ff;display:flex;align-items:center;justify-content:center;height:100vh}.w{width:1380px;background:#121a33;border-radius:12px;box-shadow:0 30px 80px #0008;overflow:hidden;border:1px solid #26335c}.t{background:#1a2445;padding:10px 14px;display:flex;gap:8px;align-items:center;color:#8da2d8;font:13px system-ui}.d{width:12px;height:12px;border-radius:50%}pre{margin:0;padding:18px 22px;white-space:pre-wrap;overflow-wrap:anywhere;height:720px;overflow:hidden}.p{color:#7ee787}.c{color:#ffd580}.k{display:inline-block;width:9px;height:18px;background:#d6e2ff;vertical-align:-3px;animation:b 1s steps(1) infinite}@keyframes b{50%{opacity:0}}</style><div class="w"><div class="t"><span class="d" style="background:#ff5f57"></span><span class="d" style="background:#febc2e"></span><span class="d" style="background:#28c840"></span>&nbsp; ${esc(title)}</div><pre id="o"></pre></div>`;
-const term = async (name: string, cmd: string, out: string, caption: string, sub: string, max = 30) => {
+const term = async (name: string, cmd: string, result: string | (() => string), caption: string, sub: string, max = 30) => {
+  if (!wanted(name)) return;
+  const out = typeof result === 'string' ? result : result();
   const lines = out.replace(/\nevidence ev_\w+.*$/m, '').trimEnd().split('\n'), body = lines.slice(0, max).join('\n') + (lines.length > max ? '\n…' : '');
   await c.send('Page.navigate', { url: 'data:text/html;base64,' + Buffer.from(termHtml('Terminal — opsis')).toString('base64') }); await sleep(700);
   await ev(`(() => { document.getElementById('o').innerHTML = ${JSON.stringify(`<span class="p">$</span> <span class="c">${esc(cmd)}</span>\n${esc(body)}`)}; return true; })()`);
@@ -233,54 +239,56 @@ const clickRun = async () => { await ev(`(() => { const b = [...document.querySe
 
 // ---------- Still screenshots ----------
 if (!flag('no-stills')) {
-  await c.send('Page.navigate', { url }); await sleep(2500);
-  await ev(`(async () => { if (document.documentElement.dataset.theme !== 'dark') window.opsis.theme(); return true; })()`);
-  await ev(`window.opsis.openPath('termux.apk')`); await idle(1500);
-  await shot('01-android', 'Open anything: Android, iOS, Windows, Linux, macOS, firmware', 'Termux APK: manifest, permissions, components, signatures');
-  const lib = await ev(`(async () => { const r = await window.opsis.call('unpack', { target: window.opsis.state.cur, action: 'open', path: 'lib/x86/libtermux.so' }); return r?.data?.id ?? r?.id ?? (r?.text?.match(/^id: (t\\d+)/m) ?? [])[1] ?? null; })()`);
-  if (lib) { await ev(`window.opsis.openTarget(${JSON.stringify(lib)})`); await idle(); }
-  await ev(`window.opsis.goAny('Java_com_termux_terminal_JNI_createSubprocess', 'c')`); await idle(2500);
-  await shot('02-pseudo-c', 'Readable C: exact JNI types, real strings, named calls', 'Ghidra decompiler embedded in WebAssembly, 180 processors');
-  await ev(`window.opsis.show('graph')`); await idle(1800);
-  await shot('03-graph', 'Control-flow and call graphs', 'Every function, every path');
-  await ev(`window.opsis.show('strings')`); await idle(1500);
-  await shot('04-strings', 'Strings with the code that uses them', 'URLs, paths, keys, formats, classified');
-  await ev(`window.opsis.toolsView('triage', 'yara_gen')`); await sleep(600); await clickRun();
-  await shot('12-yara-gen', 'Generate a YARA rule in one click', 'Distinctive strings + wildcarded code, compiled and checked by YARA-X');
-  await ev(`window.opsis.openPath('rollup.node')`); await idle(2500);
-  const rf = await ev(`(async () => { const r = await window.opsis.call('rust_functions', { target: window.opsis.state.cur, origin: 'project', limit: 2000 }); const l = Array.isArray(r?.data) ? r.data : (r?.data?.functions ?? []); const ok = l.filter((x) => Number(x.size) >= 180 && Number(x.size) <= 700); ok.sort((a, b) => Number(b.size) - Number(a.size)); const row = ok[0] ?? l[0]; return row ? String(row.address) : null; })()`);
-  if (rf) { await ev(`window.opsis.goAny(${JSON.stringify(rf)}, 'rust')`); await idle(3500); }
-  await shot('05-rust', 'Rust decompiler: panics with file:line, &str, match, loops', 'Rollup native module for Windows (Rust, MIT)');
-  await ev(`window.opsis.openPath('esbuild')`); await idle(2500);
-  await ev(`window.opsis.show('t:go')`); await idle(2000);
-  await shot('06-go', 'Go binaries: version, modules, functions by package', 'esbuild (Go, MIT)');
-  await ev(`window.opsis.toolsView('triage', 'iocs')`); await idle(1200);
-  await shot('07-tools', `${NT} tools, one engine`, 'MCP server for AI · command line · web interface');
-  await ev(`window.opsis.openPath('loader.ps1')`); await idle(1200);
-  await ev(`window.opsis.toolsView('triage', 'deobfuscate')`); await sleep(600); await clickRun();
-  await shot('13-deobfuscate', 'Deobfuscate PowerShell, VBA and batch — nothing runs', 'Layers unwrapped: -EncodedCommand → Deflate stream → final script');
-  await ev(`window.opsis.toolsView('triage', 'iocs')`); await sleep(600); await clickRun();
-  await shot('14-iocs', 'Indicators of compromise, ready to share', 'URLs, domains, IPs, registry, mutexes, wallets → STIX 2.1 · MISP · Suricata · CSV');
+  if (['01-android', '02-pseudo-c', '03-graph', '04-strings', '12-yara-gen', '05-rust', '06-go', '07-tools', '13-deobfuscate', '14-iocs'].some(wanted)) {
+    await c.send('Page.navigate', { url }); await sleep(2500);
+    await ev(`(async () => { if (document.documentElement.dataset.theme !== 'dark') window.opsis.theme(); return true; })()`);
+    await ev(`window.opsis.openPath('termux.apk')`); await idle(1500);
+    await shot('01-android', 'Open anything: Android, iOS, Windows, Linux, macOS, firmware', 'Termux APK: manifest, permissions, components, signatures');
+    const lib = await ev(`(async () => { const r = await window.opsis.call('unpack', { target: window.opsis.state.cur, action: 'open', path: 'lib/x86/libtermux.so' }); return r?.data?.id ?? r?.id ?? (r?.text?.match(/^id: (t\\d+)/m) ?? [])[1] ?? null; })()`);
+    if (lib) { await ev(`window.opsis.openTarget(${JSON.stringify(lib)})`); await idle(); }
+    await ev(`window.opsis.goAny('Java_com_termux_terminal_JNI_createSubprocess', 'c')`); await idle(2500);
+    await shot('02-pseudo-c', 'Readable C: exact JNI types, real strings, named calls', `Ghidra decompiler embedded in WebAssembly, ${CPUS} processors`);
+    await ev(`window.opsis.show('graph')`); await idle(1800);
+    await shot('03-graph', 'Control-flow and call graphs', 'Every function, every path');
+    await ev(`window.opsis.show('strings')`); await idle(1500);
+    await shot('04-strings', 'Strings with the code that uses them', 'URLs, paths, keys, formats, classified');
+    await ev(`window.opsis.toolsView('triage', 'yara_gen')`); await sleep(600); await clickRun();
+    await shot('12-yara-gen', 'Generate a YARA rule in one click', 'Distinctive strings + wildcarded code, compiled and checked by YARA-X');
+    await ev(`window.opsis.openPath('rollup.node')`); await idle(2500);
+    const rf = await ev(`(async () => { const r = await window.opsis.call('rust_functions', { target: window.opsis.state.cur, origin: 'project', limit: 2000 }); const l = Array.isArray(r?.data) ? r.data : (r?.data?.functions ?? []); const ok = l.filter((x) => Number(x.size) >= 180 && Number(x.size) <= 700); ok.sort((a, b) => Number(b.size) - Number(a.size)); const row = ok[0] ?? l[0]; return row ? String(row.address) : null; })()`);
+    if (rf) { await ev(`window.opsis.goAny(${JSON.stringify(rf)}, 'rust')`); await idle(3500); }
+    await shot('05-rust', 'Rust decompiler: panics with file:line, &str, match, loops', 'Rollup native module for Windows (Rust, MIT)');
+    await ev(`window.opsis.openPath('esbuild')`); await idle(2500);
+    await ev(`window.opsis.show('t:go')`); await idle(2000);
+    await shot('06-go', 'Go binaries: version, modules, functions by package', 'esbuild (Go, MIT)');
+    await ev(`window.opsis.toolsView('triage', 'iocs')`); await idle(1200);
+    await shot('07-tools', `${NT} tools, one engine`, 'MCP server for AI · command line · web interface');
+    await ev(`window.opsis.openPath('loader.ps1')`); await idle(1200);
+    await ev(`window.opsis.toolsView('triage', 'deobfuscate')`); await sleep(600); await clickRun();
+    await shot('13-deobfuscate', 'Deobfuscate PowerShell, VBA and batch — nothing runs', 'Layers unwrapped: -EncodedCommand → Deflate stream → final script');
+    await ev(`window.opsis.toolsView('triage', 'iocs')`); await sleep(600); await clickRun();
+    await shot('14-iocs', 'Indicators of compromise, ready to share', 'URLs, domains, IPs, registry, mutexes, wallets → STIX 2.1 · MISP · Suricata · CSV');
+  }
 
-  await term('08-cli-open', 'opsis libtermux.so', run(['libtermux.so']), 'One command to start', 'Identity, architecture, protections and the next steps', 34);
-  await term('09-cli-call-args', 'opsis call_args libtermux.so __open_2', run(['call_args', 'libtermux.so', '__open_2']), 'What does each call receive?', 'call_args reads the arguments at every call site');
-  await term('10-cli-cpu-guess', 'opsis cpu_guess dump.bin', run(['cpu_guess', 'dump.bin']), 'Raw firmware? Find the CPU', 'cpu_guess: 25 architectures, statistically checked');
-  await term('11-cli-mcp', 'claude mcp add opsis -- node bin/opsis.mjs mcp', `Added stdio MCP server opsis\n\n> Ask your AI: "Open termux.apk, find the native methods and explain createSubprocess"\n\nopsis · open → android view=jni → decompile → call_args\n  · ${NT} tools, ${NC} in the default profile + find_tools / call_tool\n  · every result carries an evidence id (ev_…) the AI can re-read\n  · nothing runs, nothing leaves your machine without permission`, 'Built for AI agents (MCP)', 'Claude Code, Cursor, VS Code, Codex, Windsurf…');
-  await term('15-cli-transform', 'opsis transform blob.txt "base64 | xor 0x5a | zlib"', run(['transform', 'blob.txt', 'base64 | xor 0x5a | zlib']), 'CyberChef-style decoding chains', 'Base64, XOR, RC4, AES, ChaCha20, 20 decompressors — or just “auto”');
-  await term('17-cli-verify-signature', 'opsis verify_signature termux.apk', run(['verify_signature', 'termux.apk']), 'Signed — and still intact?', 'Authenticode · Windows catalogs · Apple code signing · APK v1–v3.1 with verity · JAR · kernel modules — verified offline', 30);
-  await term('18-cli-sbom', 'opsis sbom rollup.node', run(['sbom', 'rollup.node']), 'What is inside? A software bill of materials', 'Rust crates, Go modules, Maven, npm, native libraries, whole systems → CycloneDX 1.5 · SPDX 2.3 · OSV.dev · KEV · EPSS', 28);
-  await term('19-cli-explain', 'opsis explain loader.ps1', run(['explain', 'loader.ps1']), 'Explained in plain words', 'What it is, who signed it, what it can do, who it talks to — and how much attention it deserves', 30);
-  await term('20-cli-syscalls', 'opsis syscalls esbuild', run(['syscalls', 'esbuild', '--limit', '18']), 'Direct system calls, named', 'Linux on 9 processors and macOS, from the official kernel tables · ptrace, module loading, fileless execution flagged', 30);
-  await term('21-cli-hooks', 'opsis hooks libtermux.so --at Java_com_termux_terminal_JNI_createSubprocess', run(['hooks', 'libtermux.so', '--at', 'Java_com_termux_terminal_JNI_createSubprocess']), 'Ready-to-run observation scripts', 'Frida (native and Java), GDB and LLDB: arguments and return value at every call', 30);
-  if (IMAGE) await term('22-cli-sbom-system', 'opsis sbom debian-12.1.tar --vulns --limit 3', run(['sbom', 'debian-12.1.tar', '--vulns', 'true', '--limit', '3'], { OPSIS_ALLOW_NETWORK: '1' }), 'A whole system, its exploited flaws first', 'Container images, .deb/.rpm/.apk, folders · OSV by distribution · CISA KEV · FIRST EPSS · nothing counted twice', 30);
-  await term('23-cli-pcap-tls', 'opsis pcap hellos.pcap --view tls --group', run(['pcap', 'hellos.pcap', '--view', 'tls', '--group', 'true']), 'Who is talking? TLS fingerprints', 'JA4 · JA3 · JA3S · QUIC Initial packets decrypted (RFC 9001) — here Edge, curl and Node.js, recorded locally', 30);
-  if (OVMF) await term('24-cli-uefi-secure-boot', 'opsis uefi OVMF_VARS.ms.fd', run(['uefi', 'OVMF_VARS.ms.fd']), 'Secure Boot keys, read from the firmware', 'EDK2 variable stores · PK, KEK, db, dbx with their certificates and revoked hashes — here Debian\'s OVMF', 30);
-  if (PKG) await term('25-cli-macos-pkg', 'opsis package munkitools.pkg', run(['package', 'munkitools.pkg']), 'What will this installer do?', 'macOS .pkg: install scripts and what they do, payload, xar checksum and RSA signature verified — here Munki 7.3', 30);
-  if (AU3) await term('26-cli-autoit', 'opsis decode WhyNotWin11.exe', run(['decode', 'WhyNotWin11.exe']), 'A compiled AutoIt script, decompiled', 'EA05 · EA06 · .a3x: decrypted, decompressed, every token turned back into source; FileInstall files, DLL calls, URLs — here WhyNotWin11', 30);
-  if (BUN) await term('27-cli-bun', 'opsis decode opencode.exe', run(['decode', 'opencode.exe']), 'What does this executable carry?', 'Bun --compile (1.0 → 1.4), pkg, nexe, Node.js SEA, .NET single-file, AutoIt, Inno Setup, Burn… unpacked and checked — here opencode', 30);
-  await term('28-cli-sigma', 'opsis sigma sysmon.xml --file rules --examples 0', run(['sigma', 'sysmon.xml', '--file', 'rules', '--examples', '0']), 'Hunt through logs with Sigma rules', 'SigmaHQ rules and pySigma pipelines, offline: EVTX, Sysmon, auditd, CloudTrail, Okta, Zeek, web and proxy logs… — what cannot be evaluated is said', 30);
-  await term('29-cli-sigma-alert', 'opsis sigma sysmon.xml --file rules/powershell_encoded.yml --examples 1', run(['sigma', 'sysmon.xml', '--file', 'rules/powershell_encoded.yml', '--examples', '1']), 'Every alert with the event behind it', 'The fields the rule reads come first · ATT&CK technique, rule file and record named · windash, base64 and every Sigma modifier evaluated', 30);
-  await term('16-cli-signature', 'opsis signature libtermux.so Java_com_termux_terminal_JNI_createSubprocess', run(['signature', 'libtermux.so', 'Java_com_termux_terminal_JNI_createSubprocess']), 'Unique byte signatures', 'IDA, x64dbg, C and YARA forms — found again in the next version');
+  await term('08-cli-open', 'opsis libtermux.so', () => run(['libtermux.so']), 'One command to start', 'Identity, architecture, protections and the next steps', 34);
+  await term('09-cli-call-args', 'opsis call_args libtermux.so __open_2', () => run(['call_args', 'libtermux.so', '__open_2']), 'What does each call receive?', 'call_args reads the arguments at every call site');
+  await term('10-cli-cpu-guess', 'opsis cpu_guess dump.bin', () => run(['cpu_guess', 'dump.bin']), 'Raw firmware? Find the CPU', 'cpu_guess: 25 architectures, statistically checked');
+  await term('11-cli-mcp', 'claude mcp add opsis -- opsis mcp', `Added stdio MCP server opsis with command: opsis mcp\n\n> Ask your AI: "Open termux.apk, find the native methods and explain createSubprocess"\n\nopsis · open → android view=jni → decompile → call_args\n  · ${NT} tools, ${NC} in the default profile + find_tools / call_tool\n  · every result carries an evidence id (ev_…) the AI can re-read\n  · nothing runs, nothing leaves your machine without permission`, 'Built for AI agents (MCP)', 'Claude Code, Cursor, VS Code, Codex, Windsurf…');
+  await term('15-cli-transform', 'opsis transform blob.txt "base64 | xor 0x5a | zlib"', () => run(['transform', 'blob.txt', 'base64 | xor 0x5a | zlib']), 'CyberChef-style decoding chains', 'Base64, XOR, RC4, AES, ChaCha20, 20 decompressors — or just “auto”');
+  await term('17-cli-verify-signature', 'opsis verify_signature termux.apk', () => run(['verify_signature', 'termux.apk']), 'Signed — and still intact?', 'Authenticode · Windows catalogs · Apple code signing · APK v1–v3.1 with verity · JAR · kernel modules — verified offline', 30);
+  await term('18-cli-sbom', 'opsis sbom rollup.node', () => run(['sbom', 'rollup.node']), 'What is inside? A software bill of materials', 'Rust crates, Go modules, Maven, npm, native libraries, whole systems → CycloneDX 1.5 · SPDX 2.3 · OSV.dev · KEV · EPSS', 28);
+  await term('19-cli-explain', 'opsis explain loader.ps1', () => run(['explain', 'loader.ps1']), 'Explained in plain words', 'What it is, who signed it, what it can do, who it talks to — and how much attention it deserves', 30);
+  await term('20-cli-syscalls', 'opsis syscalls esbuild', () => run(['syscalls', 'esbuild', '--limit', '18']), 'Direct system calls, named', 'Linux on 9 processors and macOS, from the official kernel tables · ptrace, module loading, fileless execution flagged', 30);
+  await term('21-cli-hooks', 'opsis hooks libtermux.so --at Java_com_termux_terminal_JNI_createSubprocess', () => run(['hooks', 'libtermux.so', '--at', 'Java_com_termux_terminal_JNI_createSubprocess']), 'Ready-to-run observation scripts', 'Frida (native and Java), GDB and LLDB: arguments and return value at every call', 30);
+  if (IMAGE) await term('22-cli-sbom-system', 'opsis sbom debian-12.1.tar --vulns --limit 3', () => run(['sbom', 'debian-12.1.tar', '--vulns', 'true', '--limit', '3'], { OPSIS_ALLOW_NETWORK: '1' }), 'A whole system, its exploited flaws first', 'Container images, .deb/.rpm/.apk, folders · OSV by distribution · CISA KEV · FIRST EPSS · nothing counted twice', 30);
+  await term('23-cli-pcap-tls', 'opsis pcap hellos.pcap --view tls --group', () => run(['pcap', 'hellos.pcap', '--view', 'tls', '--group', 'true']), 'Who is talking? TLS fingerprints', 'JA4 · JA3 · JA3S · QUIC Initial packets decrypted (RFC 9001) — here Edge, curl and Node.js, recorded locally', 30);
+  if (OVMF) await term('24-cli-uefi-secure-boot', 'opsis uefi OVMF_VARS.ms.fd', () => run(['uefi', 'OVMF_VARS.ms.fd']), 'Secure Boot keys, read from the firmware', 'EDK2 variable stores · PK, KEK, db, dbx with their certificates and revoked hashes — here Debian\'s OVMF', 30);
+  if (PKG) await term('25-cli-macos-pkg', 'opsis package munkitools.pkg', () => run(['package', 'munkitools.pkg']), 'What will this installer do?', 'macOS .pkg: install scripts and what they do, payload, xar checksum and RSA signature verified — here Munki 7.3', 30);
+  if (AU3) await term('26-cli-autoit', 'opsis decode WhyNotWin11.exe', () => run(['decode', 'WhyNotWin11.exe']), 'A compiled AutoIt script, decompiled', 'EA05 · EA06 · .a3x: decrypted, decompressed, every token turned back into source; FileInstall files, DLL calls, URLs — here WhyNotWin11', 30);
+  if (BUN) await term('27-cli-bun', 'opsis decode opencode.exe', () => run(['decode', 'opencode.exe']), 'What does this executable carry?', 'Bun --compile (1.0 → 1.4), pkg, nexe, Node.js SEA, .NET single-file, AutoIt, Inno Setup, Burn… unpacked and checked — here opencode', 30);
+  await term('28-cli-sigma', 'opsis sigma sysmon.xml --file rules --examples 0', () => run(['sigma', 'sysmon.xml', '--file', 'rules', '--examples', '0']), 'Hunt through logs with Sigma rules', 'SigmaHQ rules and pySigma pipelines, offline: EVTX, Sysmon, auditd, CloudTrail, Okta, Zeek, web and proxy logs… — what cannot be evaluated is said', 30);
+  await term('29-cli-sigma-alert', 'opsis sigma sysmon.xml --file rules/powershell_encoded.yml --examples 1', () => run(['sigma', 'sysmon.xml', '--file', 'rules/powershell_encoded.yml', '--examples', '1']), 'Every alert with the event behind it', 'The fields the rule reads come first · ATT&CK technique, rule file and record named · windash, base64 and every Sigma modifier evaluated', 30);
+  await term('16-cli-signature', 'opsis signature libtermux.so Java_com_termux_terminal_JNI_createSubprocess', () => run(['signature', 'libtermux.so', 'Java_com_termux_terminal_JNI_createSubprocess']), 'Unique byte signatures', 'IDA, x64dbg, C and YARA forms — found again in the next version');
 
   // ---------- APNG animation (README) ----------
   function crc32(b: Buffer) { let c2 = ~0; for (const x of b) { c2 ^= x; for (let k = 0; k < 8; k++) c2 = (c2 >>> 1) ^ (0xedb88320 & -(c2 & 1)); } return ~c2 >>> 0; }
@@ -299,14 +307,19 @@ if (!flag('no-stills')) {
     parts.push(chunk('IEND', Buffer.alloc(0)));
     return Buffer.concat(parts);
   };
-  const pick = ['02-pseudo-c', '01-android', '05-rust', '12-yara-gen', '13-deobfuscate', '19-cli-explain', '03-graph', '23-cli-pcap-tls', '09-cli-call-args', '07-tools'];
-  const frames = pick.map((n) => readPng(shots.find((s) => s.name === n)!.small));
-  writeFileSync(join(OUT, 'demo.png'), apng(frames, 2600));
-  console.log('animation demo.png', frames.length, 'images');
+  if (!only) {
+    const pick = ['02-pseudo-c', '01-android', '05-rust', '12-yara-gen', '13-deobfuscate', '19-cli-explain', '03-graph', '23-cli-pcap-tls', '09-cli-call-args', '07-tools'];
+    const frames = pick.map((n) => readPng(shots.find((s) => s.name === n)!.small));
+    writeFileSync(join(OUT, 'demo.png'), apng(frames, 2600));
+    console.log('animation demo.png', frames.length, 'images');
+  }
 }
 
+// Image shown when the project is shared, drawn from the banner (before the film, whose pointer stays on every later page)
+if (!flag('no-stills') && wanted('social-preview')) console.log('social-preview.png', Math.round(await socialPreview(c, join(OUT, 'social-preview.png')) / 1024), 'KiB');
+
 // ---------- Video: a real usage session ----------
-if (!flag('no-video')) {
+if (!flag('no-video') && !only) {
   await viewport(VW, VH);
   await c.send('Page.navigate', { url: url.replace(/#.*$/, '') + '#' + (url.split('#')[1] ?? '') }); await sleep(2500);
   await ev(`(async () => { if (document.documentElement.dataset.theme !== 'dark') window.opsis.theme(); return true; })()`); await sleep(400);
@@ -453,7 +466,7 @@ if (!flag('no-video')) {
     await ev(`(() => { document.getElementById('o').textContent = ''; return true; })()`);
   }
   await H_.caption('And for your AI agents (MCP)', 'Claude Code, Cursor, VS Code, Codex, Windsurf…');
-  await typeCmd('claude mcp add opsis -- npx -y github:isneoz1/opsis mcp', `Added stdio MCP server opsis with command: npx -y github:isneoz1/opsis mcp\n\n  · ${NT} tools, ${NC} in the default profile + find_tools / call_tool\n  · every result carries an evidence id (ev_…) the AI can re-read\n  · nothing runs, nothing leaves your machine without permission`, 10);
+  await typeCmd('claude mcp add opsis -- opsis mcp', `Added stdio MCP server opsis with command: opsis mcp\n\n  · ${NT} tools, ${NC} in the default profile + find_tools / call_tool\n  · every result carries an evidence id (ev_…) the AI can re-read\n  · nothing runs, nothing leaves your machine without permission`, 10);
   await sleep(2600);
   await H_.caption('');
   // 10. End
@@ -526,8 +539,6 @@ if (!flag('no-video')) {
   srv.close();
 }
 
-// Image shown when the project is shared, drawn from the banner
-if (!flag('no-stills')) console.log('social-preview.png', Math.round(await socialPreview(c, join(OUT, 'social-preview.png')) / 1024), 'KiB');
 await c.send('Browser.close').catch(() => undefined);
 c.close(); br.kill(); ui.kill();
 if (process.env.OPSIS_MEDIA_KEEP) console.log('working folder kept:', TMP);

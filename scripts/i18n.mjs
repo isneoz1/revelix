@@ -47,7 +47,7 @@ node bin/opsis.mjs ui              # ${t.c_ui}
 
 <div${rtl}>
 
-${t.global} \`npm install -g github:isneoz1/opsis\`
+${t.global} \`npm install -g https://github.com/isneoz1/opsis/releases/latest/download/opsis.tgz\`
 
 ## ${t.h_ai}
 

@@ -41,8 +41,8 @@ export function features(p: Program, an: Analysis, list = an.list.filter((f) => 
         }
         i.free(); d.free();
       } else {
-        const ctx = sl!.context({ ...p.context, ...(an.isThumb(f.addr) ? { TMode: 1 } : {}) }), fetch = (x: bigint, n: number) => { const o = p.toOff(x); return o < 0 ? null : p.read(o, n); };
-        for (let a = b.start, g = 0; a < b.end && g < 50_000; g++) { try { const i = sl!.disasm(p.va(a), fetch, ctx); mn.push(i.mnemonic); toks.push(`${i.mnemonic} ${i.body.replace(/(?:0x)?[0-9a-f]{4,}\b/gi, 'A').replace(/\b(sub|FUN|LAB)_\w+/g, 'A')}`); a += i.len; } catch { break; } }
+        const ctx = sl!.context({ ...p.context, ...(an.isThumb(f.addr) ? { TMode: 1 } : {}) });
+        for (let a = b.start, g = 0; a < b.end && g < 50_000; g++) { try { const i = sl!.disasm(p.va(a), p.fetch, ctx); mn.push(i.mnemonic); toks.push(`${i.mnemonic} ${i.body.replace(/(?:0x)?[0-9a-f]{4,}\b/gi, 'A').replace(/\b(sub|FUN|LAB)_\w+/g, 'A')}`); a += i.len; } catch { break; } }
       }
       toks.push('|');
     }

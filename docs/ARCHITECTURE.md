@@ -10,7 +10,7 @@ flowchart LR
     UI["Web UI<br/>(local, token)"]
   end
   subgraph Core["Core"]
-    REG["Registry<br/>137 tools · schemas · validation"]
+    REG["Registry<br/>138 tools · schemas · validation"]
     SES["Session<br/>targets · policy · slots cache"]
     DB[("Knowledge base<br/>SQLite: notes, evidence,<br/>questions, signatures")]
   end
@@ -65,8 +65,12 @@ A tool is one object in `src/tools/def-*.ts`:
 1. **Loading** (`src/native/program.ts`, `loaders.ts`, `objects.ts`): PE, ELF, Mach-O (fat), COFF objects and archives, raw images, firmware maps. Imports, exports, relocations, PLT stubs, symbols.
 2. **Debug information** (`debuginfo.ts`, `pdb.ts`, `dwarf.ts`, `go.ts`, `linkmap.ts`): PDB, DWARF 2–5, dSYM, Go pclntab, MiniDebugInfo, linker map files.
 3. **Analysis** (`analyze.ts`): function discovery from entry points, symbols, exception tables and prologues; a fast x86/x64 decoder (`x86.ts`) and an ARM64 decoder; every other processor goes through SLEIGH p-code with constant propagation. Jump tables, tail calls, no-return functions, position-independent i386 code (`pic32.ts`), cross-references.
-4. **Decompilation** (`decompile.ts`, `src/engines/ghidra/`): the Ghidra decompiler compiled to WebAssembly runs in a pool of worker threads. Opsis sends it a state document (`state.ts`): functions, prototypes from the API database (`apidb.ts`: Win32, libc, JNI…), typed data, strings, jump tables, user annotations. The C output is post-processed (names, string literals, Objective-C syntax).
-5. **Rust** (`src/rust/`): the C output is parsed (`cparse.ts`) and rewritten as Rust (`emit.ts`, `control.ts`) with structures inferred from field accesses, panics rebuilt from their locations, then checked against the binary (`verify.ts`: calls, literals, positions, flow).
+4. **Processor descriptions** (`src/engines/sleigh/`): the SLEIGH files stay as published; `fix*.ts` corrects them when they are read, once for the instruction decoder and once for the decompiler's grammar (a test records the digest of every corrected grammar, `FIXES`), adds the instruction sets of the makers as language variants, and gives the assembler's syntax.
+5. **Decompilation** (`decompile.ts`, `src/engines/ghidra/`): the Ghidra decompiler compiled to WebAssembly runs in a pool of worker threads. Opsis sends it a state document (`state.ts`): functions, prototypes from the API database (`apidb.ts`: Win32, libc, JNI…), typed data, strings, jump tables, user annotations. The C output is post-processed (names, string literals, Objective-C syntax).
+   What the engine cannot know comes from Opsis: prototypes known by rule (`rtproto.ts`: C mathematics library, compiler routines, C++ runtime), the exact place of each argument (`storage.ts`), the convention of each 32-bit x86 function (`conv32.ts`), helpers and shared pieces of code written in place of their calls (`inline.ts`).
+6. **Hardware** (`hardware.ts`, `consts.ts`, `chips.ts`): constants are followed through every function to the addresses it reads and writes; the chip is recognized from them and its registers named (`engines/chips/chips.br`, or a CMSIS-SVD file).
+7. **Emulation** (`src/dynamic/`): one function at a time, with the calling convention of its platform (`convention.ts`, `floats.ts`), exact floating point (`softfp.ts`, `fpu.ts`, `x87.ts`), vector units by processor, the C library (`libc.ts`) and the start-up code it needs (`startup.ts`).
+8. **Rust** (`src/rust/`): the C output is parsed (`cparse.ts`) and rewritten as Rust (`emit.ts`, `control.ts`) with structures inferred from field accesses, panics rebuilt from their locations, then checked against the binary (`verify.ts`: calls, literals, positions, flow).
 
 ## Managed and bytecode
 
@@ -92,7 +96,7 @@ Nothing is dropped in silence. Every directory walk of an image counts what it l
 |---|---|
 | `bin/` | `opsis` launcher (`revelix` and `rea2` kept as aliases) |
 | `src/core/` | registry, schemas, session, database, rendering, settings |
-| `src/tools/` | the 137 tool definitions |
+| `src/tools/` | the 138 tool definitions |
 | `src/native/` | binary loading, analysis, decompiler front end, types, symbols; fuzzy hashes (ssdeep, TLSH), byte signatures, transforms, IOC extraction, script deobfuscation, key recovery; code signatures and Windows catalogs (`codesign.ts`); software inventories of files, archives, container images and whole systems, with vulnerability lookup and prioritization (`sbom.ts`); direct system calls (`syscalls.ts`, with `syscalltab.ts` generated from the kernels' tables by `scripts/gen-syscalls.mjs`) |
 | `src/engines/` | Ghidra WebAssembly host and SLEIGH |
 | `src/rust/` | Rust translation and verification |

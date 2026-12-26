@@ -1,11 +1,16 @@
 // Builds dist/: self-contained JavaScript package (no compilation at run time) + web interface.
-import { build } from 'esbuild';
 import { cpSync, existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const dist = join(root, 'dist');
+const { build } = await import('esbuild').catch((e) => {
+  if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e;
+  // npm leaves the development dependencies out of a repository it installs globally: the released package is already built
+  console.error(process.env.npm_config_global === 'true' ? 'Opsis: npm cannot build a repository during a global installation. Install the released package, already built:\n  npm install -g https://github.com/isneoz1/opsis/releases/latest/download/opsis.tgz' : 'Opsis: esbuild is missing. Run “npm install” in this folder first.');
+  process.exit(1);
+});
 rmSync(dist, { recursive: true, force: true });
 
 const r = await build({

@@ -11,7 +11,7 @@
 
 Dịch ngược, khám phá và giải thích mọi tệp nhị phân — mã gốc, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware và hơn 300 định dạng tệp — chỉ với một bộ máy, cung cấp dưới dạng máy chủ MCP, dòng lệnh và giao diện web. Mọi thứ chạy cục bộ.
 
-Được tạo và duy trì bởi [NeoZ](https://github.com/isneoz1) · miễn phí và mã nguồn mở (MIT) · phiên bản 3.0.0 · 137 công cụ
+Được tạo và duy trì bởi [NeoZ](https://github.com/isneoz1) · miễn phí và mã nguồn mở (MIT) · phiên bản 3.1.0 · 138 công cụ
 
 > Trang này là bản dịch được thực hiện với sự hỗ trợ của AI: README tiếng Anh là bản gốc tham chiếu và mọi góp ý chỉnh sửa đều được hoan nghênh. Giao diện và kết quả của các công cụ Opsis bằng tiếng Anh.
 
@@ -31,7 +31,7 @@ node bin/opsis.mjs ui              # giao diện web cục bộ
 
 <div>
 
-Lệnh toàn cục: `npm install -g github:isneoz1/opsis`
+Lệnh toàn cục: `npm install -g https://github.com/isneoz1/opsis/releases/latest/download/opsis.tgz`
 
 ## Dùng cùng AI của bạn (MCP)
 
@@ -48,7 +48,7 @@ Hoạt động với Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gem
 
 ## Những gì nó làm
 
-- **Mã gốc**: PE, ELF, Mach-O và 180 biến thể bộ xử lý; giả mã C từ trình dịch ngược Ghidra biên dịch sang WebAssembly, giả lập, Z3, vá lỗi.
+- **Mã gốc**: PE, ELF, Mach-O và 235 biến thể bộ xử lý; giả mã C từ trình dịch ngược Ghidra biên dịch sang WebAssembly, giả lập, Z3, vá lỗi.
 - **Mã được quản lý và bytecode**: Rust, .NET (trình dịch ngược C#), Java và Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang.
 - **Ứng dụng được đóng gói**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (đã dịch ngược), AutoHotkey, PS2EXE; trình cài đặt Inno Setup và WiX Burn.
 - **Firmware và hệ thống tệp**: UEFI và Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, ảnh Android — được giải nén đệ quy.

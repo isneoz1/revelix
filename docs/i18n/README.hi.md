@@ -11,7 +11,7 @@
 
 किसी भी बाइनरी को डीकंपाइल करें, खोजें और समझाएँ — नेटिव कोड, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, फ़र्मवेयर और 300 से अधिक फ़ाइल फ़ॉर्मैट — एक ही इंजन से, जो MCP सर्वर, कमांड लाइन और वेब इंटरफ़ेस के रूप में उपलब्ध है। सब कुछ स्थानीय रूप से चलता है।
 
-[NeoZ](https://github.com/isneoz1) द्वारा बनाया और संभाला गया · मुफ़्त और ओपन सोर्स (MIT) · संस्करण 3.0.0 · 137 टूल
+[NeoZ](https://github.com/isneoz1) द्वारा बनाया और संभाला गया · मुफ़्त और ओपन सोर्स (MIT) · संस्करण 3.1.0 · 138 टूल
 
 > यह पृष्ठ एआई की मदद से किया गया अनुवाद है: अंग्रेज़ी README ही आधिकारिक है और सुधारों का स्वागत है। Opsis का इंटरफ़ेस और टूल का आउटपुट अंग्रेज़ी में है।
 
@@ -31,7 +31,7 @@ node bin/opsis.mjs ui              # स्थानीय वेब इंट�
 
 <div>
 
-ग्लोबल कमांड: `npm install -g github:isneoz1/opsis`
+ग्लोबल कमांड: `npm install -g https://github.com/isneoz1/opsis/releases/latest/download/opsis.tgz`
 
 ## अपने एआई के साथ इस्तेमाल करें (MCP)
 
@@ -48,7 +48,7 @@ opsis setup claude --write     # उसे लिख देता है (एक
 
 ## यह क्या करता है
 
-- **नेटिव कोड**: PE, ELF, Mach-O और 180 प्रोसेसर प्रकार; WebAssembly में कंपाइल किए गए Ghidra डीकंपाइलर से स्यूडो-C, इम्यूलेशन, Z3, पैचिंग।
+- **नेटिव कोड**: PE, ELF, Mach-O और 235 प्रोसेसर प्रकार; WebAssembly में कंपाइल किए गए Ghidra डीकंपाइलर से स्यूडो-C, इम्यूलेशन, Z3, पैचिंग।
 - **मैनेज्ड कोड और बाइटकोड**: Rust, .NET (C# डीकंपाइलर), Java और Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang।
 - **पैक किए गए ऐप्लिकेशन**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (डीकंपाइल किया हुआ), AutoHotkey, PS2EXE; Inno Setup और WiX Burn इंस्टॉलर।
 - **फ़र्मवेयर और फ़ाइल सिस्टम**: UEFI और Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, Android इमेज — परत-दर-परत निकाले जाते हैं।

@@ -58,7 +58,7 @@ function instruction(x: Target, at: number): any {
     });
     i.free(); d.free(); fac.free();
   } else {
-    const s = Sleigh.get(p.arch.lang), ctx = s.context({ ...p.context, ...(an.isThumb(f?.addr ?? at) ? { TMode: 1 } : {}) }), l = s.lift(p.va(at), (a, n) => { const o = p.toOff(a); return o < 0 ? null : p.read(o, n); }, an.contexts?.get(at, ctx) ?? ctx), rd = new Set<string>(), wr = new Set<string>();
+    const s = Sleigh.get(p.arch.lang), ctx = s.context({ ...p.context, ...(an.isThumb(f?.addr ?? at) ? { TMode: 1 } : {}) }), l = s.lift(p.va(at), p.fetch, an.contexts?.get(at, ctx) ?? ctx), rd = new Set<string>(), wr = new Set<string>();
     for (const o of l.ops) { for (const v of o.in) { const n = s.regName(v); if (n) rd.add(n); } if (o.out) { const n = s.regName(o.out); if (n) wr.add(n); } }
     Object.assign(out, { registers_read: [...rd], registers_written: [...wr], memory: { reads: l.ops.filter((o) => o.op === OP.LOAD).length, writes: l.ops.filter((o) => o.op === OP.STORE).length }, delay_slot: l.delay || undefined });
   }

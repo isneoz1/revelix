@@ -57,7 +57,7 @@ test('website: a live site, from its address to its original sources', async () 
   assert.equal(o.address, `${base}/home`); assert.equal(o.title, 'The shop & more'); assert.deepEqual(o.redirects.map((s: string) => s.split(' ')[0]), ['302', '200']);
   assert.match(JSON.stringify(o.technologies), /WordPress 6\.4\.2/); assert.match(JSON.stringify(o.technologies), /Nginx 1\.25\.3/); assert.match(JSON.stringify(o.technologies), /PHP 8\.2\.1/);
   const files = (await data('website', { view: 'resources' })).map((r: any) => r.address);
-  // Redirect, compressed answers, chunks named by the webpack function, module, imported style, service worker, licences, map
+  // Redirect, compressed answers, chunks named by the webpack function, module, imported style, service worker, licenses, map
   for (const f of ['/home', '/assets/app.1a2b3c4d.js', '/assets/app.1a2b3c4d.js.map', '/assets/app.1a2b3c4d.js.LICENSE.txt', '/assets/chunk-cart.9f8e7d6c.js', '/assets/chunk-42.0a1b2c3d.js', '/assets/engine.wasm', '/assets/site.css', '/assets/more.css', '/sw.js', '/site.webmanifest', '/robots.txt', '/sitemap.xml', '/.well-known/security.txt']) assert.ok(files.includes(f), `${f} missing: ${files.join(' ')}`);
   assert.ok(!files.includes('/private/secret'), 'a page that nobody asked for');
   const api = await data('website', { view: 'api' }), calls = api.in_the_code.map((q: any) => `${q.method} ${q.url}`);

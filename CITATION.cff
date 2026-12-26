@@ -8,7 +8,7 @@ authors:
 repository-code: "https://github.com/isneoz1/opsis"
 url: "https://isneoz1.github.io/opsis/"
 abstract: >-
-  Opsis decompiles, explores and explains binaries (native code for 180
+  Opsis decompiles, explores and explains binaries (native code for 235
   processors through an embedded Ghidra decompiler, Rust, .NET, Java/Android,
   iOS, Python, WebAssembly, Go, firmware and 300+ file formats) from a single
   TypeScript engine, served as an MCP server for AI agents, a command line and a
@@ -23,5 +23,5 @@ keywords:
   - model context protocol
   - software bill of materials
 license: MIT
-version: 3.0.0
-date-released: "2026-12-15"
+version: 3.1.0
+date-released: "2026-12-26"

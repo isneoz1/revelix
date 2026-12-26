@@ -51,7 +51,7 @@ function inspect(x: Target, a: any): any {
   const L = (l: any[]) => { const s = f ? l.filter((o) => f.test(Object.values(o).join(' '))) : l; const { items, more } = page(s, a); return { data: items.length ? items : 'no item', limits: more }; };
   switch (a.view) {
     case 'overview': {
-      const d: any = { format: p.format, architecture: p.arch.display, language: p.arch.lang, compiler: p.arch.compiler, system: p.os, base: p.fmt(p.imageBase), entry: p.entry !== undefined ? p.fmt(p.entry) : '', sections: p.segs.length, imports: p.imports.length, exports: p.exports.length };
+      const d: any = { format: p.format, architecture: p.arch.display, language: p.arch.lang, compiler: p.arch.compiler, system: p.os, base: p.fmt(p.imageBase), entry: p.entry !== undefined ? p.fmt(p.entry) : '', sections: p.segs.length, imports: p.imports.length, exports: p.exports.length, ...(p.execTable ? { instruction_table: `${p.execTable.words.length} instructions at ${p.fmt(p.execTable.at)}, each executed from several places by a 16-bit one (nds.exec.it); found by the ${p.execTable.from}` } : {}), ...(p.loadWarnings?.length ? { loading: p.loadWarnings } : {}) };
       if (p.pe) Object.assign(d, { compile: new Date(p.pe.timestamp * 1000).toISOString(), subsystem: p.pe.subsystem, linker: p.pe.linker, imphash: p.pe.imphash, authentihash: authentihash(p.file, p.pe), checksum: `${hex(p.pe.checksum)}${p.pe.checksum ? (peChecksum(p.file) === p.pe.checksum ? ' (valid)' : ` (computed ${hex(peChecksum(p.file))})`) : ''}`, pdb: p.pe.pdb ? `${p.pe.pdb.path} {${p.pe.pdb.guid}} age ${p.pe.pdb.age}` : '', overlay: p.pe.overlay ? `${plural(p.pe.overlay.size, 'byte')} at ${hex(p.pe.overlay.off)}` : '', warnings: p.pe.warnings });
       if (p.elf) Object.assign(d, { elf_type: p.elf.typeName, abi: p.elf.osabi, interpreter: p.elf.interp, soname: p.elf.soname, build_id: p.elf.buildId, needs: p.elf.needed, compilers: p.elf.comment, symbols: p.elf.stripped ? 'stripped' : p.elf.symbols.length, warnings: p.elf.warnings });
       if (p.macho) Object.assign(d, { macho_type: p.macho.fileType, platform: `${p.macho.platform} ≥ ${p.macho.minos} (SDK ${p.macho.sdk})`, uuid: p.macho.uuid, libraries: p.macho.dylibs.length, objc_classes: p.macho.objc.classes.length, swift: p.macho.swift, options: p.macho.flags, warnings: p.macho.warnings });
@@ -118,7 +118,7 @@ export const nativeTools: Tool[] = [
     name: 'function', group: 'native', title: 'Function overview', core: true, desc: 'Everything about a function: pseudo-C, callers, callees, strings, metrics.', input: { target: TARGET, func: t.req('name or address', { alias: ['address', 'name'] }), code: t.bool('include the pseudo-C', { def: true }) },
     run: async (a, c) => {
       const x = c.target(), an = x.analysis, f = x.func(a.func), p = x.program;
-      const d: any = { ...row(x, an, f), source: f.source, no_return: f.noreturn, callers: cutList([...new Set(an.callers(f.addr).map((r) => an.containing(r.from)).filter(Boolean))].map((g) => `${an.display(g!)} ${p.fmt(g!.addr)}`), 100), callees: cutList([...new Set(f.calls.map((k) => k.target))].map((k) => `${an.nameOf(k)} ${p.fmt(k)}`), 100), switches: f.jumpTables.map((j) => `${p.fmt(j.at)} → ${new Set(j.targets).size} cases`), unresolved: f.unresolved.map((k) => p.fmt(k)) };
+      const d: any = { ...row(x, an, f), aliases: x.isNative && p.aliases(f.addr).length ? cutList(p.aliases(f.addr), 20) : undefined, source: f.source, no_return: f.noreturn, callers: cutList([...new Set(an.callers(f.addr).map((r) => an.containing(r.from)).filter(Boolean))].map((g) => `${an.display(g!)} ${p.fmt(g!.addr)}`), 100), callees: cutList([...new Set(f.calls.map((k) => k.target))].map((k) => `${an.nameOf(k)} ${p.fmt(k)}`), 100), switches: f.jumpTables.map((j) => `${p.fmt(j.at)} → ${new Set(j.targets).size} cases`), unresolved: f.unresolved.map((k) => p.fmt(k)) };
       let text = '';
       if (a.code && !f.isImport) { try { const r = await x.decompiler.decompile(f.addr, { signal: c.signal }); d.signature = r.signature; d.strings = r.strings.map((s) => cutText(s.text, 120)); d.warnings = r.warnings; text = r.c; } catch (e: any) { d.decompilation = e.message; } }
       const { render } = await import('../core/render.ts');
@@ -126,7 +126,7 @@ export const nativeTools: Tool[] = [
     },
   },
   {
-    name: 'decompile', group: 'native', title: 'Decompile', core: true, desc: 'Pseudo-C (embedded Ghidra engine, 180 processors) of one or more native functions, with each line\'s address if needed.', input: { target: TARGET, func: t.strs('names or addresses', { req: true, alias: ['address', 'name', 'functions'] }), addresses: t.bool('show each line\'s address', { def: false }), timeout: t.int('seconds per function', { def: 60 }) },
+    name: 'decompile', group: 'native', title: 'Decompile', core: true, desc: 'Pseudo-C (embedded Ghidra engine, 235 processors) of one or more native functions, with each line\'s address if needed.', input: { target: TARGET, func: t.strs('names or addresses', { req: true, alias: ['address', 'name', 'functions'] }), addresses: t.bool('show each line\'s address', { def: false }), timeout: t.int('seconds per function', { def: 60 }) },
     run: async (a, c) => {
       const x = c.target(), out: string[] = [], limits = new Set<string>();
       for (const q of a.func) {
@@ -158,7 +158,7 @@ export const nativeTools: Tool[] = [
     },
   },
   {
-    name: 'disassemble', group: 'native', title: 'Disassemble', core: true, desc: 'Assembly of a function or an address (180 processors), with names, strings and your comments next to the instructions.', input: { target: TARGET, at: t.req('function or address', { alias: ['func', 'address'] }), count: t.int('instructions (otherwise the whole function)'), bytes: t.bool('show the bytes', { def: false }), syntax: t.oneOf(['intel', 'nasm', 'masm', 'gas'], 'x86 syntax', { def: 'intel' }) },
+    name: 'disassemble', group: 'native', title: 'Disassemble', core: true, desc: 'Assembly of a function or an address (235 processors), with names, strings and your comments next to the instructions.', input: { target: TARGET, at: t.req('function or address', { alias: ['func', 'address'] }), count: t.int('instructions (otherwise the whole function)'), bytes: t.bool('show the bytes', { def: false }), syntax: t.oneOf(['intel', 'nasm', 'masm', 'gas'], 'x86 syntax', { def: 'intel' }) },
     run: (a, c) => {
       const x = c.target(), p = x.program, an = x.analysis, at = x.addr(a.at), f = an.funcs.get(at);
       if (a.count || !f) return { text: formatAsm(p, withComments(c, x, disassemble(p, an, at, { count: a.count ?? 60, syntax: a.syntax, thumb: an.isThumb(an.containing(at)?.addr ?? at) })), a.bytes) };

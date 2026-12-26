@@ -11,7 +11,7 @@
 
 ดีคอมไพล์ สำรวจ และอธิบายไฟล์ไบนารีได้ทุกชนิด — โค้ดเนทีฟ, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, เฟิร์มแวร์ และรูปแบบไฟล์กว่า 300 แบบ — ด้วยเอนจินเดียว ให้บริการในรูปเซิร์ฟเวอร์ MCP, บรรทัดคำสั่ง และเว็บอินเทอร์เฟซ ทุกอย่างทำงานบนเครื่องของคุณเอง
 
-สร้างและดูแลโดย [NeoZ](https://github.com/isneoz1) · ฟรีและเป็นโอเพนซอร์ส (MIT) · เวอร์ชัน 3.0.0 · 137 เครื่องมือ
+สร้างและดูแลโดย [NeoZ](https://github.com/isneoz1) · ฟรีและเป็นโอเพนซอร์ส (MIT) · เวอร์ชัน 3.1.0 · 138 เครื่องมือ
 
 > หน้านี้เป็นคำแปลที่ทำด้วยความช่วยเหลือของ AI: README ภาษาอังกฤษคือฉบับอ้างอิง และยินดีรับการแก้ไข อินเทอร์เฟซและผลลัพธ์ของเครื่องมือ Opsis เป็นภาษาอังกฤษ
 
@@ -31,7 +31,7 @@ node bin/opsis.mjs ui              # เว็บอินเทอร์เฟ�
 
 <div>
 
-คำสั่งแบบส่วนกลาง: `npm install -g github:isneoz1/opsis`
+คำสั่งแบบส่วนกลาง: `npm install -g https://github.com/isneoz1/opsis/releases/latest/download/opsis.tgz`
 
 ## ใช้ร่วมกับ AI ของคุณ (MCP)
 
@@ -48,7 +48,7 @@ opsis setup claude --write     # เขียนการตั้งค่า (
 
 ## ทำอะไรได้บ้าง
 
-- **โค้ดเนทีฟ**: PE, ELF, Mach-O และโปรเซสเซอร์ 180 แบบ; ซูโดซีจากดีคอมไพเลอร์ Ghidra ที่คอมไพล์เป็น WebAssembly, การจำลอง, Z3, การแพตช์
+- **โค้ดเนทีฟ**: PE, ELF, Mach-O และโปรเซสเซอร์ 235 แบบ; ซูโดซีจากดีคอมไพเลอร์ Ghidra ที่คอมไพล์เป็น WebAssembly, การจำลอง, Z3, การแพตช์
 - **โค้ดแบบจัดการและไบต์โค้ด**: Rust, .NET (ดีคอมไพเลอร์ C#), Java และ Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang
 - **แอปพลิเคชันที่ถูกแพ็ก**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (ดีคอมไพล์แล้ว), AutoHotkey, PS2EXE; ตัวติดตั้ง Inno Setup และ WiX Burn
 - **เฟิร์มแวร์และระบบไฟล์**: UEFI และ Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, อิมเมจ Android — แตกไฟล์แบบเรียกซ้ำ

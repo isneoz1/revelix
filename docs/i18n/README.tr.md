@@ -11,7 +11,7 @@
 
 Her türlü ikili dosyayı derlemeden geri çevirin, inceleyin ve açıklayın — yerel kod, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, ürün yazılımı ve 300'den fazla dosya biçimi — tek bir motorla; MCP sunucusu, komut satırı ve web arayüzü olarak sunulur. Her şey yerelde çalışır.
 
-[NeoZ](https://github.com/isneoz1) tarafından oluşturuldu ve sürdürülüyor · özgür ve açık kaynak (MIT) · sürüm 3.0.0 · 137 araç
+[NeoZ](https://github.com/isneoz1) tarafından oluşturuldu ve sürdürülüyor · özgür ve açık kaynak (MIT) · sürüm 3.1.0 · 138 araç
 
 > Bu sayfa yapay zekâ yardımıyla yapılmış bir çeviridir: esas alınan metin İngilizce README'dir, düzeltmeler memnuniyetle karşılanır. Opsis'in arayüzü ve araç çıktıları İngilizcedir.
 
@@ -31,7 +31,7 @@ node bin/opsis.mjs ui              # yerel web arayüzü
 
 <div>
 
-Genel komut: `npm install -g github:isneoz1/opsis`
+Genel komut: `npm install -g https://github.com/isneoz1/opsis/releases/latest/download/opsis.tgz`
 
 ## Yapay zekânızla kullanın (MCP)
 
@@ -48,7 +48,7 @@ Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, O
 
 ## Neler yapar
 
-- **Yerel kod**: PE, ELF, Mach-O ve 180 işlemci çeşidi; WebAssembly'ye derlenmiş Ghidra derleyicisinden sözde C, öykünme, Z3, yama.
+- **Yerel kod**: PE, ELF, Mach-O ve 235 işlemci çeşidi; WebAssembly'ye derlenmiş Ghidra derleyicisinden sözde C, öykünme, Z3, yama.
 - **Yönetilen kod ve bayt kodu**: Rust, .NET (C# geri derleyici), Java ve Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang.
 - **Paketlenmiş uygulamalar**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (geri derlenmiş), AutoHotkey, PS2EXE; Inno Setup ve WiX Burn yükleyicileri.
 - **Ürün yazılımı ve dosya sistemleri**: UEFI ve Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, Android imajları — özyinelemeli olarak çıkarılır.

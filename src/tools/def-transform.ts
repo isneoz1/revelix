@@ -7,7 +7,8 @@ import type { Ctx, Tool } from '../core/registry.ts';
 import type { Target } from '../core/session.ts';
 import { TARGET, identity } from './def-session.ts';
 import { parseOps, runOps, OPS, ALIASES, TransformError, printable, detectLayer } from '../native/transforms.ts';
-import { extractIocs, defang, toCsv, toStix, toMisp, toSuricata, type Ioc, type Source } from '../native/iocs.ts';
+import { WALLETS } from '../native/wallets.ts';
+import { IOC_TYPES as TYPES, extractIocs, leftOut, defang, toCsv, toStix, toMisp, toSuricata, type Ioc, type Source } from '../native/iocs.ts';
 import { scanStrings } from '../native/strings.ts';
 import { stringsIn, tableStrings } from '../formats/strtables.ts';
 import { xorSearch, stackStrings } from '../native/hidden.ts';
@@ -173,7 +174,6 @@ function* bufferSources(b: Buffer, type: string, path: string, hidden: boolean, 
   if (SCRIPTS.test(type) && b.length < 4 << 20) { try { const r = deobfuscate(scriptText(b)); if (r.layers.length) { const w = `${path} (deobfuscated)`; yield* windows(r.text, 0, () => w, 0, w, true); for (const q of r.layers) yield* windows(q.text, 0, () => w, 0, w, true); } } catch { /* unreadable script: the strings are enough */ } }
   if (/^(pe|elf|macho|dotnet)$/.test(type) && b.length < 64 << 20) { const xs = xorSearch(b, { min: 6, max: 5000 }); if (xs.length >= 5000) notes.push(`${path}: 5,000 XOR-masked texts examined at most`); for (const h of xs) { const w = `${fmt(h.off)} (${h.method} 0x${h.key.toString(16).padStart(2, '0')})`; yield* windows(h.text, h.off, () => w, 0, w); } }
 }
-const TYPES = ['url', 'domain', 'ipv4', 'ipv6', 'email', 'registry', 'path', 'named_object', 'named_pipe', 'user_agent', 'bitcoin', 'ethereum', 'monero', 'hash', 'cve'];
 
 export const transformTools: Tool[] = [
   {
@@ -252,12 +252,13 @@ export const transformTools: Tool[] = [
   },
   {
     name: 'iocs', group: 'triage', title: 'Indicators of compromise', core: true,
-    desc: 'Indicators drawn from the target or a folder: URLs, domains, IPv4/IPv6, emails, registry keys, paths, mutexes, named pipes, HTTP user agents, wallets (Bitcoin verified by checksum, Ethereum, Monero), hashes, CVEs, including in strings masked by XOR, built on the stack or encoded in Base64. Benign infrastructure and private addresses set aside. CSV, JSON, STIX 2.1 and Suricata rule exports.',
-    input: { target: TARGET, path: t.str('folder to scan (instead of the target)'), type: t.str(`types to keep, separated by commas (${TYPES.join(', ')})`), format: t.oneOf(['table', 'csv', 'json', 'stix', 'misp', 'suricata'] as const, 'display or export', { def: 'table' }), defang: t.bool('defang the values (hxxp://, [.]) to share them without a live link', { def: false }), private: t.bool('keep private or reserved IP addresses', { def: false }), benign: t.bool('keep benign infrastructure (Microsoft, certificate authorities, W3C…)', { def: false }), hidden: t.bool('also search the masked strings (XOR, stack, Base64)', { def: true }), limit: t.int('values shown per type', { def: 200, min: 1, max: 100000 }), max: t.int('maximum number of files (folder)', { def: 2000, min: 1, max: 100000 }), out: t.str('export file (csv, json, stix or suricata)') },
+    desc: `Indicators drawn from the target or a folder: URLs, domains, IPv4/IPv6, emails, registry keys, paths, mutexes, named pipes, HTTP user agents, wallets of ${WALLETS.length} cryptocurrencies recognized by their checksum (Bitcoin, Ethereum, Monero, Litecoin, Tron, XRP, Nano…), hashes, CVEs, including in strings masked by XOR, built on the stack or encoded in Base64. Benign infrastructure and private addresses set aside. CSV, JSON, STIX 2.1, MISP and Suricata rule exports.`,
+    input: { target: TARGET, path: t.str('folder to scan (instead of the target)'), type: t.str(`types to keep, separated by commas (${TYPES.join(', ')}; wallet: every currency)`), format: t.oneOf(['table', 'csv', 'json', 'stix', 'misp', 'suricata'] as const, 'display or export', { def: 'table' }), defang: t.bool('defang the values (hxxp://, [.]) to share them without a live link', { def: false }), private: t.bool('keep private or reserved IP addresses', { def: false }), benign: t.bool('keep benign infrastructure (Microsoft, certificate authorities, W3C…)', { def: false }), hidden: t.bool('also search the masked strings (XOR, stack, Base64)', { def: true }), limit: t.int('values shown per type', { def: 200, min: 1, max: 100000 }), max: t.int('maximum number of files (folder)', { def: 2000, min: 1, max: 100000 }), out: t.str('export file (csv, json, stix or suricata)') },
     slow: true,
     run: (a, c) => {
       const keep = a.type ? new Set(String(a.type).split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)) : null;
-      if (keep) for (const k of keep) if (!TYPES.includes(k)) throw new InputError(`Unknown type “${k}”: ${TYPES.join(', ')}.`);
+      if (keep?.delete('wallet')) for (const k of WALLETS) keep.add(k);
+      if (keep) for (const k of keep) if (!(TYPES as string[]).includes(k)) throw new InputError(`Unknown type “${k}”: ${TYPES.join(', ')}.`);
       let found: ReturnType<typeof extractIocs>, name: string, sha: string, file: any = undefined;
       const capNotes: string[] = [];
       if (a.path) {
@@ -284,6 +285,7 @@ export const transformTools: Tool[] = [
       for (const q of list) counts[q.type] = (counts[q.type] ?? 0) + 1;
       const notes = [...capNotes, ...(found.hidden.benign ? [`${plural(found.hidden.benign, 'benign infrastructure value')} set aside (benign=true to see them)`] : []), ...(found.hidden.reserved ? [`${plural(found.hidden.reserved, 'private or reserved address', 'private or reserved addresses')} set aside (private=true)`] : [])];
       if (a.format !== 'table') {
+        const lost = leftOut(a.format, list); if (lost) notes.push(lost);
         const withFile: Ioc[] = file ? [...list, { type: 'hash', value: file.sha256, where: 'analyzed file', context: file.name, count: 1 }] : list;
         const text = a.format === 'csv' ? toCsv(list, a.defang) : a.format === 'stix' ? toStix(withFile, { name, sha256: sha }) : a.format === 'misp' ? toMisp(list, file ? { name, md5: file.md5, sha1: file.sha1, sha256: file.sha256, ...(file.imphash ? { imphash: file.imphash } : {}) } : { name }) : a.format === 'suricata' ? toSuricata(list) : JSON.stringify({ source: name, ...(file ? { file: file } : {}), indicators: list.map((q) => ({ type: q.type, value: a.defang ? defang(q.type, q.value) : q.value, occurrences: q.count, location: q.where, ...(q.note ? { note: q.note } : {}), context: q.context })) }, null, 2) + '\n';
         if (a.out) {

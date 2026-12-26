@@ -11,7 +11,7 @@
 
 هر فایل باینری را دی‌کامپایل، کاوش و توضیح دهید — کد بومی، Rust، .NET، Java/Android، iOS، Python، WebAssembly، Go، میان‌افزار و بیش از ۳۰۰ قالب فایل — با یک موتور واحد که به‌صورت سرور MCP، خط فرمان و رابط وب ارائه می‌شود. همه‌چیز به‌صورت محلی اجرا می‌شود.
 
-ساخته و نگهداری‌شده توسط [NeoZ](https://github.com/isneoz1) · آزاد و متن‌باز (MIT) · نسخه 3.0.0 · 137 ابزار
+ساخته و نگهداری‌شده توسط [NeoZ](https://github.com/isneoz1) · آزاد و متن‌باز (MIT) · نسخه 3.1.0 · 138 ابزار
 
 > این صفحه ترجمه‌ای است که با کمک هوش مصنوعی انجام شده است: مرجع، README انگلیسی است و اصلاحات پذیرفته می‌شوند. رابط کاربری و خروجی ابزارهای Opsis به زبان انگلیسی است.
 
@@ -31,7 +31,7 @@ node bin/opsis.mjs ui              # رابط وب محلی
 
 <div dir="rtl">
 
-فرمان سراسری: `npm install -g github:isneoz1/opsis`
+فرمان سراسری: `npm install -g https://github.com/isneoz1/opsis/releases/latest/download/opsis.tgz`
 
 ## با هوش مصنوعی خود به کار ببرید (MCP)
 
@@ -48,7 +48,7 @@ opsis setup claude --write     # آن را می‌نویسد (یک نسخهٔ پ
 
 ## چه کارهایی می‌کند
 
-- **کد بومی**: PE، ELF، Mach-O و ۱۸۰ گونهٔ پردازنده؛ شبه‌C از دی‌کامپایلر Ghidra که به WebAssembly کامپایل شده، شبیه‌سازی، Z3، وصله‌کردن.
+- **کد بومی**: PE، ELF، Mach-O و ۲۳۵ گونهٔ پردازنده؛ شبه‌C از دی‌کامپایلر Ghidra که به WebAssembly کامپایل شده، شبیه‌سازی، Z3، وصله‌کردن.
 - **کد مدیریت‌شده و بایت‌کد**: Rust، .NET (دی‌کامپایلر C#)، Java و Android (APK، DEX، JNI)، iOS، Python 2.7–3.14، WebAssembly، Go، Lua، Erlang.
 - **برنامه‌های بسته‌بندی‌شده**: Bun، pkg، nexe، Node.js SEA، .NET single-file، AutoIt (دی‌کامپایل‌شده)، AutoHotkey، PS2EXE؛ نصب‌کننده‌های Inno Setup و WiX Burn.
 - **میان‌افزار و سامانه‌های فایل**: UEFI و Secure Boot، ESP32، Cortex-M، squashfs، ext4، APFS، ایمیج‌های Android — به‌صورت بازگشتی استخراج می‌شوند.

@@ -39,10 +39,11 @@ for (const f of process.argv.slice(2)) {
   };
   const decl = (s: string, name: string, owner?: NetType) => { const { pre, arr } = ty(s, owner); return `${pre}${name}${arr}`; };
   const id = (s: string) => s.replace(/\W/g, '_').replace(/^(?=\d)/, '_');
-  const kids = new Map<string, NetType[]>();
-  for (const t of n.types) if (t.declaring) kids.set(t.declaring, [...(kids.get(t.declaring) ?? []), t]);
+  // Nested types by the row of the type that holds them: a structure that differs by processor exists several times under one name
+  const kids = new Map<NetType, NetType[]>();
+  for (const [inner, outer] of n.tables[41]) { const k = n.types[inner - 1], o = n.types[outer - 1]; if (k && o) kids.set(o, [...(kids.get(o) ?? []), k]); }
   const structText = (t: NetType): string => {
-    const pre = (kids.get(t.full) ?? []).filter((k) => k.kind === 'struct').map(structText).join('');
+    const pre = (kids.get(t) ?? []).filter((k) => k.kind === 'struct').map(structText).join('');
     const fs = t.fields.filter((x) => !x.isStatic);
     const union = (t.flags & 0x18) === 0x10 && fs.length > 0 && fs.every((x) => (x.offset ?? 0) === 0);
     const pack = t.layout?.pack;
@@ -52,14 +53,16 @@ for (const f of process.argv.slice(2)) {
     if (t.declaring || t.name === '<Module>') return;
     const a = arch.get(`2:${i + 1}`);
     const put = (name: string, text: string) => {
-      if (a !== undefined && a !== 7) { if (a & 1) T[name + '@32'] ??= text; if (a & 2) T[name + '@64'] ??= text; } else T[name] ??= text;
+      if (a !== undefined && a !== 7) { if (a & 1) T[name + '@32'] ??= text; if (a & 2) T[name + '@64'] ??= text; if (a & 4) T[name + '@arm64'] ??= text; } else T[name] ??= text;
     };
     if (t.name === 'Apis') {
       for (const m of t.methods) {
         if (!m.pinvoke) continue;
         const ma = arch.get(`6:${m.token & 0xffffff}`);
-        const text = `${decl(m.ret, id(m.name))}(${m.params.map((p) => decl(p.type, id(p.name))).join(', ') || 'void'});`;
-        const key = ma !== undefined && ma !== 7 ? (ma & 2 ? m.name : m.name + '@32') : m.name;
+        // ImplMap: 0x200 is the C convention; a signature that begins with 5 has a variable argument list
+        const c = (m.pinvoke.flags >> 8 & 7) === 2 ? '__cdecl ' : '', more = (n.blob(n.tables[6][(m.token & 0xffffff) - 1][4])[0] & 15) === 5 ? ['...'] : [];
+        const text = `${decl(m.ret, c + id(m.name))}(${[...m.params.map((p) => decl(p.type, id(p.name))), ...more].join(', ') || 'void'});`;
+        const key = ma !== undefined && ma !== 7 ? (ma & 2 ? m.name : m.name + (ma & 1 ? '@32' : '@arm64')) : m.name;
         F[key] ??= text;
         DLL[m.name] ??= m.pinvoke.module.toLowerCase();
       }

@@ -10,7 +10,7 @@ body:
     id: version
     attributes:
       label: Opsis version (`opsis --version`)
-      placeholder: "Opsis 3.0.0 — created by NeoZ (output of: opsis --version)"
+      placeholder: "Opsis 3.1.0 — created by NeoZ (output of: opsis --version)"
     validations:
       required: true
   - type: input

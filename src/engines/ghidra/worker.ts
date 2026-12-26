@@ -8,19 +8,28 @@ import { slaToXmlV3, type OverflowFix } from '../sleigh/sla.ts';
 import { Sleigh } from '../sleigh/sleigh.ts';
 import { language, engineSpec, minimalLdefs } from '../sleigh/languages.ts';
 import { enginesDir } from '../../util/paths.ts';
+import { addPlaces, type Places } from './places.ts';
+import { fixXml } from '../sleigh/fixes.ts';
+import { tableXml } from '../sleigh/exectable.ts';
 
 export interface WorkerInit {
   port: MessagePort;
   signal: SharedArrayBuffer;
   langId: string;
   compiler: string;
+  /** Without the register names the specification gives to one chip. */
+  plain?: boolean;
+  /** Ports, control registers and memories the specifications forget. */
+  places: Places;
   slaXml?: SharedArrayBuffer;
+  /** Instructions of the table that nds.exec.it executes, to add to slaXml: a grammar for this program alone. */
+  table?: number[];
   wasm?: WebAssembly.Module;
   segments: { off: number | bigint; data: Uint8Array; len: number }[];
   imageSize: number;
 }
 export interface WorkerRequest { id: number; state?: string; cmds: string[]; /** New image: the thread switches from one target to another. */ segments?: WorkerInit['segments']; imageSize?: number }
-export interface WorkerResponse { id: number; outs?: string[]; error?: string; ms?: number; boot?: { slaXml?: SharedArrayBuffer }; mem?: number }
+export interface WorkerResponse { id: number; outs?: string[]; error?: string; ms?: number; boot?: { slaXml?: SharedArrayBuffer; tableXml?: SharedArrayBuffer }; mem?: number }
 
 const init = workerData as WorkerInit;
 const signal = new Int32Array(init.signal);
@@ -35,11 +44,15 @@ else {
     const sl = Sleigh.get(lang.id), of = sl.registers.get('OF'), sh = sl.registers.get('F15') ?? sl.registers.get('NT');
     if (of && sh) fix = { space: sl.spaces[of.space].name, of: of.off, shadow: sh.off };
   }
-  const b = slaToXmlV3(readFileSync(join(enginesDir(), 'sleigh', lang.sla)), fix);
+  const b = fixXml(slaToXmlV3(readFileSync(join(enginesDir(), 'sleigh', lang.sla)), fix), lang.sla, lang.sets);
   const sab = new SharedArrayBuffer(b.length);
   xml = new Uint8Array(sab);
   xml.set(b);
   init.port.postMessage({ id: 0, boot: { slaXml: sab } } satisfies WorkerResponse);
+}
+if (init.table) {
+  const b = Buffer.from(tableXml(Buffer.from(xml.buffer, xml.byteOffset, xml.length).toString('utf8'), lang.id, init.table).xml, 'utf8'), sab = new SharedArrayBuffer(b.length); xml = new Uint8Array(sab); xml.set(b);
+  init.port.postMessage({ id: 0, boot: { tableXml: sab } } satisfies WorkerResponse);
 }
 
 let state: Uint8Array = new Uint8Array(0);
@@ -73,7 +86,7 @@ function readFar(off: bigint, len: number): Uint8Array {
   return out;
 }
 const files = new Map<string, VFile | Uint8Array>([
-  ['/spec/lang.sla', xml], ['/spec/lang.pspec', engineSpec(lang.pspec, lang.sla)], ['/spec/lang.cspec', engineSpec(comp.spec, lang.sla)],
+  ['/spec/lang.sla', xml], ['/spec/lang.pspec', Buffer.from(addPlaces(engineSpec(lang.pspec, lang.sla, init.plain).toString(), init.places, 'pspec'))], ['/spec/lang.cspec', Buffer.from(addPlaces(engineSpec(comp.spec, lang.sla).toString(), init.places, 'cspec'))],
   ['/spec/lang.ldefs', minimalLdefs(lang)], ['/img.bin', image],
   ['/state.xml', { get size() { return state.length; }, read: (o: number, l: number) => state.subarray(o, Math.min(state.length, o + l)) }],
 ]);

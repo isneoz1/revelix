@@ -10,7 +10,7 @@ import { cutText } from '../util/cut.ts';
 /** Database in the data folder; one with a previous name (revelix.db, then rea2.db) is taken over if it is the only one. */
 function defaultDb(): string { const d = dataDir(), f = join(d, 'opsis.db'), old = [join(d, 'revelix.db'), join(d, 'rea2.db')].find((x) => existsSync(x)); return !existsSync(f) && old ? old : f; }
 
-export type NoteKind = 'name' | 'comment' | 'proto' | 'var' | 'dtype' | 'type' | 'bookmark' | 'tag' | 'noreturn' | 'goto' | 'indirect' | 'function';
+export type NoteKind = 'name' | 'comment' | 'proto' | 'var' | 'dtype' | 'type' | 'bookmark' | 'tag' | 'noreturn' | 'goto' | 'indirect' | 'function' | 'chip';
 export interface Note { id: number; kind: NoteKind; addr: number; key: string; value: string; ts: number }
 export interface Evidence { id: string; sha: string; tool: string; args: any; summary: string; ts: number; size: number }
 

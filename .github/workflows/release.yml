@@ -36,9 +36,14 @@ jobs:
           V="$(node -p "require('./package.json').version")"
           if [ "v$V" != "$GITHUB_REF_NAME" ]; then echo "::error::tag $GITHUB_REF_NAME does not match package.json version $V"; exit 1; fi
           echo "VERSION=$V" >> "$GITHUB_ENV"
+      # The package is built here and carries no install script. It is published under its version and under a fixed
+      # name, so that one command installs the latest release: npm install -g …/releases/latest/download/opsis.tgz
       - name: Pack (build included)
         run: |
+          npm run build
+          npm pkg delete scripts.prepare scripts.prepack
           npm pack
+          cp "opsis-$VERSION.tgz" opsis.tgz
           sha256sum "opsis-$VERSION.tgz" | tee "opsis-$VERSION.tgz.sha256"
       # Signed build provenance (Sigstore): gh attestation verify opsis-<version>.tgz --repo isneoz1/opsis
       - name: Build provenance
@@ -57,5 +62,5 @@ jobs:
         run: |
           cp "$BUNDLE" "opsis-$VERSION.tgz.sigstore.json"
           jq -c . "$BUNDLE" > "opsis-$VERSION.tgz.intoto.jsonl"
-          gh release create "$GITHUB_REF_NAME" "opsis-$VERSION.tgz" "opsis-$VERSION.tgz.sha256" "opsis-$VERSION.tgz.sigstore.json" "opsis-$VERSION.tgz.intoto.jsonl" \
+          gh release create "$GITHUB_REF_NAME" "opsis-$VERSION.tgz" opsis.tgz "opsis-$VERSION.tgz.sha256" "opsis-$VERSION.tgz.sigstore.json" "opsis-$VERSION.tgz.intoto.jsonl" \
             --verify-tag --title "$(cat title.txt)" --notes-file notes.md

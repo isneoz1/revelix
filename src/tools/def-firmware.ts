@@ -6,6 +6,7 @@ import type { Tool } from '../core/registry.ts';
 import { TARGET } from './def-session.ts';
 import { armVectors, riscvVectors, espNvs, qcomMbn, img4, bflt, svdInterrupts, espImage, isEspImage, type ArmProfile } from '../formats/fwinfo.ts';
 import { hex } from '../util/bin.ts';
+import { blocks, cortexM, tableIn } from '../native/mcu.ts';
 
 const VIEWS = ['auto', 'vectors', 'riscv', 'nvs', 'mbn', 'img4', 'bflt', 'esp'] as const;
 const num = (s: string | undefined, what: string): number | undefined => {
@@ -40,7 +41,9 @@ export const firmwareTools: Tool[] = [
       svd: t.str('CMSIS-SVD file: interrupt names'), slots: t.int('RISC-V slots read at most', { def: 64, min: 1, max: 4096 }),
     },
     run: (a, c) => {
-      const x = c.target(), b = x.data;
+      const x = c.target(), bl = blocks(x.data); let b: Buffer = x.data, at: number | undefined, first: number | undefined;
+      // Intel HEX, S-Record, UF2, DfuSe: the decoded range that holds the vector table, at its own address
+      if (bl) { const k = tableIn(bl.segs), s = bl.segs[k?.seg ?? 0]; b = Buffer.from(s.data.buffer, s.data.byteOffset, s.data.length); at = s.base; first = k?.off; } else if (a.view === 'auto' || a.view === 'vectors') first = cortexM(b)?.off;
       let view = a.view as (typeof VIEWS)[number];
       if (view === 'auto') view = b.toString('latin1', 0, 4) === 'bFLT' ? 'bflt' : isImg4(b) ? 'img4' : isNvs(b) ? 'nvs' : isEspImage(b) ? 'esp' : b.readUInt32BE(0) === 0x7f454c46 ? 'mbn' : 'vectors';
       const limits: string[] = [];
@@ -52,7 +55,7 @@ export const firmwareTools: Tool[] = [
           case 'mbn': return { data: qcomMbn(b), next: ['inspect', 'functions'] };
           case 'nvs': { const r = espNvs(b); return { data: r, limits: r.anomalies, next: ['secrets', 'iocs'] }; }
           case 'riscv': case 'vectors': {
-            const off = num(a.offset, 'offset') ?? 0, given = num(a.base, 'base');
+            const off = num(a.offset, 'offset') ?? first ?? 0, given = num(a.base, 'base') ?? at;
             const base = given ?? (x.isNative && x.program.imageBase ? x.program.imageBase : view === 'riscv' ? 0 : guessArmBase(b, off));
             if (given === undefined) limits.push(`load base ${hex(base)} ${x.isNative && x.program.imageBase ? 'taken from the open target' : 'assumed from the handler addresses'} (base= to force it)`);
             if (view === 'riscv') { const r = riscvVectors(b, { base, offset: off, slots: a.slots }); return { data: r, limits: [...limits, ...r.anomalies], next: ['open', 'cpu_guess'] }; }

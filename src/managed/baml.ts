@@ -78,7 +78,7 @@ function geometry(r: Reader, end: number): string {
   }
 }
 
-/** System colour, font or parameter named by a negative number. */
+/** System color, font or parameter named by a negative number. */
 function systemName(id: number): string | null {
   const at = (n: string) => SYSTEM.indexOf(n), xs = at('InternalSystemColorsExtendedStart'), xe = at('InternalSystemColorsExtendedEnd'), n = at('InternalSystemThemeStylesEnd');
   let key = true, k = id;

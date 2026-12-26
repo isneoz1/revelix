@@ -11,7 +11,7 @@
 
 あらゆるバイナリを逆コンパイルし、探索し、説明します — ネイティブコード、Rust、.NET、Java/Android、iOS、Python、WebAssembly、Go、ファームウェア、そして 300 以上のファイル形式 — を一つのエンジンで。MCP サーバー、コマンドライン、Web インターフェースとして提供され、すべてローカルで動作します。
 
-[NeoZ](https://github.com/isneoz1) が作成・保守 · 無料のオープンソース (MIT) · バージョン 3.0.0 · 137 個のツール
+[NeoZ](https://github.com/isneoz1) が作成・保守 · 無料のオープンソース (MIT) · バージョン 3.1.0 · 138 個のツール
 
 > このページは AI の支援を受けて作成した翻訳です。英語版 README が正本であり、修正は歓迎します。Opsis のインターフェースとツールの出力は英語です。
 
@@ -31,7 +31,7 @@ node bin/opsis.mjs ui              # ローカル Web インターフェース
 
 <div>
 
-グローバルコマンド: `npm install -g github:isneoz1/opsis`
+グローバルコマンド: `npm install -g https://github.com/isneoz1/opsis/releases/latest/download/opsis.tgz`
 
 ## お使いの AI と一緒に使う (MCP)
 
@@ -48,7 +48,7 @@ Claude Code、Claude Desktop、Cursor、VS Code、Windsurf、Gemini CLI、Codex 
 
 ## できること
 
-- **ネイティブコード**: PE、ELF、Mach-O と 180 種類のプロセッサ。WebAssembly にコンパイルした Ghidra デコンパイラによる疑似 C、エミュレーション、Z3、パッチ適用。
+- **ネイティブコード**: PE、ELF、Mach-O と 235 種類のプロセッサ。WebAssembly にコンパイルした Ghidra デコンパイラによる疑似 C、エミュレーション、Z3、パッチ適用。
 - **マネージドコードとバイトコード**: Rust、.NET (C# デコンパイラ)、Java と Android (APK、DEX、JNI)、iOS、Python 2.7–3.14、WebAssembly、Go、Lua、Erlang。
 - **パッケージ化されたアプリ**: Bun、pkg、nexe、Node.js SEA、.NET single-file、AutoIt (逆コンパイル)、AutoHotkey、PS2EXE。Inno Setup と WiX Burn のインストーラー。
 - **ファームウェアとファイルシステム**: UEFI とセキュアブート、ESP32、Cortex-M、squashfs、ext4、APFS、Android イメージ — 再帰的に展開。

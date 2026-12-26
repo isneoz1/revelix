@@ -11,7 +11,7 @@
 
 反組譯、探索並解釋任何二進位檔——原生程式碼、Rust、.NET、Java/Android、iOS、Python、WebAssembly、Go、韌體以及 300 多種檔案格式——只需一個引擎，以 MCP 伺服器、命令列與網頁介面三種方式提供。一切都在本機執行。
 
-由 [NeoZ](https://github.com/isneoz1) 建立並維護 · 免費開源（MIT） · 版本 3.0.0 · 137 個工具
+由 [NeoZ](https://github.com/isneoz1) 建立並維護 · 免費開源（MIT） · 版本 3.1.0 · 138 個工具
 
 > 本頁面是在 AI 協助下完成的翻譯：以英文 README 為準，歡迎指正。Opsis 的介面與工具輸出為英文。
 
@@ -31,7 +31,7 @@ node bin/opsis.mjs ui              # 本機網頁介面
 
 <div>
 
-全域指令： `npm install -g github:isneoz1/opsis`
+全域指令： `npm install -g https://github.com/isneoz1/opsis/releases/latest/download/opsis.tgz`
 
 ## 搭配你的 AI 使用（MCP）
 
@@ -48,7 +48,7 @@ opsis setup claude --write     # 寫入設定（保留一份備份）
 
 ## 功能
 
-- **原生程式碼**：PE、ELF、Mach-O 與 180 種處理器變體；由編譯為 WebAssembly 的 Ghidra 反編譯器產生虛擬 C 程式碼，支援模擬、Z3 求解與修補。
+- **原生程式碼**：PE、ELF、Mach-O 與 235 種處理器變體；由編譯為 WebAssembly 的 Ghidra 反編譯器產生虛擬 C 程式碼，支援模擬、Z3 求解與修補。
 - **受控程式碼與位元組碼**：Rust、.NET（C# 反編譯器）、Java 與 Android（APK、DEX、JNI）、iOS、Python 2.7–3.14、WebAssembly、Go、Lua、Erlang。
 - **封裝應用程式**：Bun、pkg、nexe、Node.js SEA、.NET single-file、AutoIt（已反編譯）、AutoHotkey、PS2EXE；Inno Setup 與 WiX Burn 安裝程式。
 - **韌體與檔案系統**：UEFI 與安全開機、ESP32、Cortex-M、squashfs、ext4、APFS、Android 映像檔——遞迴解出。

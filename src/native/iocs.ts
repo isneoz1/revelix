@@ -1,8 +1,8 @@
 // Indicators of compromise taken from the strings of a file: network (URLs, domains, IPs, emails), host
 // (registry, paths, named objects, pipes), wallets (validated by their checksum), hashes, CVEs.
 // Common false positives are dropped: version numbers, file names, Java packages, namespaces.
-import { createHash, randomUUID } from 'node:crypto';
-import { fromBase58 } from './transforms.ts';
+import { randomUUID } from 'node:crypto';
+import { WALLETS, WALLET_SHAPES, type Found, type Wallet } from './wallets.ts';
 import { cutText, plural } from '../util/cut.ts';
 
 /**
@@ -29,7 +29,10 @@ function pathHead(v: string): string {
   return v;
 }
 
-export type IocType = 'url' | 'domain' | 'ipv4' | 'ipv6' | 'email' | 'registry' | 'path' | 'named_object' | 'named_pipe' | 'user_agent' | 'bitcoin' | 'ethereum' | 'monero' | 'hash' | 'cve';
+export type IocType = 'url' | 'domain' | 'ipv4' | 'ipv6' | 'email' | 'registry' | 'path' | 'named_object' | 'named_pipe' | 'user_agent' | Wallet | 'hash' | 'cve';
+/** Every type, in the order in which they are shown. */
+export const IOC_TYPES: IocType[] = ['url', 'domain', 'ipv4', 'ipv6', 'email', 'registry', 'path', 'named_object', 'named_pipe', 'user_agent', ...WALLETS, 'hash', 'cve'];
+const isWallet = (k: string): k is Wallet => (WALLETS as readonly string[]).includes(k);
 export interface Ioc { type: IocType; value: string; where: string; context: string; count: number; benign?: boolean; note?: string }
 
 // Common top-level domains (generic and new); two-letter country codes are accepted separately.
@@ -76,23 +79,8 @@ function ipv4Ok(ip: string, priv: boolean): { ok: boolean; reserved: boolean } {
   const reserved = o[0] === 0 || o[0] === 10 || o[0] === 127 || (o[0] === 169 && o[1] === 254) || (o[0] === 172 && o[1] >= 16 && o[1] <= 31) || (o[0] === 192 && o[1] === 168) || (o[0] === 100 && o[1] >= 64 && o[1] <= 127) || o[0] >= 224 || (o[0] === 192 && o[1] === 0 && o[2] === 2) || (o[0] === 198 && o[1] === 51 && o[2] === 100) || (o[0] === 203 && o[1] === 0 && o[2] === 113);
   return { ok: priv || !reserved, reserved };
 }
-const sha256d = (b: Buffer) => createHash('sha256').update(createHash('sha256').update(b).digest()).digest();
-function btcLegacy(s: string): boolean {
-  try { const b = fromBase58(s); return b.length === 25 && (b[0] === 0 || b[0] === 5) && sha256d(b.subarray(0, 21)).subarray(0, 4).equals(b.subarray(21)); } catch { return false; }
-}
-const BECH = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
-function bech32Ok(s: string): boolean {
-  const low = s.toLowerCase(), p = low.lastIndexOf('1');
-  if (p < 1 || p + 7 > low.length || s !== low && s !== s.toUpperCase()) return false;
-  const hrp = low.slice(0, p), data = [...low.slice(p + 1)].map((ch) => BECH.indexOf(ch));
-  if (data.some((v) => v < 0)) return false;
-  const G = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
-  let chk = 1;
-  for (const v of [...[...hrp].map((ch) => ch.charCodeAt(0) >> 5), 0, ...[...hrp].map((ch) => ch.charCodeAt(0) & 31), ...data]) { const top = chk >>> 25; chk = ((chk & 0x1ffffff) << 5) ^ v; for (let i = 0; i < 5; i++) if ((top >>> i) & 1) chk ^= G[i]; }
-  return chk === 1 || chk === 0x2bc830a3;
-}
 
-interface Rule { type: IocType; re: RegExp; check?: (m: string, s: string, i: number) => boolean | string }
+interface Rule { type: IocType; re: RegExp; check?: (m: string, s: string, i: number) => boolean | string; /** Which wallet it is, for a shape several currencies share. */ find?: (m: string, around: () => string) => Found | null }
 const RULES: Rule[] = [
   { type: 'url', re: /\b(?:https?|ftps?|wss?|sftp|smb|ldaps?|rtsp|irc|mqtt|tcp|udp|gopher):\/\/[^\s"'<>\\^`{|}\x00-\x1f\x7f]{3,2000}/gi, check: (m) => !/%(?![0-9a-f]{2})/i.test(m) },
   { type: 'email', re: /\b[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,24}\b/g, check: (m) => validDomain(m.slice(m.indexOf('@') + 1), false) },
@@ -104,9 +92,7 @@ const RULES: Rule[] = [
   { type: 'named_object', re: /\b(?:Global|Local|Session\\\d+)\\[\w.{}\-$ ]{3,120}|\\BaseNamedObjects\\[\w.{}\-$]{3,120}/g },
   { type: 'named_pipe', re: /\\\\[.?]\\pipe\\[\w.{}\-$]{2,120}/gi },
   { type: 'user_agent', re: /Mozilla\/\d\.\d \([^)\r\n]{5,200}\)[^"\r\n\x00]{0,200}|\b(?:curl|Wget|python-requests|python-urllib|Go-http-client|okhttp|libwww-perl|WinHTTP|Java)\/\d[\w.]*/g },
-  { type: 'bitcoin', re: /(?<![\w])(?:[13][a-km-zA-HJ-NP-Z1-9]{25,34}|bc1[ac-hj-np-z02-9]{11,71})(?![\w])/g, check: (m) => (m.startsWith('bc1') ? bech32Ok(m) : btcLegacy(m)) },
-  { type: 'ethereum', re: /(?<![\w])0x[a-fA-F0-9]{40}(?![\w])/g, check: (m) => /[a-f]/i.test(m.slice(2)) && /\d/.test(m.slice(2)) && new Set(m.slice(2).toLowerCase()).size > 6 },
-  { type: 'monero', re: /(?<![\w])[48][0-9AB][1-9A-HJ-NP-Za-km-z]{93}(?![\w])/g },
+  ...WALLET_SHAPES.map((w): Rule => ({ type: 'bitcoin', ...w })),
   { type: 'hash', re: /(?<![\w])(?:[a-f0-9]{64}|[a-f0-9]{40}|[a-f0-9]{32}|[A-F0-9]{64}|[A-F0-9]{40}|[A-F0-9]{32})(?![\w])/g, check: (m) => /\d/.test(m) && /[a-f]/i.test(m) && new Set(m.toLowerCase()).size >= 10 },
   { type: 'cve', re: /\bCVE-(?:19|20)\d{2}-\d{4,7}\b/gi },
 ];
@@ -158,7 +144,8 @@ export function extractIocs(src: Iterable<Source>, o: { priv?: boolean; benign?:
         // A domain or an IP already included in a URL or an email is not counted twice.
         if ((r.type === 'domain' || r.type === 'ipv4' || r.type === 'hash' || r.type === 'ipv6') && taken.some(([a, b]) => i >= a && i < b)) continue;
         if (r.check && !r.check(v, t, i)) continue;
-        let benign = false, note: string | undefined;
+        const wallet = r.find?.(v, () => t.slice(Math.max(0, i - 200), i + m[0].length + 200)); if (r.find && !wallet) continue;
+        let benign = false, note = wallet?.note;
         if (r.type === 'ipv4') { const q = ipv4Ok(v.replace(/:\d+$/, ''), !!o.priv); if (!q.ok) { if (q.reserved) hidden.reserved++; continue; } if (q.reserved) note = 'private or reserved address'; }
         if (r.type === 'url' || r.type === 'domain' || r.type === 'email') {
           const host = r.type === 'url' ? (/^[a-z]+:\/\/(?:[^@/]*@)?([^/:?#]+)/i.exec(v)?.[1] ?? '') : r.type === 'email' ? v.slice(v.indexOf('@') + 1) : v;
@@ -176,7 +163,7 @@ export function extractIocs(src: Iterable<Source>, o: { priv?: boolean; benign?:
         }
         if (r.type === 'url' || r.type === 'email') taken.push([i, i + m[0].length]);
         if (r.type === 'path' && /\.pdb$/i.test(v)) note = 'PDB path (build machine)';
-        add(r.type, v, where, ctx, { ...(benign ? { benign } : {}), ...(note ? { note } : {}) });
+        add(wallet?.type ?? r.type, v, where, ctx, { ...(benign ? { benign } : {}), ...(note ? { note } : {}) });
       }
     }
   }
@@ -217,6 +204,12 @@ function stixPattern(q: Ioc): string | null {
     default: return null;
   }
 }
+/** What an export cannot express, told with it: STIX has no pattern for a wallet or a CVE, Suricata only watches the network. */
+export function leftOut(format: string, list: Ioc[]): string | null {
+  const lost = list.filter((q) => (format === 'stix' ? !stixPattern(q) : format === 'misp' ? !mispAttr(q) : format === 'suricata' ? !/^(?:url|domain|ipv[46])$/.test(q.type) : false)); if (!lost.length) return null;
+  const by = new Map<string, number>(); for (const q of lost) by.set(q.type, (by.get(q.type) ?? 0) + 1);
+  return `${plural(lost.length, 'value')} without an equivalent in this format, left out: ${[...by].map(([k, n]) => `${n} ${k}`).join(', ')} (format=csv or json keeps everything)`;
+}
 /** STIX 2.1 bundle: one indicator per value expressible as a STIX pattern. */
 export function toStix(list: Ioc[], source: { name: string; sha256: string }): string {
   const now = new Date().toISOString(), objects: any[] = [];
@@ -243,10 +236,11 @@ function mispAttr(q: Ioc): { type: string; category: string; value: string; to_i
     case 'user_agent': return { type: 'user-agent', category: 'Network activity', value: q.value, to_ids: false };
     case 'bitcoin': return { type: 'btc', category: 'Financial fraud', value: q.value, to_ids: ids };
     case 'monero': return { type: 'xmr', category: 'Financial fraud', value: q.value, to_ids: ids };
-    case 'ethereum': return { type: 'text', category: 'Financial fraud', value: q.value, to_ids: false };
+    case 'dash': return { type: 'dash', category: 'Financial fraud', value: q.value, to_ids: ids };
     case 'hash': return { type: q.value.length === 32 ? 'md5' : q.value.length === 40 ? 'sha1' : q.value.length === 64 ? 'sha256' : 'sha512', category: 'Payload delivery', value: q.value.toLowerCase(), to_ids: ids };
     case 'cve': return { type: 'vulnerability', category: 'External analysis', value: q.value.toUpperCase(), to_ids: false };
-    default: return null;
+    // MISP has no type of its own for the other currencies: a text, whose comment names the currency
+    default: return isWallet(q.type) ? { type: 'text', category: 'Financial fraud', value: q.value, to_ids: false } : null;
   }
 }
 /**
@@ -259,7 +253,7 @@ export function toMisp(list: Ioc[], source: { name: string; md5?: string; sha1?:
   const add = (a: { type: string; category: string; value: string; to_ids: boolean }, comment: string) => { const k = `${a.type}|${a.value}`; if (seen.has(k)) return; seen.add(k); attrs.push({ uuid: randomUUID(), type: a.type, category: a.category, value: a.value, to_ids: a.to_ids, comment, timestamp: ts, distribution: '5', disable_correlation: false }); };
   for (const [t, h] of [['md5', source.md5], ['sha1', source.sha1], ['sha256', source.sha256]] as const) if (h) add({ type: `filename|${t}`, category: 'Payload delivery', value: `${source.name}|${h.toLowerCase()}`, to_ids: true }, 'Analyzed file');
   if (source.imphash) add({ type: 'imphash', category: 'Payload delivery', value: source.imphash, to_ids: false }, 'Import hash of the analyzed file');
-  for (const q of list) { const a = mispAttr(q); if (a) add(a, `Extracted by Opsis at ${q.where}${q.note ? ` (${q.note})` : ''}${q.count > 1 ? `, ${plural(q.count, 'occurrence')}` : ''}${q.benign ? ', known benign infrastructure' : ''}. Static extraction: review before blocking.`); }
+  for (const q of list) { const a = mispAttr(q); if (a) add(a, `${a.type === 'text' ? `Wallet address (${q.type}). ` : ''}Extracted by Opsis at ${q.where}${q.note ? ` (${q.note})` : ''}${q.count > 1 ? `, ${plural(q.count, 'occurrence')}` : ''}${q.benign ? ', known benign infrastructure' : ''}. Static extraction: review before blocking.`); }
   return JSON.stringify({ Event: { uuid: randomUUID(), info: `Opsis: indicators extracted from ${source.name}`, date: now.toISOString().slice(0, 10), timestamp: ts, published: false, analysis: '0', threat_level_id: '4', distribution: '0', Attribute: attrs } }, null, 2) + '\n';
 }
 const surStr = (s: string) => s.replace(/[;"\\|\x00-\x1f\x7f-\uffff]/g, (ch) => `|${[...Buffer.from(ch, 'utf8')].map((b) => b.toString(16).padStart(2, '0')).join(' ')}|`);

@@ -5,7 +5,18 @@ import { parsePe, isPe, peImage, type Pe } from '../formats/pe.ts';
 import { parseElf, isElf, type Elf } from '../formats/elf.ts';
 import { parseMacho, isMacho, isFat, fatSlices, type MachO } from '../formats/macho.ts';
 import { linkObjects, readElfObject, readCoffObject, readMachoObject, isMachoObject, isCoffObject, isArchive, isObjectArchive, archiveObjects, readObject, type Obj } from './objects.ts';
+import { settleModes } from './shmode.ts';
 import { rawImage, blocks, type RawImage } from './loaders.ts';
+import { launch } from './mcu.ts';
+import { ppcVariant } from './ppcvariant.ts';
+import { floatAbi, longDouble } from './attributes.ts';
+import type { Fp } from '../dynamic/floats.ts';
+import { riscvVariant } from './riscvvariant.ts';
+import { rawVariant } from './variants.ts';
+import { findExecTable, type ExecTable } from './exectable.ts';
+import type { Fetch } from '../engines/sleigh/sleigh.ts';
+import { APART, programTls, type TlsImage } from './tls.ts';
+import { relocKind, descriptorSlots, pltByOrder, mipsGot } from './elflink.ts';
 import { TypeDb, type CType, type FuncType, ABI_LP64, ABI_LLP64, ABI_ILP32, ABI_ILP32_WIN, ABI_16, type Abi } from './ctypes.ts';
 import { demangle } from './demangle.ts';
 import { language, languages } from '../engines/sleigh/languages.ts';
@@ -17,7 +28,7 @@ export interface Sym { addr: number; name: string; kind: 'func' | 'data' | 'impo
 export interface Import { name: string; lib: string; addr: number; ordinal?: number; delay?: boolean; weak?: boolean; version?: string }
 export interface Export { name: string; addr: number; ordinal?: number; forward?: string }
 export type Cpu = 'x86' | 'x64' | 'x16' | 'arm' | 'arm64' | 'other';
-export interface Arch { cpu: Cpu; bits: number; le: boolean; lang: string; compiler: string; display: string }
+export interface Arch { cpu: Cpu; bits: number; le: boolean; lang: string; compiler: string; display: string; /** Bytes of a pointer when they do not follow from the registers (x32, N32, ILP32). */ ptr?: number; /** Floating point the ABI of the file counts on, when it says it. */ fp?: Fp; /** Type of “long double”, when the file says it. */ ldbl?: string }
 
 export interface ProgramInput {
   format: string; arch: Arch; segs: Seg[]; bias: bigint; entry?: number; imports: Import[]; exports: Export[]; syms: Sym[];
@@ -35,11 +46,36 @@ export class Program {
   readonly pe?: Pe; readonly elf?: Elf; readonly macho?: MachO;
   readonly types: TypeDb;
   readonly file: Uint8Array;
+  /** Places known to hold data among the code (vector tables): start and end. */
+  tables: [number, number][] = [];
+  /** What only the loader of the system reads (relocations, symbols, hashes, notes): the numbers there are no pointers of the program. */
+  linkData: [number, number][] = [];
+  inLinkData(a: number): boolean { return this.linkData.some(([x, y]) => a >= x && a < y); }
   symsAt = new Map<number, Sym>();
   byName = new Map<string, number>();
   importAt = new Map<number, Import>();
   /** Merged objects (static library), loading warnings, bases set by linking. */
   objects?: string[]; loadWarnings?: string[]; toc?: number; gp?: number;
+  /** Memory the start-up code fills (run in the emulator): address, size, and the original in the image for a plain copy. */
+  copies: { addr: number; size: number; from?: number; /** Taken for code (functions cover most of it): read-only. */ code?: boolean }[] = [];
+  /** Addresses of code that lead elsewhere once the program is loaded: PLT entries the loader rewrites (SPARC, old PowerPC). */
+  redirects = new Map<number, number>();
+  /** Slots filled with what a function of the program answers when it is loaded (IFUNC): slot → function. */
+  resolvers = new Map<number, number>();
+  /** Functions that answer the address of the one to use (IFUNC): a call to them goes on in their answer. */
+  choosers = new Set<number>();
+  /** Objects: places whose relocation gives a round number (null: a finished program, which does not tell). */
+  aims: Set<number> | null = null;
+  /** Slots filled that way that hold a descriptor of the function, address and base register, instead of its address (64-bit PowerPC, big-endian). */
+  pairs = new Set<number>();
+  /** Thread-local storage: the image every thread copies, and where its variables are. */
+  tls: TlsImage | null = null;
+  /** Middle of the areas of small data, for r13 and r2 of the 32-bit PowerPC (linked objects). */
+  small?: [number, number];
+  /** Registers whose value the file gives (segments and stack of 16-bit programs), and the segments that hold code. */
+  regs?: Record<string, number>; codeSegs?: number[];
+  /** Chip family the file names (UF2). */
+  family?: string;
   /** Objective-C / CoreFoundation constant strings. */
   cfstr = new Map<number, string>();
   /** Prototype known from the debug information. */
@@ -52,7 +88,7 @@ export class Program {
     this.file = file; this.format = i.format; this.arch = i.arch; this.bias = i.bias; this.entry = i.entry; this.imageBase = i.imageBase; this.imports = i.imports; this.exports = i.exports;
     this.starts = i.starts; this.ptrs = i.ptrs; this.os = i.os; this.thumb = i.thumb ?? new Set(); this.context = i.context ?? {}; this.pe = i.pe; this.elf = i.elf; this.macho = i.macho;
     this.segs = i.segs.filter((s) => s.end > s.start).sort((a, b) => a.start - b.start);
-    this.types = new TypeDb(i.abi);
+    this.types = new TypeDb({ ...i.abi, ldbl: longDoubleOf(i.arch, i.os) });
     for (const s of i.syms) this.addSym(s);
     for (const e of i.exports) if (e.addr && e.name && !e.forward) this.addSym({ addr: e.addr, name: e.name, kind: 'export', size: 0, source: 'export' });
     for (const m of i.imports) { if (m.addr) { this.importAt.set(m.addr, m); if (!this.symsAt.has(m.addr)) this.addSym({ addr: m.addr, name: m.name, kind: 'import', size: 0, source: 'import' }); } }
@@ -61,8 +97,16 @@ export class Program {
   addSym(s: Sym) {
     const old = this.symsAt.get(s.addr);
     const rank = (x: Sym) => (x.source === 'user' ? 9 : x.kind === 'import' ? 5 : x.kind === 'export' ? 4 : x.kind === 'func' ? (x.source === 'entry' ? 1 : 3) : x.kind === 'data' ? 2 : 0);
-    if (!old || rank(s) > rank(old) || (rank(s) === rank(old) && old.name.startsWith('_') && !s.name.startsWith('_'))) this.symsAt.set(s.addr, s);
+    // Several names of the same rank (atan2, __atan2, atan2f32x): the plain one, then the shortest
+    const own = (x: Sym) => (x.name.startsWith('_') ? 1 : 0), nicer = (x: Sym, y: Sym) => own(x) < own(y) || (own(x) === own(y) && x.name.length < y.name.length && x.name.length > 0);
+    if (!old || rank(s) > rank(old) || (rank(s) === rank(old) && nicer(s, old))) this.symsAt.set(s.addr, s);
     if (s.name && !this.byName.has(s.name)) this.byName.set(s.name, s.addr);
+  }
+  #others: { size: number; at: Map<number, string[]> } | null = null;
+  /** The other names of an address: aliases of a function of a library, identical functions that the linker merged. */
+  aliases(a: number): string[] {
+    if (this.#others?.size !== this.byName.size) { const at = new Map<number, string[]>(); for (const [n, x] of this.byName) { const l = at.get(x); if (l) l.push(n); else at.set(x, [n]); } this.#others = { size: this.byName.size, at }; }
+    const main = this.symsAt.get(a)?.name; return (this.#others!.at.get(a) ?? []).filter((n) => n !== main);
   }
 
   // ---------- Memory ----------
@@ -96,6 +140,17 @@ export class Program {
     if (o < s.data.length) r.set(s.data.subarray(o, Math.min(s.data.length, o + avail)));
     return r;
   }
+  #system?: boolean;
+  /** Code that runs with every right: firmware, boot code, kernel, driver, kernel module. Not the applications of an operating system. */
+  get system(): boolean {
+    if (this.#system === undefined) {
+      const e = this.elf, m = this.macho;
+      this.#system = this.os === 'baremetal' || this.os === 'efi' || this.arch.cpu === 'x16' || this.format === 'Linux kernel' || this.format === 'LE' || !!this.pe?.isDriver
+        || !!e?.sections.some((s) => /^(\.gnu\.linkonce\.this_module|\.modinfo|__ksymtab(_gpl)?|\.init\.text|\.multiboot\w*|\.altinstructions)$/.test(s.name))
+        || !!m && (m.fileType === 'KEXT_BUNDLE' || m.fileType === 'FILESET' || m.segments.some((s: { name: string }) => /^__(KLD|PRELINK_TEXT|TEXT_EXEC)$/.test(s.name)));
+    }
+    return this.#system;
+  }
   initialized(a: number) { const s = this.seg(a); return !!s && a - s.start < s.data.length; }
   u8(a: number): number { const s = this.seg(a); return s ? s.data[a - s.start] ?? 0 : 0; }
   num(a: number, n: number): number {
@@ -113,7 +168,7 @@ export class Program {
     return v;
   }
   i32(a: number): number { return this.num(a, 4) | 0; }
-  get psize() { return this.arch.bits === 64 ? 8 : this.arch.bits === 16 ? 2 : 4; }
+  get psize() { return this.arch.ptr ?? (this.arch.bits === 64 ? 8 : this.arch.bits === 16 ? 2 : 4); }
   /** Pointer at the address, relocations included, brought back to the internal space. */
   ptr(a: number): number {
     const t = this.ptrs.get(a);
@@ -135,6 +190,11 @@ export class Program {
     while (n + 1 < b.length && (b[n] || b[n + 1])) n += 2;
     return Buffer.from(b.slice(0, n)).toString('utf16le');
   }
+  #table?: ExecTable | null; #fetch?: Fetch;
+  /** Table of the instructions that nds.exec.it executes (Andes processors), or null. */
+  get execTable(): ExecTable | null { return (this.#table === undefined && (this.#table = /AndeStar/.test(this.arch.lang) ? findExecTable(this) : null), this.#table!); }
+  /** Reads the code for the instruction decoder, which finds there the instructions of the table too. */
+  get fetch(): Fetch { return this.#fetch ??= Object.assign((x: bigint, n: number) => { const o = this.toOff(x); return o < 0 ? null : this.read(o, n); }, this.execTable ? { itab: this.va(this.execTable.at) } : {}); }
   /** Internal address ↔ real virtual address (high-address kernels). */
   va(a: number): bigint { return this.bias ? BigInt.asUintN(64, this.bias + BigInt(a)) : BigInt(a); }
   toOff(v: bigint): number { const r = this.bias ? BigInt.asIntN(64, v - this.bias) : v; return r >= 0n && r <= 9007199254740991n ? Number(r) : -1; }
@@ -144,15 +204,40 @@ export class Program {
   get imageEnd() { return this.segs.length ? this.segs[this.segs.length - 1].end : 0; }
   get imageStart() { return this.segs.length ? this.segs[0].start : 0; }
   get execSegs() { return this.segs.filter((s) => s.x && s.data.length); }
+  /**
+   * Adds the memory the start-up code fills: each block becomes a segment of its own (readable, writable, executable, as
+   * the RAM of a microcontroller), and the original of a plain copy is data of the image (it is never run where it is).
+   * A block that overlaps a segment is left out. Answers the blocks added.
+   */
+  addMemory(blocks: { addr: number; data: Uint8Array; from?: number }[]): number {
+    let n = 0;
+    for (const b of blocks) {
+      const end = b.addr + b.data.length; if (!b.data.length || this.segs.some((s) => b.addr < s.end && end > s.start)) continue;
+      this.segs.push({ name: `ram_${b.addr.toString(16)}`, start: b.addr, end, data: b.data, r: true, w: true, x: true, fileOff: -1 });
+      this.copies.push({ addr: b.addr, size: b.data.length, ...(b.from !== undefined ? { from: b.from } : {}) });
+      n++;
+    }
+    this.segs.sort((a, b) => a.start - b.start); this.#last = undefined;
+    return n;
+  }
   displayName(a: number): string | undefined { const s = this.symsAt.get(a); return s ? demangle(s.name) ?? s.name : undefined; }
   #hash?: string;
   get sha256() { return (this.#hash ??= createHash('sha256').update(this.file).digest('hex')); }
 }
 
+/** “long double” in the C of a system: the extended format of x86 and of the 68000, quadruple precision, a pair of doubles, or a double. */
+function longDoubleOf(a: Arch, os: string): string {
+  const l = a.lang, quad = 'float16', plain = 'double'; if (a.ldbl) return a.ldbl;
+  if (/^x86/.test(l)) return os === 'windows' || os === 'efi' ? plain : os === 'android' ? (a.bits === 64 ? quad : plain) : 'float10'; if (/^(?:68|Coldfire)/i.test(l)) return 'float10';
+  if (/^AARCH64/.test(l)) return /^(?:macos|ios|windows)$/.test(os) ? plain : quad; if (/^(?:RISCV|Loongarch|sparc)/i.test(l)) return quad;
+  if (/^MIPS/.test(l)) return a.bits === 64 && !/^(?:o32|o64|eabi)/.test(a.compiler) ? quad : plain;
+  // (the C library of Linux and that of Mac OS X on PowerPC; the others, musl among them, keep a double)
+  return /^PowerPC/.test(l) && /^(?:linux|macos)$/.test(os) ? 'ibm128' : plain;
+}
 // ---------- SLEIGH language choice ----------
 const cc = (lang: string, want: string[]) => { const l = language(lang); for (const w of want) if (l.compilers.some((c) => c.id === w)) return w; return l.compilers[0].id; };
 function mk(cpu: Cpu, bits: number, le: boolean, lang: string, want: string[], display: string): Arch {
-  if (!languages().has(lang)) throw new Error(`Processor not supported: ${display}`);
+  try { language(lang); } catch { throw new Error(`Processor not supported: ${display}`); }
   return { cpu, bits, le, lang, compiler: cc(lang, want), display };
 }
 function peArch(pe: Pe, go: boolean): Arch {
@@ -172,31 +257,56 @@ function peArch(pe: Pe, go: boolean): Arch {
     default: throw new Error(`PE machine not supported: ${pe.machineName}`);
   }
 }
+/** Another language for the same processor; the convention of calls stays when the new one has it. */
+function setLanguage(arch: Arch, id: string, compiler?: string) { const c = language(id).compilers; arch.lang = id; if (compiler) arch.compiler = compiler; else if (!c.some((x) => x.id === arch.compiler)) arch.compiler = c[0].id; }
+/** Processors with several sets of instructions (PowerPC, RISC-V): the one this code was made for, from what the file says or from its instructions. What is worth saying about it. */
+function refine(arch: Arch, machine: number, flags: number[], le: boolean, parts: { name: string; x: boolean; data: Uint8Array | null }[]): string[] {
+  const code = parts.filter((p) => p.x && p.data?.length).map((p) => p.data!), named = (n: string) => parts.filter((p) => p.name === n && p.data?.length).map((p) => p.data!); let id: string | null = null, said: string[] = [];
+  arch.fp = floatAbi(machine, flags, le, named); arch.ldbl = longDouble(machine, le, named);
+  if (machine === 20 || machine === 21) id = ppcVariant(code, le, machine === 21 ? 64 : 32, named('.PPC.EMB.apuinfo'));
+  else if (machine === 243) { const c = riscvVariant(code, arch.bits === 64 ? 64 : 32, named('.riscv.attributes')); id = c.lang; said = c.notes; }
+  if (id && id !== arch.lang) try { setLanguage(arch, id); } catch { /* a grammar that is not here: the usual one stays */ }
+  return said;
+}
 function elfArch(e: Elf, go: boolean): Arch {
   const g = go ? ['golang', 'gcc', 'default'] : ['gcc', 'default'], E = e.le ? 'LE' : 'BE';
   switch (e.machine) {
     case 3: return mk('x86', 32, true, 'x86:LE:32:default', g, 'x86');
-    case 62: return mk('x64', e.is64 ? 64 : 64, true, 'x86:LE:64:default', g, 'x86-64');
-    case 183: return mk('arm64', 64, e.le, e.le ? 'AARCH64:LE:64:v8A' : 'AARCH64:BE:64:v8A', g, 'ARM64');
+    case 6: return mk('x86', 32, true, 'x86:LE:32:default', g, 'x86 (Intel MCU)');
+    case 62: return { ...mk('x64', 64, true, 'x86:LE:64:default', g, e.is64 ? 'x86-64' : 'x86-64 (x32)'), ...(e.is64 ? {} : { ptr: 4 }) };
+    case 183: return { ...mk('arm64', 64, e.le, `AARCH64:${E}:64:v8A`, g, e.is64 ? 'ARM64' : 'ARM64 (ILP32)'), ...(e.is64 ? {} : { ptr: 4 }) };
     case 40: return mk('arm', 32, e.le, e.le ? 'ARM:LE:32:v8' : 'ARM:BE:32:v8', g, 'ARM');
     case 8: {
       const r6 = (e.flags >>> 28) >= 9, micro = !!(e.flags & 0x02000000);
       if (e.is64) return mk('other', 64, e.le, `MIPS:${E}:64:${r6 ? 'R6' : 'default'}`, g, 'MIPS64');
+      // N32: registers of 64 bits and pointers of 32
+      if (e.flags & 0x20) return { ...mk('other', 64, e.le, `MIPS:${E}:64:${r6 ? '64-32R6addr' : '64-32addr'}`, ['n32', ...g], 'MIPS64 (N32)'), ptr: 4 };
       return mk('other', 32, e.le, `MIPS:${E}:32:${r6 ? 'R6' : micro ? 'micro' : 'default'}`, g, micro ? 'microMIPS' : 'MIPS');
     }
     case 20: return mk('other', 32, e.le, `PowerPC:${E}:32:default`, g, 'PowerPC');
     case 21: return mk('other', 64, e.le, `PowerPC:${E}:64:${e.le ? 'A2ALT' : 'default'}`, g, 'PowerPC64');
     case 243: return mk('other', e.is64 ? 64 : 32, true, `RISCV:LE:${e.is64 ? 64 : 32}:default`, g, e.is64 ? 'RISC-V 64' : 'RISC-V 32');
     case 258: return mk('other', e.is64 ? 64 : 32, true, `Loongarch:LE:${e.is64 ? '64:lp64d' : '32:ilp32d'}`, g, 'LoongArch');
-    case 2: case 18: return mk('other', 32, false, 'sparc:BE:32:default', g, 'SPARC');
+    // (18: a 32-bit program that uses the 64-bit registers of V9; 2: V8, LEON included)
+    case 2: return mk('other', 32, false, 'sparc:BE:32:V8', g, 'SPARC'); case 18: return mk('other', 32, false, 'sparc:BE:32:V8plus', g, 'SPARC V8+');
     case 43: return mk('other', 64, false, 'sparc:BE:64:default', g, 'SPARC64');
-    case 4: return mk('other', 32, false, 'm68000:BE:32:default', g, '68000'.length ? '68k' : '');
+    case 4: { const cf = !!(e.flags & 0x0f) && !(e.flags & 0x810000), cpu32 = (e.flags & 0x810000) === 0x810000; return mk('other', 32, false, `68000:BE:32:${cf ? 'Coldfire' : cpu32 ? 'CPU32' : 'default'}`, g, cf ? 'ColdFire' : cpu32 ? 'CPU32' : '68000'); }
     case 42: return mk('other', 32, e.le, `SuperH4:${E}:32:default`, g, 'SuperH');
     case 83: return mk('other', 16, true, 'avr8:LE:16:extended', g, 'AVR');
     case 94: return mk('other', 32, e.le, `Xtensa:${E}:32:default`, g, 'Xtensa');
     case 105: return mk('other', 16, true, 'TI_MSP430:LE:16:default', g, 'MSP430');
     case 44: return mk('other', 32, true, 'tricore:LE:32:default', g, 'TriCore');
-    case 87: case 36: return mk('other', 32, true, 'V850:LE:32:default', g, 'V850');
+    case 87: case 36: case 0x9080: return mk('other', 32, true, 'V850:LE:32:default', g, 'V850');
+    case 53: return mk('other', 16, false, 'HC-12:BE:16:default', g, '68HC12');
+    case 71: return mk('other', 16, false, 'HC08:BE:16:default', g, '68HC08');
+    case 72: return mk('other', 16, false, 'HC05:BE:16:default', g, '68HC05');
+    case 117: case 120: return mk('other', 16, true, `M16C/${e.machine === 120 && e.flags & 0x78 ? '80' : '60'}:LE:16:default`, g, 'M16C');
+    case 118: return mk('other', 16, true, 'dsPIC33F:LE:24:default', g, 'dsPIC');
+    case 165: return mk('other', 16, false, '8051:BE:16:default', g, '8051');
+    case 177: return mk('other', 16, true, 'CR16C:LE:16:default', g, 'CR16');
+    case 185: case 0x18ad: return mk('other', 32, false, 'avr32:BE:32:default', g, 'AVR32');
+    case 220: return mk('other', 16, true, 'z80:LE:16:default', g, 'Z80');
+    case 254: return mk('other', 16, true, '6502:LE:16:default', g, '6502');
     case 247: return mk('other', 64, e.le, `eBPF:${E}:64:default`, g, 'eBPF');
     case 15: return mk('other', 32, false, 'pa-risc:BE:32:default', g, 'PA-RISC');
     case 167: return mk('other', 32, e.le, `NDS32:${E}:32:default`, g, 'NDS32');
@@ -222,6 +332,8 @@ function machoArch(m: MachO): Arch {
 const u8view = (d: Uint8Array, o: number, n: number) => d.subarray(Math.min(d.length, Math.max(0, o)), Math.max(0, Math.min(d.length, o + n)));
 const hasGo = (d: Uint8Array) => { const b = Buffer.from(d.buffer, d.byteOffset, d.byteLength); return b.includes('\xff Go buildinf:', 0, 'latin1') || b.includes('Go build ID: "', 0, 'latin1') || b.includes('\0.gopclntab\0', 0, 'latin1') || b.includes('__gopclntab', 0, 'latin1'); };
 
+/** Their names in the C library of Visual C++. */
+const LOAD_CONFIG: [string, string][] = [['securityCookie', '__security_cookie'], ['guardCFCheck', '__guard_check_icall_fptr'], ['guardCFDispatch', '__guard_dispatch_icall_fptr'], ['guardXFGCheck', '__guard_xfg_check_icall_fptr'], ['guardXFGDispatch', '__guard_xfg_dispatch_icall_fptr'], ['guardXFGTableDispatch', '__guard_xfg_table_dispatch_icall_fptr'], ['castGuard', '__castguard_check_failure_os_handled_fptr'], ['guardMemcpy', '__guard_memcpy_fptr']];
 export function loadPe(file: Uint8Array): Program {
   const pe = parsePe(file, { entropies: true });
   const base = pe.base > 9007199254740991n ? Number(pe.base & 0xffffffffffffn) : Number(pe.base);
@@ -274,23 +386,36 @@ export function loadPe(file: Uint8Array): Program {
       }
     }
   } catch { /* table missing */ }
-  return new Program(file, {
+  // Variables the loader fills or the compiler uses for its checks: the load configuration says where they are
+  for (const [k, n] of LOAD_CONFIG) { const v = pe.loadConfig?.[k], a = typeof v === 'string' ? Number(BigInt(v) - bias) : 0; if (a > base && segs.some((s) => a >= s.start && a < s.end) && !syms.some((s) => s.addr === a)) syms.push({ addr: a, name: n, kind: 'data', size: pe.is64 ? 8 : 4, source: 'load config' }); }
+  const p = new Program(file, {
     format: 'PE', arch, segs, bias, entry: pe.entry ? base + pe.entry : undefined, imageBase: base, syms, starts, ptrs, pe, os: pe.isEfi ? 'efi' : 'windows',
     imports: pe.imports.map((m) => ({ name: m.name.startsWith('#') ? `${m.dll.replace(/\.\w+$/, '')}_${m.ordinal}` : m.name, lib: m.dll, addr: base + m.iat, ordinal: m.ordinal, delay: m.delay })),
     exports: pe.exports.map((e) => ({ name: e.name || `ordinal_${e.ordinal}`, addr: base + e.rva, ordinal: e.ordinal, forward: e.forward })),
     abi: arch.bits === 64 ? ABI_LLP64 : ABI_ILP32_WIN,
   });
+  const x = pe.tlsBlock; if (x && x.end >= x.start && x.start > 0 && x.end <= pe.imageSize) p.tls = { parts: x.end > x.start ? [{ at: base + x.start, off: 0, size: x.end - x.start }] : [], size: x.end - x.start + x.zero, align: x.align, machine: APART, vars: [], words: new Map() };
+  return p;
 }
 
-/** Useful ELF relocations: type → action. */
-const R_ABS: Record<number, number[]> = { 62: [1], 183: [257], 40: [2], 3: [1], 243: [2, 1], 8: [2, 18], 20: [1], 21: [38], 258: [2, 1] };
-const R_RELATIVE: Record<number, number[]> = { 62: [8, 38], 183: [1027], 40: [23], 3: [8], 243: [3], 20: [22], 21: [22], 258: [3], 43: [22], 8: [3] };
-const R_GLOB: Record<number, number[]> = { 62: [6, 7], 183: [1025, 1026], 40: [21, 22], 3: [6, 7], 243: [5, 2], 20: [20, 21], 21: [20, 21], 258: [5, 2], 8: [126, 127, 51], 43: [20, 21], 42: [163, 164] };
+
+/** Tables of an ELF file meant for the loader: from its sections, or from its dynamic table when they are gone. */
+function linkTables(e: Elf): [number, number][] {
+  const out: [number, number][] = e.sections.filter((s) => s.flags & 2 && s.size && ([2, 3, 4, 5, 7, 9, 11, 19].includes(s.type) || (s.type >= 0x60000001 && s.type <= 0x60000002) || s.type >= 0x6fffff00 && s.type <= 0x6fffffff || s.type === 0x6ffffff6)).map((s) => [s.addr, s.addr + s.size]);
+  const at = (t: number) => e.dynamic.find((d) => d.tag === t)?.value;
+  for (const [tag, size] of [[17, 18], [7, 8], [23, 2], [5, 10], [36, 35], [0x6000000f, 0x60000010], [0x60000011, 0x60000012]]) { const a = at(tag), n = at(size); if (a && n) out.push([a, a + n]); }
+  const sym = at(6), str = at(5); if (sym && str && str > sym && str - sym < 1 << 26) out.push([sym, str]);
+  return out;
+}
 
 export function loadElf(file: Uint8Array): Program {
   const e = parseElf(file, { entropies: true });
   const arch = elfArch(e, hasGo(file));
-  if (e.type === 1) return loadObjects(file, [readElfObject(file)], arch, 'ELF', e);
+  // from the sections, or the segments when they are gone (0x70000003: the attributes of RISC-V)
+  const own = e.sections.some((s) => s.flags & 4 && s.type === 1 && s.size), said = refine(arch, e.machine, [e.flags], e.le, [
+    ...e.sections.filter((s) => s.type !== 8 && s.size && (own || !(s.flags & 4))).map((s) => ({ name: s.type === 0x70000003 && e.machine === 243 ? '.riscv.attributes' : s.name, x: !!(s.flags & 4) && s.type === 1, data: u8view(file, s.off, s.size) })),
+    ...(own ? [] : e.segments.filter((s) => s.type === 1 && s.flags & 1).map((s) => ({ name: '', x: true, data: u8view(file, s.off, s.filesz) }))), ...(e.sections.length ? [] : e.segments.filter((s) => s.type === 0x70000003).map((s) => ({ name: '.riscv.attributes', x: false, data: u8view(file, s.off, s.filesz) })))]);
+  if (e.type === 1) { const o = loadObjects(file, [readElfObject(file)], arch, 'ELF', e); if (said.length) o.loadWarnings = [...said, ...(o.loadWarnings ?? [])]; return o; }
   const bias = e.base;
   const segs: Seg[] = [];
   const secAddr: number[] = [];
@@ -325,7 +450,7 @@ export function loadElf(file: Uint8Array): Program {
   const starts: ProgramInput['starts'] = [], syms: Sym[] = [], thumb = new Set<number>(), imports: Import[] = [], exports: Export[] = [];
   const isArm = e.machine === 40, thumbEntry = isArm && e.entry & 1;
   const fix = (a: number) => (isArm ? a & ~1 : a) >>> 0 === (isArm ? a & ~1 : a) ? (isArm ? a & ~1 : a) : isArm ? a - (a % 2) : a;
-  const symAddr = (s: (typeof e.symbols)[0]) => (e.type === 1 ? (secAddr[s.shndx] ?? 0) + s.value : s.value);
+  const symAddr = (s: (typeof e.symbols)[0]) => (e.type === 1 ? (secAddr[s.shndx] ?? 0) + s.value : s.value); let entry1 = e.entry ? fix(e.entry) : undefined;
   for (const s of [...e.dynsyms, ...e.symbols]) {
     if (!s.name || s.shndx === 0 || s.shndx >= 0xff00 && s.shndx !== 0xfff1) continue;
     let a = symAddr(s);
@@ -340,34 +465,42 @@ export function loadElf(file: Uint8Array): Program {
     if (s.dynamic && s.bind !== 0 && s.vis !== 2) exports.push({ name: s.name, addr: a });
   }
   // Relocations
-  const ptrs = new Map<number, number>();
-  const abs = new Set(R_ABS[e.machine] ?? []), rel = new Set(R_RELATIVE[e.machine] ?? []), glob = new Set(R_GLOB[e.machine] ?? []);
+  const ptrs = new Map<number, number>(), redirects = new Map<number, number>(), resolvers = new Map<number, number>();
   const lib = new Map<string, string>();
   for (const [f, vs] of Object.entries(e.versions.needs)) for (const v of vs) lib.set(v, f);
   const seenImp = new Set<string>();
   const b = new Bin(file, e.le);
-  // Relocatable object: fake external slots
-  let extAt = Math.ceil((segs.reduce((m, s) => Math.max(m, s.end), 0) + 0x1000) / 0x1000) * 0x1000;
-  const extSlots = new Map<string, number>();
-  for (const r of e.relocs) {
-    const s = (e.type === 1 ? e.symbols : e.dynsyms)[r.sym];
-    const ext = s && s.shndx === 0 && s.name;
-    if (e.type === 1) {
-      const sec = e.sections.find((x) => (x.type === 4 || x.type === 9) && x.size && r.off >= 0);
-      void sec;
-      continue;
+  const inFile = (a: number) => { const o = e.vaToOff(a); return o >= 0 ? (e.is64 ? (e.base ? Number(BigInt.asIntN(64, b.u64(o)) - BigInt.asIntN(64, e.base)) : b.n64(o)) : b.u32(o)) : 0; };
+  const slots = new Set<number>(), importSlot = (s: (typeof e.dynsyms)[0], a: number) => { if (slots.has(a)) return; slots.add(a); imports.push({ name: s.name, lib: s.version ? lib.get(s.version) ?? '' : '', addr: a, weak: s.bind === 2, version: s.version }); seenImp.add(s.name); };
+  const codeAt = (a: number) => segs.some((s) => s.x && a >= s.start && a < s.end), words = descriptorSlots(e), P = e.is64 ? 8 : 4, gp = e.dynamic.find((d) => d.tag === 3)?.value ?? 0, late: [number, number][] = [], early = new Set<number>(), pairs = new Set<number>();
+  if (e.type !== 1) for (const r of e.relocs) {
+    const s = e.dynsyms[r.sym], ext = s && s.shndx === 0 && s.name, kind = relocKind(e.machine, r.type, r.sym);
+    if (kind === 'rel') { const t = r.addend || inFile(r.off); if (t) ptrs.set(r.off, fix(t)); if (isArm && t & 1) thumb.add(t - 1); if (r.plt && words && e.machine === 15 && gp) ptrs.set(r.off + P, gp); }
+    else if (kind === 'indirect') {
+      const t = r.addend || inFile(r.off); if (!t) continue; const g = fix(t); if (isArm && t & 1) thumb.add(t - 1); starts.push({ addr: g, source: 'ifunc' });
+      // SPARC: the loader rewrites the entry of the PLT
+      if (codeAt(r.off) && !words) { redirects.set(r.off, g); early.add(g); } else { resolvers.set(r.off, g); if (words && e.machine === 21 && r.type === 247) { pairs.add(r.off); late.push([r.off, t]); } else ptrs.set(r.off, g); }
     }
-    if (rel.has(r.type)) { const t = r.addend || (() => { const o = e.vaToOff(r.off); return o >= 0 ? (e.is64 ? (e.base ? Number(BigInt.asIntN(64, b.u64(o)) - BigInt.asIntN(64, e.base)) : b.n64(o)) : b.u32(o)) : 0; })(); if (t) ptrs.set(r.off, fix(t)); if (isArm && t & 1) thumb.add(t - 1); }
-    else if (ext) {
-      if (glob.has(r.type) || abs.has(r.type) || r.plt) {
-        imports.push({ name: s.name, lib: s.version ? lib.get(s.version) ?? '' : '', addr: r.off, weak: s.bind === 2, version: s.version });
-        seenImp.add(s.name);
-      }
-    } else if (s && s.name && (glob.has(r.type) || abs.has(r.type))) ptrs.set(r.off, fix(s.value + (abs.has(r.type) ? r.addend : 0)));
+    else if (ext) { if (kind !== 'other' || r.plt) importSlot(s, r.off); }
+    else if (s && s.name && kind !== 'other') {
+      const t = fix(s.value + (kind === 'abs' ? r.addend : 0)); if (s.type === 10) resolvers.set(r.off, t);
+      // The loader rewrites the entry itself, or fills a descriptor with the address and the base register of the function
+      if (codeAt(r.off) && !words) redirects.set(r.off, t); else if (r.plt && words) { if (e.machine === 15) { ptrs.set(r.off, t); if (gp) ptrs.set(r.off + P, gp); } else late.push([r.off, t]); } else ptrs.set(r.off, t);
+    }
   }
-  void extAt; void extSlots;
+  for (const [a, d] of late) for (const o of [0, P]) { const v = ptrs.get(d + o) ?? inFile(d + o); if (v) ptrs.set(a + o, v); }
+  // MIPS: the global table follows the order of the symbols
+  const mips = mipsGot(e); for (const { addr, sym } of mips.slots) if (sym.shndx === 0) { if (sym.name) importSlot(sym, addr); } else if (!ptrs.has(addr) && sym.value) ptrs.set(addr, sym.value);
+  // PowerPC64 (ELFv1): a function symbol designates its descriptor, the code is where its first word says
+  const behind = (a: number): number => { if (e.machine !== 21 || !words || e.type === 1 || codeAt(a)) return a; const t = ptrs.get(a) ?? inFile(a); return t && codeAt(t) ? t : a; };
+  if (e.machine === 21 && words && e.type !== 1) {
+    const place = new Map<number, number>(); for (const y of syms) if (y.kind === 'func' && !codeAt(y.addr)) { const t = ptrs.get(y.addr) ?? inFile(y.addr); if (t && codeAt(t)) place.set(y.addr, t); }
+    const more: Sym[] = []; for (const y of syms) { const t = y.kind === 'func' ? place.get(y.addr) : undefined; if (t !== undefined) { more.push({ ...y, kind: 'data', size: 24 }); y.addr = t; } } syms.push(...more);
+    for (const y of starts) { const t = place.get(y.addr); if (t !== undefined) { if (y.end) y.end = t + (y.end - y.addr); y.addr = t; } } for (const x of exports) { const t = place.get(x.addr); if (t !== undefined) x.addr = t; }
+    const t = entry1 !== undefined && !codeAt(entry1) ? ptrs.get(entry1) ?? inFile(entry1) : 0; if (t && codeAt(t)) entry1 = t;
+  }
   for (const s of e.type === 1 ? e.symbols : e.dynsyms) if (s.name && s.shndx === 0 && !seenImp.has(s.name)) imports.push({ name: s.name, lib: s.version ? lib.get(s.version) ?? '' : '', addr: 0, weak: s.bind === 2, version: s.version });
-  const entry = e.entry ? fix(e.entry) : undefined;
+  const entry = entry1;
   if (thumbEntry) thumb.add(e.entry - 1);
   if (entry && e.type !== 1) starts.push({ addr: entry, source: 'entry' });
   // ARM: the mode (ARM or Thumb) of the exception-table functions is read from their first bytes
@@ -382,13 +515,18 @@ export function loadElf(file: Uint8Array): Program {
   for (const a of [...e.initArray, ...e.finiArray]) { if (isArm && a & 1) thumb.add(a - 1); starts.push({ addr: fix(a), source: 'init_array' }); }
   if (e.init) starts.push({ addr: fix(e.init), source: 'init' });
   if (e.fini) starts.push({ addr: fix(e.fini), source: 'fini' });
+  for (const y of starts) { const t = behind(y.addr); if (t !== y.addr) { if (y.end) y.end = t + (y.end - y.addr); y.addr = t; } }
   const p = new Program(file, {
     format: 'ELF', arch, segs, bias, entry, imageBase: segs.length ? Math.min(...segs.map((s) => s.start)) : 0, imports, exports, syms, starts, ptrs, elf: e, thumb,
-    os: e.notes.some((n) => n.owner === 'Android') || e.interp.includes('/system/bin/linker') ? 'android' : e.osabi === 'standalone' || (!e.interp && !e.needed.length && !Object.keys(e.versions.needs).length && e.machine !== 62 && e.machine !== 3 && e.machine !== 183) ? 'baremetal' : 'linux',
-    abi: arch.bits === 64 ? ABI_LP64 : arch.bits === 16 ? ABI_16 : ABI_ILP32,
+    os: e.notes.some((n) => n.owner === 'Android') || e.interp.includes('/system/bin/linker') ? 'android' : e.osabi === 'standalone' || (!e.interp && e.osabi !== 'Linux' && !e.notes.some((n) => n.owner === 'GNU' && n.kind === 'ABI_TAG') && !e.needed.length && !Object.keys(e.versions.needs).length && e.machine !== 62 && e.machine !== 3 && e.machine !== 183) ? 'baremetal' : 'linux',
+    abi: arch.ptr === 4 ? ABI_ILP32 : arch.bits === 64 ? ABI_LP64 : arch.bits === 16 ? ABI_16 : ABI_ILP32,
   });
+  p.redirects = redirects; p.resolvers = resolvers; p.tls = e.type === 1 ? null : programTls(e, inFile);
+  if (e.type !== 1) for (const s of e.symbols.length ? e.symbols : e.dynsyms) if (s.type === 10 && s.shndx) p.choosers.add(behind(fix(isArm ? s.value & ~1 : s.value))); for (const a of early) p.choosers.add(a); p.pairs = pairs;
   // PLT stubs → name of the import
-  resolveElfPlt(p, e);
+  resolveElfPlt(p, e); for (const s of mips.stubs) { p.addSym({ addr: s.addr, name: s.name, kind: 'import', size: 0, source: 'plt' }); p.starts.push({ addr: s.addr, source: 'plt' }); }
+  p.linkData = linkTables(e);
+  if (said.length) p.loadWarnings = [...said, ...(p.loadWarnings ?? [])];
   return p;
 }
 /** Names the PLT entries by following their jump to the GOT. */
@@ -436,12 +574,7 @@ function resolveElfPlt(p: Program, e: Elf) {
         const n = got.get(s.start + i + (a >> 12) * 4096 + (l >> 20));
         if (n) { p.addSym({ addr: s.start + i, name: n, kind: 'import', size: 0, source: 'plt' }); p.starts.push({ addr: s.start + i, source: 'plt' }); i += 12; }
       }
-    } else {
-      // Others: the order of the PLT relocations follows that of the entries.
-      const jmps = e.relocs.filter((r) => r.plt && r.symName);
-      const ent = 16, hdr = 32;
-      if (s.name === '.plt' && jmps.length) jmps.forEach((r, i) => { const a = s.start + hdr + i * ent; if (a < s.end) { p.addSym({ addr: a, name: r.symName, kind: 'import', size: 0, source: 'plt' }); p.starts.push({ addr: a, source: 'plt' }); } });
-    }
+    } else if (s.name === '.plt') for (const x of pltByOrder(e)) if (x.own !== undefined) { if (!p.redirects.has(x.addr)) p.redirects.set(x.addr, x.own); } else { p.addSym({ addr: x.addr, name: x.name, kind: 'import', size: 0, source: 'plt' }); p.starts.push({ addr: x.addr, source: 'plt' }); }
   }
 }
 
@@ -508,6 +641,9 @@ export function loadMacho(file: Uint8Array, archName?: string): Program {
     exports: (m.exports.length ? m.exports : m.symbols.filter((s) => s.ext && (s.type & 0x0e) === 0x0e).map((s) => ({ name: s.name, addr: s.value }))).map((e: any) => ({ name: clean(e.name), addr: e.addr, forward: e.reexport })),
     abi: arch.bits === 64 ? ABI_LP64 : ABI_ILP32,
   });
+  // Thread-local variables: the initial content of every thread, and descriptors with a function, a key and a place
+  const local = m.sections.filter((q) => q.size && [0x11, 0x12].includes(q.flags & 255)).sort((a, c) => a.addr - c.addr);
+  if (local.length) { const at = local[0].addr, end = Math.max(...local.map((q) => q.addr + q.size)); prog.tls = { parts: local.filter((q) => (q.flags & 255) === 0x11).map((q) => ({ at: q.addr, off: q.addr - at, size: q.size })), size: end - at, align: 16, machine: APART, vars: [], words: new Map() }; }
   // Objective-C constant strings
   for (const [lo, hi] of inCf) for (let a = lo; a + prog.psize * 4 <= hi; a += prog.psize * 4) { const t = prog.ptr(a + prog.psize * 2), n = prog.num(a + prog.psize * 3, prog.psize); if (t <= 0 || !prog.mapped(t) || n > 1 << 20) continue; const b = prog.read(t, n * (prog.num(a + prog.psize, 4) & 0x10 ? 2 : 1)); if (b) prog.cfstr.set(a, Buffer.from(b).toString(prog.num(a + prog.psize, 4) & 0x10 ? 'utf16le' : 'utf8')); }
   return prog;
@@ -524,6 +660,8 @@ export function loadRaw(file: Uint8Array, opts: { lang: string; compiler?: strin
   const segs: Seg[] = opts.segments?.length
     ? opts.segments.map((s) => ({ name: s.name, start: s.addr, end: s.addr + s.size, data: u8view(file, s.off, s.size), r: true, w: s.w ?? true, x: s.x ?? true, fileOff: s.off }))
     : [{ name: 'raw', start: base, end: base + file.length, data: file, r: true, w: false, x: true, fileOff: 0 }];
+  // Small processors start at a fixed address, or at the one their reset vector gives
+  if (opts.entry === undefined && !opts.segments?.length && !far) { const g = launch(l.id, [{ base, data: file }]); if (g.entry !== undefined) { const starts = [{ addr: g.entry, source: 'entry' }, ...g.starts.filter((a) => a !== g.entry).map((a) => ({ addr: a, source: 'symbol' }))]; return new Program(file, { format: 'RAW', arch: { cpu, bits, le: l.endian === 'LE', lang: l.id, compiler: opts.compiler ?? l.compilers[0].id, display: l.description }, segs, bias, entry: g.entry, imageBase: base, imports: [], exports: [], syms: [], starts, ptrs: new Map(), os: 'baremetal', abi: bits === 64 ? ABI_LP64 : bits === 16 ? ABI_16 : ABI_ILP32, thumb: new Set(), context }); } }
   const starts = opts.entry !== undefined ? [{ addr: far ? Number(BigInt(opts.entry) - bias) : opts.entry, source: 'entry' }] : [];
   const thumb = new Set<number>();
   if (opts.entry !== undefined && cpu === 'arm' && opts.entry & 1) { thumb.add(opts.entry - 1); starts[0].addr--; }
@@ -534,12 +672,12 @@ export function loadRaw(file: Uint8Array, opts: { lang: string; compiler?: strin
 export function loadObjects(file: Uint8Array, objs: Obj[], arch: Arch, format: string, elf?: Elf): Program {
   const L = linkObjects(objs), kind = objs[0].kind, win = kind === 'coff';
   const p = new Program(file, {
-    format, arch, segs: L.segs, bias: 0n, imageBase: 0x100000, imports: L.imports, exports: L.exports, syms: L.syms, starts: L.starts, ptrs: L.ptrs, thumb: L.thumb, elf: elf && objs.length === 1 ? { ...elf, relocs: [], fdes: [] } : undefined,
-    os: win ? 'windows' : kind === 'macho' ? 'macos' : 'linux', abi: win ? (arch.bits === 64 ? ABI_LLP64 : ABI_ILP32_WIN) : arch.bits === 64 ? ABI_LP64 : arch.bits === 16 ? ABI_16 : ABI_ILP32,
+    format, arch, segs: L.segs, bias: 0n, imageBase: Math.min(...L.segs.map((s) => s.start)), imports: L.imports, exports: L.exports, syms: L.syms, starts: L.starts, ptrs: L.ptrs, thumb: L.thumb, elf: elf && objs.length === 1 ? { ...elf, relocs: [], fdes: [] } : undefined,
+    os: win ? 'windows' : kind === 'macho' ? 'macos' : 'linux', abi: win ? (arch.bits === 64 ? ABI_LLP64 : ABI_ILP32_WIN) : arch.ptr === 4 ? ABI_ILP32 : arch.bits === 64 ? ABI_LP64 : arch.bits === 16 ? ABI_16 : ABI_ILP32,
   });
   p.objects = objs.map((o) => o.name).filter(Boolean);
   p.loadWarnings = L.warnings;
-  p.toc = L.toc; p.gp = L.gp;
+  p.toc = L.toc; p.gp = L.gp; p.small = L.small; p.tls = L.tls; p.choosers = L.choosers; p.aims = L.aims;
   return p;
 }
 const objArch = (o: Obj): Arch => (o.kind === 'elf' ? elfArch(parseElf(o.entry, { entropies: false }), hasGo(o.entry)) : o.kind === 'coff' ? peArch({ machine: o.machine, machineName: '0x' + o.machine.toString(16) } as Pe, false) : machoArch(parseMacho(o.entry)));
@@ -549,10 +687,14 @@ export function loadCoff(file: Uint8Array): Program { const o = readCoffObject(f
 export function loadArchive(file: Uint8Array): Program {
   const all = archiveObjects(file).map((m) => { const o = readObject(m.data, m.name); if (o) o.base = m.data.byteOffset - file.byteOffset; return o; }).filter((o): o is Obj => !!o && o.sections.some((x) => x.alloc));
   if (!all.length) throw new Error('This library contains no loadable object.');
-  const count = new Map<string, number>(), key = (o: Obj) => `${o.kind}:${o.machine}:${o.bits}`;
+  // (SPARC: objects of V8 and of V8+ go together, as data alone is often marked as the older one)
+  const count = new Map<string, number>(), key = (o: Obj) => `${o.kind}:${o.kind === 'elf' && o.machine === 18 ? 2 : o.machine}:${o.bits}`;
   for (const o of all) count.set(key(o), (count.get(key(o)) ?? 0) + o.sections.length);
-  const best = [...count].sort((x, y) => y[1] - x[1])[0][0], objs = all.filter((o) => key(o) === best);
-  return loadObjects(file, objs, objArch(objs[0]), (objs[0].kind === 'elf' ? 'ELF' : objs[0].kind === 'coff' ? 'COFF' : 'Mach-O') + ' library');
+  const best = [...count].sort((x, y) => y[1] - x[1])[0][0], objs = all.filter((o) => key(o) === best), arch = objArch(objs.find((o) => o.kind === 'elf' && o.machine === 18) ?? objs[0]), others = all.filter((o) => key(o) !== best);
+  const said = objs[0].kind === 'elf' ? refine(arch, objs[0].machine, objs.map((o) => o.flags), objs[0].le, objs.flatMap((o) => o.sections)) : [], p = loadObjects(file, objs, arch, (objs[0].kind === 'elf' ? 'ELF' : objs[0].kind === 'coff' ? 'COFF' : 'Mach-O') + ' library');
+  if (others.length) { const names = [...new Set(others.map((o) => { try { return objArch(o).display; } catch { return `machine ${o.machine}`; } }))]; said.push(`${others.length} object${others.length > 1 ? 's' : ''} of this library ${others.length > 1 ? 'are' : 'is'} for another processor (${names.join(', ')}) and left out: ${others.slice(0, 5).map((o) => o.name).join(', ')}${others.length > 5 ? '…' : ''}`); }
+  if (said.length) p.loadWarnings = [...said, ...(p.loadWarnings ?? [])];
+  return p;
 }
 
 /** Image recognized by a specialized loader (DOS, consoles, firmware…). */
@@ -567,6 +709,8 @@ export function loadImage(file: Uint8Array, r: RawImage, lang?: string): Program
     ptrs: new Map(r.ptrs ?? []), os: r.os ?? 'baremetal', thumb: new Set(r.thumb ?? []), context, abi: bits === 64 ? (r.os === 'windows' ? ABI_LLP64 : ABI_LP64) : bits === 16 ? ABI_16 : r.os === 'windows' ? ABI_ILP32_WIN : ABI_ILP32,
   });
   p.loadWarnings = r.notes;
+  p.tables = r.tables ?? [];
+  p.regs = r.regs; p.codeSegs = r.codeSegs; p.family = r.family;
   return p;
 }
 /** Uncompressed kernel image (ARM64, RISC-V, or any processor given by its wrapper): its sections and names come from its own tables. */
@@ -584,14 +728,25 @@ function loadKernel(file: Uint8Array, o: { lang?: string; base?: number } = {}):
   p.loadWarnings = [...k.notes, ...(s?.notes ?? ['no symbol table found in this kernel'])];
   return p;
 }
-export function loadProgram(file: Uint8Array, opts: { arch?: string; lang?: string; base?: number; entry?: number; context?: Record<string, number>; compiler?: string } = {}): Program {
-  // Intel HEX, S-Record, UF2 with an imposed processor: the image is decoded first
-  const bl = opts.lang ? blocks(file) : null;
-  if (bl) return loadImage(file, { format: bl.kind, lang: opts.lang!, base: bl.segs[0].base, entry: opts.entry ?? bl.entry, segs: bl.segs.map((x, i) => ({ name: `range${i}`, addr: x.base, data: x.data, x: true, w: false, off: -1 })) });
-  if (!opts.lang && rawKernel(file)) return loadKernel(file);
-  // Kernel of a processor whose raw image has no header (ARM, MIPS, PowerPC): the processor comes from its wrapper
-  if (opts.lang && opts.entry === undefined && file.length > 1 << 20) { const b = Buffer.from(file.buffer, file.byteOffset, file.length); if (banner(b) && unwrapKernel(b)?.image === b && kernelSymbols(unwrapKernel(b)!)) return loadKernel(file, opts); }
-  if (opts.lang) return loadRaw(file, { lang: opts.lang, base: opts.base, entry: opts.entry, context: opts.context, compiler: opts.compiler });
+type LoadOptions = { arch?: string; lang?: string; base?: number; entry?: number; context?: Record<string, number>; compiler?: string };
+/** A language imposed on a file that has a structure: when it reads the same processor, only the instructions read change; else the file is read as raw code, and the reason said. */
+function imposed(file: Uint8Array, opts: LoadOptions): { program?: Program; why?: string } {
+  let p: Program; try { p = loadProgram(file, { arch: opts.arch }); } catch { return {}; }
+  const l = language(opts.lang!), own = language(p.arch.lang), wide = (x: typeof l) => (/32(?:R6)?addr/.test(x.id) ? 32 : x.size), what = `the structure of this file (${p.format}, ${p.arch.display}) was not used:`;
+  if (opts.base !== undefined || opts.entry !== undefined) return isPe(file) || isElf(file) || isMacho(file) ? { why: `${what} a base or an entry point was given with the language` } : {};
+  if (l.processor !== own.processor || l.endian !== own.endian || wide(l) !== wide(own)) return { why: `${what} ${l.id} is another processor` };
+  if (l.id !== own.id) { setLanguage(p.arch, l.id, opts.compiler); p.loadWarnings = [...(p.loadWarnings ?? []), `language given: ${l.id} (this file by itself: ${own.id})`]; } else if (opts.compiler) p.arch.compiler = opts.compiler;
+  if (p.arch.cpu === 'arm' && /Cortex|v8T|v7T/.test(l.variant)) p.context.TMode ??= 1; Object.assign(p.context, opts.context);
+  return { program: p };
+}
+export function loadProgram(file: Uint8Array, opts: LoadOptions = {}): Program { const p = loadAny(file, opts); settleModes(p); return p; }
+function loadAny(file: Uint8Array, opts: LoadOptions): Program {
+  if (opts.lang) {
+    const own = imposed(file, opts); if (own.program) return own.program;
+    if (own.why) { const p = loadImposed(file, opts); p.loadWarnings = [own.why, ...(p.loadWarnings ?? [])]; return p; }
+    return loadImposed(file, opts);
+  }
+  if (rawKernel(file)) return loadKernel(file);
   if (isPe(file)) return loadPe(file);
   if (isElf(file)) return loadElf(file);
   if (isMacho(file)) return loadMacho(file, opts.arch);
@@ -600,6 +755,18 @@ export function loadProgram(file: Uint8Array, opts: { arch?: string; lang?: stri
   const im = rawImage(file);
   if (im) return loadImage(file, im);
   throw new Error('Unrecognized native format. For a raw binary, specify “lang” (e.g. ARM:LE:32:Cortex) and “base”.');
+}
+/** Raw code of a given processor. The language stays the one given; when the code holds instructions of a maker, the variant that reads them is named. */
+function loadImposed(file: Uint8Array, opts: LoadOptions): Program {
+  const p = loadGiven(file, opts), v = rawVariant(p.arch.lang, p.segs.map((s) => s.data)); if (v?.notes.length) p.loadWarnings = [...(p.loadWarnings ?? []), ...v.notes.map((n) => (v.lang === p.arch.lang || n.includes(v.lang) ? n : `${n}: lang=${v.lang} reads them`))]; return p;
+}
+function loadGiven(file: Uint8Array, opts: LoadOptions): Program {
+  // Intel HEX, S-Record, UF2 with an imposed processor: the image is decoded first
+  const bl = opts.lang ? blocks(file) : null;
+  if (bl) { const l = launch(opts.lang!, bl.segs), said = bl.entry !== undefined && bl.segs.some((s) => bl.entry! >= s.base && bl.entry! < s.base + s.data.length) ? bl.entry : undefined; return loadImage(file, { format: bl.kind, lang: opts.lang!, base: bl.segs[0].base, entry: opts.entry ?? said ?? l.entry, starts: l.starts, segs: bl.segs.map((x, i) => ({ name: `range${i}`, addr: x.base, data: x.data, x: true, w: false, off: -1 })) }); }
+  // Kernel of a processor whose raw image has no header (ARM, MIPS, PowerPC): the processor comes from its wrapper
+  if (opts.entry === undefined && file.length > 1 << 20) { const b = Buffer.from(file.buffer, file.byteOffset, file.length); if (banner(b) && unwrapKernel(b)?.image === b && kernelSymbols(unwrapKernel(b)!)) return loadKernel(file, opts); }
+  return loadRaw(file, { lang: opts.lang!, base: opts.base, entry: opts.entry, context: opts.context, compiler: opts.compiler });
 }
 const rawKernel = (b: Uint8Array): boolean => /^(ARM64|RISC-V) Image/.test(kernelKind(Buffer.from(b.buffer, b.byteOffset, b.length))?.kind ?? '');
 /** A compressed kernel is a container, even when its EFI stub makes it look like a program. */

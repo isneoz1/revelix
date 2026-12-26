@@ -208,10 +208,16 @@ export function slaToXmlV3(file: Uint8Array, fix?: OverflowFix): Buffer {
         w('\n');
         break;
       case E.SUBTABLE_SYM: inCc = !!fix && / name="cc"/.test(symHead[a[A.ID]]); tag(`${symHead[a[A.ID]]} numct="${a[A.NUMCT]}"`); inCc = false; w('\n'); break;
-      case E.CONSTRUCTOR: tag(` parent="${hex(a[A.PARENT])}" first="${a[A.FIRST]}" length="${a[A.LENGTH]}" line="${a[A.SOURCE]}:${a[A.LINE]}"`);
+      case E.CONSTRUCTOR: {
+        hold++; const start = cur.length;
+        tag(` parent="${hex(a[A.PARENT])}" first="${a[A.FIRST]}" length="${a[A.LENGTH]}" line="${a[A.SOURCE]}:${a[A.LINE]}"`);
+        hold--;
+        // “halt” described as a jump to itself: what follows runs once an interrupt has come (on x86, only known from the kind of program)
+        if (!fix && /<print piece="(?:halt|hlt)"\/>/i.test(cur.slice(start, start + 400))) { const body = cur.slice(start); if (body.split('<op_tpl ').length === 2) cur = cur.slice(0, start) + body.replace(/<op_tpl code="BRANCH">.*?<\/op_tpl>/, ''); }
         if (inCc) { const from = cur.lastIndexOf('<constructor'); const body = cur.slice(from); if (/<print piece="N?O"\/>/.test(body)) cur = cur.slice(0, from) + body.split(reg(fix!.of)).join(reg(fix!.shadow)).split(`<const_tpl type="real" val="${hex(fix!.of)}"/>`).join(`<const_tpl type="real" val="${hex(fix!.shadow)}"/>`); }
         w('\n');
         break;
+      }
       case E.OPER: tag(` id="${hex(a[A.ID])}"`); break;
       case E.OPPRINT: tag(` id="${a[A.ID]}"`); break;
       case E.PRINT: tag(` piece="${esc(a[A.PIECE])}"`); break;

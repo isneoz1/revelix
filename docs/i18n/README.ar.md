@@ -11,7 +11,7 @@
 
 فكّ ترجمة أي ملف ثنائي واستكشفه واشرحه — الشيفرة الأصلية وRust و.NET وJava/Android وiOS وPython وWebAssembly وGo والبرامج الثابتة وأكثر من 300 صيغة ملفات — بمحرك واحد يُقدَّم كخادم MCP وسطر أوامر وواجهة ويب. كل شيء يعمل محليًا.
 
-أنشأه ويصونه [NeoZ](https://github.com/isneoz1) · مجاني ومفتوح المصدر (MIT) · الإصدار 3.0.0 · 137 أداة
+أنشأه ويصونه [NeoZ](https://github.com/isneoz1) · مجاني ومفتوح المصدر (MIT) · الإصدار 3.1.0 · 138 أداة
 
 > هذه الصفحة ترجمة أُنجزت بمساعدة الذكاء الاصطناعي: المرجع هو ملف README الإنجليزي، والتصحيحات مرحَّب بها. واجهة Opsis ومخرجات أدواته باللغة الإنجليزية.
 
@@ -31,7 +31,7 @@ node bin/opsis.mjs ui              # واجهة ويب محلية
 
 <div dir="rtl">
 
-أمر عام: `npm install -g github:isneoz1/opsis`
+أمر عام: `npm install -g https://github.com/isneoz1/opsis/releases/latest/download/opsis.tgz`
 
 ## استخدمه مع ذكائك الاصطناعي (MCP)
 
@@ -48,7 +48,7 @@ opsis setup claude --write     # يكتب الإعداد (مع الاحتفاظ 
 
 ## ماذا يفعل
 
-- **الشيفرة الأصلية**: PE وELF وMach-O و180 نوعًا من المعالجات؛ شيفرة C تقريبية من مفكّك Ghidra المترجَم إلى WebAssembly، ومحاكاة، وZ3، وترقيع.
+- **الشيفرة الأصلية**: PE وELF وMach-O و235 نوعًا من المعالجات؛ شيفرة C تقريبية من مفكّك Ghidra المترجَم إلى WebAssembly، ومحاكاة، وZ3، وترقيع.
 - **الشيفرة المُدارة والشيفرة الوسيطة**: Rust و.NET (مفكّك C#) وJava وAndroid (APK وDEX وJNI) وiOS وPython 2.7–3.14 وWebAssembly وGo وLua وErlang.
 - **التطبيقات المحزومة**: Bun وpkg وnexe وNode.js SEA و.NET single-file وAutoIt (مفكوك الترجمة) وAutoHotkey وPS2EXE؛ ومثبّتات Inno Setup وWiX Burn.
 - **البرامج الثابتة وأنظمة الملفات**: UEFI وSecure Boot وESP32 وCortex-M وsquashfs وext4 وAPFS وصور Android — تُستخرَج بشكل متكرر.

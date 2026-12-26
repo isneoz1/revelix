@@ -6,6 +6,7 @@ import type { Tool } from '../core/registry.ts';
 import { TARGET } from './def-session.ts';
 import type { Target } from '../core/session.ts';
 import { Emulator } from '../dynamic/emulator.ts';
+import { Analysis } from '../native/analyze.ts';
 import { disassemble, formatAsm } from '../native/disasm.ts';
 import { hexdump, parsePattern } from '../util/bin.ts';
 import { peChecksum } from '../formats/pe.ts';
@@ -17,7 +18,8 @@ import { plural } from '../util/cut.ts';
 const big = (s: string): bigint => { try { const u = s.trim(); return u.startsWith('-') ? BigInt.asUintN(64, -BigInt(u.slice(1))) : BigInt(u); } catch { throw new InputError(`Invalid number: ${s}`); } };
 /** Argument: number, address or name, str:text, wstr:text, hex:bytes, buf:size. */
 function argument(x: Target, e: Emulator, s: string, buffers: { name: string; addr: number; size: number }[]): bigint {
-  const put = (b: Uint8Array, n = b.length) => { const a = e.alloc(n + 16); e.writeBytes(a, b); buffers.push({ name: s.length > 40 ? s.slice(0, 37) + '…' : s, addr: a, size: n }); return x.program.va(a); };
+  // alloc gives the address the program sees; on processors with a separate data memory it lives elsewhere in the emulator
+  const put = (b: Uint8Array, n = b.length) => { const a = e.alloc(n + 16); e.writeBytes(e.dataAt(a), b); buffers.push({ name: s.length > 40 ? s.slice(0, 37) + '…' : s, addr: e.dataAt(a), size: n }); return x.program.va(a); };
   if (s.startsWith('str:')) return put(Uint8Array.from([...Buffer.from(s.slice(4), 'utf8'), 0]));
   if (s.startsWith('wstr:')) return put(Uint8Array.from([...Buffer.from(s.slice(5), 'utf16le'), 0, 0]));
   if (s.startsWith('hex:')) return put(Buffer.from(s.slice(4).replace(/\s/g, ''), 'hex'));
@@ -30,24 +32,36 @@ function argument(x: Target, e: Emulator, s: string, buffers: { name: string; ad
 export const dynamicTools: Tool[] = [
   {
     name: 'emulate', group: 'dynamic', title: 'Emulate a function', core: true, desc: 'Runs a function in an isolated emulator (any processor, without launching the binary): decrypt strings, check a computation. Arguments: 42, 0x10, str:text, wstr:text, hex:0102, buf:64, or a name/address. Common imports simulated (malloc, memcpy, strlen, printf…).',
-    input: { target: TARGET, func: t.req('starting function or address', { alias: ['at', 'address'] }), args: t.strs('arguments'), regs: t.strs('registers, e.g. “RAX=5”'), mem: t.strs('memory to write, e.g. “0x404000=hex:0102”'), until: t.str('stop address (instead of the return)'), read: t.strs('areas to read back at the end, e.g. “0x404000:32”'), steps: t.int('maximum number of instructions', { def: 2_000_000, max: 100_000_000 }), trace: t.int('traced instructions', { def: 0, max: 20_000 }) },
+    input: { target: TARGET, func: t.req('starting function or address', { alias: ['at', 'address'] }), args: t.strs('arguments'), regs: t.strs('registers, e.g. “RAX=5”'), mem: t.strs('memory to write, e.g. “0x404000=hex:0102”; data:0x100 names the data memory of AVR, 8051, PIC and other processors with a separate one'), until: t.str('stop address (instead of the return)'), read: t.strs('areas to read back at the end, e.g. “0x404000:32” or “data:0x100:16”'), steps: t.int('maximum number of instructions', { def: 2_000_000, max: 100_000_000 }), trace: t.int('traced instructions', { def: 0, max: 20_000 }) },
     run: (a, c) => {
-      const x = c.target(), p = x.program, e = new Emulator(p), at = x.addr(a.func), buffers: { name: string; addr: number; size: number }[] = [];
-      for (const m of a.mem ?? []) { const k = m.indexOf('='); if (k < 0) throw new InputError(`mem: expected form address=value (${m})`); const ad = x.addr(m.slice(0, k)), v = m.slice(k + 1); const b = v.startsWith('hex:') ? Buffer.from(v.slice(4).replace(/\s/g, ''), 'hex') : v.startsWith('str:') ? Buffer.from(v.slice(4) + '\0') : null; e.map(ad, b?.length ?? 8); if (b) e.writeBytes(ad, b); else e.store(ad, p.psize, big(v)); }
+      // The registers the program sets once (global pointer, table of contents, small data) come from the analysis
+      const x = c.target(), p = x.program, at = x.addr(a.func), e = new Emulator(p, (x.analyzed ? x.analysis : new Analysis(p)).tracked({ addr: at })), buffers: { name: string; addr: number; size: number }[] = [];
+      const place = (q: string) => (/^data:/i.test(q.trim()) ? e.dataAt(Number(q.trim().slice(5))) : /^(0x[0-9a-f]+|\d+)$/i.test(q.trim()) ? p.toOff(BigInt(q.trim())) : x.addr(q));
+      for (const m of a.mem ?? []) { const k = m.indexOf('='); if (k < 0) throw new InputError(`mem: expected form address=value (${m})`); const ad = place(m.slice(0, k)), v = m.slice(k + 1); const b = v.startsWith('hex:') ? Buffer.from(v.slice(4).replace(/\s/g, ''), 'hex') : v.startsWith('str:') ? Buffer.from(v.slice(4) + '\0') : null; e.map(ad, b?.length ?? 8); if (b) e.writeBytes(ad, b); else e.store(ad, p.psize, big(v)); }
       const args = (a.args ?? []).map((s: string) => argument(x, e, s, buffers));
       for (const r of a.regs ?? []) { const [n, v] = r.split('='); if (!v) throw new InputError(`regs: expected form NAME=value (${r})`); try { e.setReg(n.trim(), argument(x, e, v.trim(), buffers)); } catch (q: any) { throw new InputError(q.message); } }
       if (args.length > e.conv.ints.length && !e.conv.stackArg && !e.conv.ints.length) throw new InputError('Unknown calling convention for this processor: pass the values through regs.');
       const until = a.until ? x.addr(a.until) : undefined, r = e.call(p.arch.cpu === 'arm' && x.analyzed && x.analysis.isThumb(at) ? at + 0 : at, args, { maxSteps: a.steps, trace: a.trace, until, signal: c.signal });
       const bits = p.psize * 8, show = (ad: number, n: number) => { const b = e.readBytes(ad, Math.min(n, 4096)), z = b.indexOf(0), txt = Buffer.from(b.subarray(0, z < 0 ? b.length : z)).toString('utf8'); return `${hexdump(b, p.va(ad))}${/^[\x09\x0a\x0d\x20-\x7e\u00a0-\uffff]{2,}$/.test(txt) ? `\n  text: ${JSON.stringify(txt)}` : ''}`; };
       const lines = [`stop: ${r.stop}`, `instructions: ${r.steps}`, `${e.conv.ret || 'return'} = 0x${r.ret.toString(16)} (${BigInt.asIntN(bits, r.ret)})`];
+      const other = [...new Set([...(e.conv.ptr ? [e.conv.ptr] : []), ...e.conv.also])].flatMap((n) => { try { return [`${n}=0x${e.reg(n).toString(16)}`]; } catch { return []; } });
+      if (other.length) lines.push(`other registers that can hold a result: ${other.slice(0, 6).join(', ')}`);
+      if (e.started) lines.push(`called with the processor's own instruction: ${e.started}`);
+      if (r.cpu) lines.push(`processor described to cpuid/cpucfg: ${r.cpu}`);
       const ra = p.toOff(r.ret);
       if (ra > 0xfff) { try { const s = e.cstr(ra, 400); if (s.length > 2 && /^[\x09\x0a\x0d\x20-\x7e\u00a0-\uffff]+$/.test(s)) lines.push(`  text pointed to by the return value: ${JSON.stringify(s)}`); } catch { /* not a pointer */ } }
       for (const b of buffers) lines.push(`\n${b.name} @ ${p.fmt(b.addr)} after execution:\n${show(b.addr, b.size)}`);
-      for (const z of a.read ?? []) { const [q, n] = z.split(':'); lines.push(`\n${z} :\n${show(/^0x/.test(q) || /^\d/.test(q) ? p.toOff(BigInt(q)) : x.addr(q), Number(n) || 64)}`); }
+      for (const z of a.read ?? []) { const k = z.lastIndexOf(':'), q = k > 0 && /^\d+$/.test(z.slice(k + 1)) ? z.slice(0, k) : z, n = q === z ? 64 : Number(z.slice(k + 1)); lines.push(`\n${z} :\n${show(place(q), n || 64)}`); }
       if (r.out) lines.push(`\nsimulated output:\n${r.out}`);
       if (r.calls.length) lines.push(`\nexternal calls (${r.calls.length}):\n${r.calls.slice(0, 120).map((s) => '  ' + s).join('\n')}${r.calls.length > 120 ? `\n  … ${r.calls.length - 120} more` : ''}`);
       if (r.trace.length) lines.push(`\ntrace :\n${r.trace.join('\n')}`);
-      return { text: lines.join('\n'), limits: r.unknown.length ? [`simulated as 0 (unknown behavior): ${r.unknown.slice(0, 20).join(', ')}`] : [] };
+      const limits = [
+        ...(r.unknown.length ? [`simulated as 0 (unknown behavior): ${r.unknown.slice(0, 20).join(', ')}${r.unknown.length > 20 ? ` and ${r.unknown.length - 20} more` : ''}`] : []),
+        ...(r.guesses.length ? [`taken for granted: ${r.guesses.slice(0, 8).join('; ')}${r.guesses.length > 8 ? ` and ${r.guesses.length - 8} more` : ''}`] : []),
+        ...(r.rough.length ? [`given exactly where the processor only approximates: ${r.rough.join(', ')}`] : []),
+        ...(r.blank.length ? [`${plural(r.blank.length, 'memory place')} read before anything was written there, taken as zero: ${r.blank.slice(0, 8).map((b) => e.name(b)).join(', ')}${r.blank.length > 8 ? '…' : ''}`] : []),
+      ];
+      return { text: lines.join('\n'), limits };
     },
   },
   {

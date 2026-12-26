@@ -36,7 +36,7 @@ export function render(v: any, depth = 0): string {
     const flat = v.every((o) => o && typeof o === 'object' && !Array.isArray(o) && Object.values(o).every((x) => isScalar(x) || (Array.isArray(x) && x.length <= 8 && x.every((y) => isScalar(y) && String(y).length < 60))));
     if (flat && keys.length <= 12 && v.length > 1) {
       const used = keys.filter((k) => v.some((o) => o[k] !== undefined && o[k] !== null && o[k] !== '' && !(Array.isArray(o[k]) && !o[k].length)));
-      const rows = v.map((o) => used.map((k) => (Array.isArray(o[k]) ? o[k].map(scalar).join(';') : scalar(o[k])).replace(/\r?\n/g, '⏎').replace(/\|/g, '¦')));
+      const rows = v.map((o) => used.map((k) => (Array.isArray(o[k]) ? o[k].map(scalar).join(';') : scalar(o[k])).replace(/\r?\n/g, '⏎').replace(/\|/g, '\\|')));
       const lines = rows.map((r) => pad + r.join(' | ').replace(/(?<! \| )( \| )+$/, ''));
       // Lines too wide for a terminal (long values): one block per element reads better, at a tiny cost
       if (lines.every((l) => l.length <= 300)) return [pad + used.join(' | '), ...lines].join('\n');

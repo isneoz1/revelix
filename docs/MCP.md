@@ -1,6 +1,6 @@
 # Using Opsis with AI agents (MCP)
 
-Opsis is a [Model Context Protocol](https://modelcontextprotocol.io) server. Any MCP client — Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline, LM Studio… — can open files, decompile, search, compare and explain binaries through the same 137 tools you use on the command line.
+Opsis is a [Model Context Protocol](https://modelcontextprotocol.io) server. Any MCP client — Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline, LM Studio… — can open files, decompile, search, compare and explain binaries through the same 138 tools you use on the command line.
 
 ## 1. Connect your client
 
@@ -36,7 +36,7 @@ From a clone without a global install, use `"command": "node", "args": ["/path/t
 | Profile | What the client sees | When |
 |---|---|---|
 | `core` (default) | 51 essential tools + `find_tools` + `call_tool` | most agents; keeps the context small |
-| `full` | all 137 tools | clients that handle large catalogs |
+| `full` | all 138 tools | clients that handle large catalogs |
 | `native,flow,data,…` | the listed groups only | focused agents |
 
 Choose it with `opsis mcp --profile full`, the `OPSIS_PROFILE` variable or `opsis settings`. In the core profile the agent calls `find_tools {"query": "jni"}` and then `call_tool {"name": "...", "args": {...}}` for anything else.

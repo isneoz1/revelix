@@ -11,7 +11,7 @@
 
 যেকোনো বাইনারি ডিকম্পাইল করুন, অনুসন্ধান করুন ও ব্যাখ্যা করুন — নেটিভ কোড, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, ফার্মওয়্যার এবং ৩০০টিরও বেশি ফাইল ফরম্যাট — একটিমাত্র ইঞ্জিন দিয়ে, যা MCP সার্ভার, কমান্ড লাইন ও ওয়েব ইন্টারফেস হিসেবে পাওয়া যায়। সবকিছু স্থানীয়ভাবে চলে।
 
-[NeoZ](https://github.com/isneoz1)-এর তৈরি ও রক্ষণাবেক্ষণ করা · বিনামূল্যে ও ওপেন সোর্স (MIT) · সংস্করণ 3.0.0 · 137 টুল
+[NeoZ](https://github.com/isneoz1)-এর তৈরি ও রক্ষণাবেক্ষণ করা · বিনামূল্যে ও ওপেন সোর্স (MIT) · সংস্করণ 3.1.0 · 138 টুল
 
 > এই পৃষ্ঠাটি এআই-এর সাহায্যে করা অনুবাদ: ইংরেজি README-ই মূল সূত্র, সংশোধন স্বাগত। Opsis-এর ইন্টারফেস ও টুলের আউটপুট ইংরেজি ভাষায়।
 
@@ -31,7 +31,7 @@ node bin/opsis.mjs ui              # স্থানীয় ওয়েব �
 
 <div>
 
-গ্লোবাল কমান্ড: `npm install -g github:isneoz1/opsis`
+গ্লোবাল কমান্ড: `npm install -g https://github.com/isneoz1/opsis/releases/latest/download/opsis.tgz`
 
 ## আপনার এআই-এর সঙ্গে ব্যবহার করুন (MCP)
 
@@ -48,7 +48,7 @@ opsis setup claude --write     # কনফিগারেশন লিখে দ
 
 ## এটি কী করে
 
-- **নেটিভ কোড**: PE, ELF, Mach-O ও ১৮০ ধরনের প্রসেসর; WebAssembly-তে কম্পাইল করা Ghidra ডিকম্পাইলার থেকে সিউডো-C, এমুলেশন, Z3, প্যাচিং।
+- **নেটিভ কোড**: PE, ELF, Mach-O ও ২৩৫ ধরনের প্রসেসর; WebAssembly-তে কম্পাইল করা Ghidra ডিকম্পাইলার থেকে সিউডো-C, এমুলেশন, Z3, প্যাচিং।
 - **ম্যানেজড কোড ও বাইটকোড**: Rust, .NET (C# ডিকম্পাইলার), Java ও Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang।
 - **প্যাক করা অ্যাপ্লিকেশন**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (ডিকম্পাইল করা), AutoHotkey, PS2EXE; Inno Setup ও WiX Burn ইনস্টলার।
 - **ফার্মওয়্যার ও ফাইল সিস্টেম**: UEFI ও Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, Android ইমেজ — ধাপে ধাপে বের করা হয়।

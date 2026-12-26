@@ -20,6 +20,7 @@ import { keyTools } from './tools/def-keys.ts';
 import { trustTools } from './tools/def-trust.ts';
 import { behaviorTools } from './tools/def-behavior.ts';
 import { firmwareTools } from './tools/def-firmware.ts';
+import { hardwareTools, restoreChip } from './tools/def-hardware.ts';
 import { dynamicTools } from './tools/def-dynamic.ts';
 import { triageTools } from './tools/def-triage.ts';
 import { iosTools } from './tools/def-ios.ts';
@@ -38,7 +39,7 @@ import { autoDebug } from './native/debuginfo.ts';
 
 export function createRegistry(): Registry {
   const reg = new Registry();
-  reg.add(...sessionTools, ...nativeTools, ...navTools, ...appTools, ...symbolTools, ...exportTools, ...cpuTools, ...hiddenTools, ...sigTools, ...transformTools, ...structTools, ...keyTools, ...trustTools, ...behaviorTools, ...firmwareTools, ...dynamicTools, ...rustTools, ...managedTools, ...iosTools, ...formatTools, ...format2Tools, ...modelTools, ...webTools, ...dartTools, ...bytecodeTools, ...diffTools, ...externalTools);
+  reg.add(...sessionTools, ...nativeTools, ...navTools, ...appTools, ...symbolTools, ...exportTools, ...cpuTools, ...hiddenTools, ...sigTools, ...transformTools, ...structTools, ...keyTools, ...trustTools, ...behaviorTools, ...firmwareTools, ...hardwareTools, ...dynamicTools, ...rustTools, ...managedTools, ...iosTools, ...formatTools, ...format2Tools, ...modelTools, ...webTools, ...dartTools, ...bytecodeTools, ...diffTools, ...externalTools);
   reg.add(...triageTools(reg), ...controlTools(reg));
   reg.add(...metaTools(reg));
   reg.forward = forwarder(reg);
@@ -49,5 +50,6 @@ export function createSession(opts: { db?: string; cwd?: string } = {}): Session
   const s = new Session(opts.db ? new Db(opts.db) : new Db(), opts.cwd);
   rustHooks(s);
   s.preAnalysis.push((t, p) => { autoDebug(t, p); });
+  s.postAnalysis.push((t, an) => { restoreChip(t, an); });
   return s;
 }

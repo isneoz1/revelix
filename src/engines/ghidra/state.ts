@@ -3,18 +3,24 @@
 import { escapeXml as X } from '../../util/xml.ts';
 import { strip, type CType, type FuncType, type TypeDb } from '../../native/ctypes.ts';
 import { engineArchId, type Language } from '../../engines/sleigh/languages.ts';
+import type { Layout } from '../../native/storage.ts';
 
-export interface StateFn { addr: bigint; name: string; proto?: FuncType; noreturn?: boolean; nocode?: boolean; inline?: string; jumpOverrides?: never }
-export interface StateData { addr: bigint; name: string; type: CType; readonly?: boolean }
+export interface StateFn { addr: bigint; name: string; proto?: FuncType; noreturn?: boolean; nocode?: boolean; /** One of the additional calling models (fixspec.ts). */ model?: string; /** Bytes it removes from the stack, its return address included (32-bit x86). */ pops?: number; /** The places of its arguments and of its result, when the engine would not find them by itself. */ layout?: Layout; /** In place of its calls: its own instructions (''), or a description of the compiler's specification. */ stand?: string }
+export interface StateData { addr: bigint; name: string; type: CType; readonly?: boolean; /** Other than the space of the code. */ space?: string }
 export interface StateInput {
   lang: Language;
   codeSpace: string;
+  /** Bytes of an address of that space. */
+  pointer?: number;
   types: TypeDb;
+  /** The compiler has several calling conventions, known by the names of the declarations (32-bit Windows). */
+  models?: boolean;
   funcs: StateFn[];
   data: StateData[];
   externals: { slot: bigint; target: bigint; name: string }[];
   readonly: { start: bigint; end: bigint }[];
-  volatile?: { start: bigint; end: bigint }[];
+  /** Places read and written every time, as the hardware changes them. */
+  volatile?: { start: bigint; end: bigint; space?: string }[];
   context?: { addr: bigint; vars: Record<string, number> }[];
   /** Registers of known value at the entry of a function (TOC, gp, t9…). */
   tracked?: { addr: bigint; regs: { name: string; val: bigint }[] }[];
@@ -24,7 +30,7 @@ export interface StateInput {
   /** Forced switch tables. */
   tables?: { fn: bigint; at: bigint; targets: bigint[] }[];
   /** Tail jumps to treat as a call followed by a return. */
-  tails?: { fn: bigint; at: bigint; /** Disguised return. */ ret?: boolean }[];
+  tails?: { fn: bigint; at: bigint; /** Disguised return. */ ret?: boolean; /** A call that is a jump inside the function (Thumb-1 far jump). */ branch?: boolean }[];
 }
 
 const h = (v: bigint | number) => '0x' + v.toString(16);
@@ -49,7 +55,8 @@ export class TypeWriter {
   ref(t: CType): string {
     switch (t.k) {
       case 'void': return '<void/>';
-      case 'base': return `<typeref name="${t.name}"/>`;
+      // (the engine has no numbers of 16 bits)
+      case 'base': return `<typeref name="${t.size === 2 && t.meta === 'float' ? 'undefined2' : t.name}"/>`;
       case 'ptr': return `<type name="" size="${this.db.abi.ptr}" metatype="ptr">${t.to.k === 'func' ? this.#code(t.to) : this.ref(t.to)}</type>`;
       case 'array': { const n = Math.max(1, t.n), sz = this.db.size(t.of); if (!sz) return '<typeref name="undefined"/>'; return `<type name="" size="${n * sz}" metatype="array" arraysize="${n}">${this.ref(t.of)}</type>`; }
       case 'func': return this.#code(t);
@@ -69,13 +76,20 @@ export class TypeWriter {
   cname(t: CType): string {
     switch (t.k) {
       case 'void': return 'void';
-      case 'base': return t.name;
+      case 'base': return t.size === 2 && t.meta === 'float' ? 'undefined2' : t.name;
       case 'ptr': { const u = strip(t.to); if (u.k === 'func') return 'code *'; if (u.k === 'struct' && !u.complete) return 'void *'; return this.cname(t.to) + ' *'; }
       case 'array': return this.cname(t.of) + ' *';
       case 'func': return 'code *';
       case 'struct': this.ref(t); return t.complete && t.size ? t.name : 'undefined';
       case 'enum': this.ref(t); return t.name;
       case 'typedef': { const u = strip(t); if (u.k === 'ptr' && strip(u.to).k === 'struct' && !(strip(u.to) as any).complete) return 'void *'; this.ref(t); return u.k === 'void' || u.k === 'func' || u.k === 'struct' ? this.cname(u) : t.name; }
+    }
+  }
+  /** The type of a value whose place is written in the state: the same as `cname`. */
+  value(t: CType): string {
+    const to = (x: string) => `<type name="" size="${this.db.abi.ptr}" metatype="ptr">${x}</type>`, code = '<typeref name="code"/>'; switch (t.k) {
+      case 'ptr': { const u = strip(t.to); return to(u.k === 'func' ? code : u.k === 'struct' && !u.complete ? '<void/>' : this.value(t.to)); } case 'array': return to(this.value(t.of)); case 'func': return to(code);
+      case 'typedef': { const u = strip(t); return u.k === 'ptr' || u.k === 'array' || u.k === 'func' ? this.value(u) : this.ref(t); } default: return this.ref(t);
     }
   }
   #codeDepth = 0;
@@ -135,11 +149,14 @@ export const fnAlias = (a: bigint) => 'F' + a.toString(16);
 export const dataAlias = (a: bigint) => 'D' + a.toString(16);
 const ident = (s: string, i: number) => { const n = s.replace(/\W/g, '_'); return /^[A-Za-z_]/.test(n) && !KEYWORDS.has(n) ? n : 'p_' + (n || i); };
 const KEYWORDS = new Set('typedef extern static auto register const restrict volatile inline struct union enum void int char short long float double bool code unsigned signed'.split(' '));
-export function protoLine(alias: string, f: FuncType, w: TypeWriter): string {
+/** Conventions a declaration may name, by the compilers that have several of them. */
+const MODELS = new Set(['__cdecl', '__stdcall', '__fastcall', '__thiscall']);
+export function protoLine(alias: string, f: FuncType, w: TypeWriter, models = false, model?: string): string {
   const used = new Set<string>();
   const ps = f.params.map((p, i) => { let n = ident(p.name, i); while (used.has(n)) n += '_'; used.add(n); return `${w.cname(p.type)} ${n}`; });
   if (f.variadic) ps.push('...');
-  return `parse line extern ${w.cname(f.ret)} ${alias}(${ps.join(', ') || 'void'});`;
+  // (the engine reads the convention before the type only: behind the star of a pointer it is an error)
+  return `parse line extern ${model ? model + ' ' : models && f.cc && MODELS.has(f.cc) ? f.cc + ' ' : ''}${w.cname(f.ret)} ${alias}(${ps.join(', ') || 'void'});`;
 }
 
 export function buildState(i: StateInput): { xml: string; cmds: string[] } {
@@ -151,19 +168,26 @@ export function buildState(i: StateInput): { xml: string; cmds: string[] } {
   const overrides = (f: StateFn): string => {
     const g = (i.forceGoto ?? []).filter((x) => x.fn === f.addr), n = (i.indirect ?? []).filter((x) => x.fn === f.addr), tl = (i.tails ?? []).filter((x) => x.fn === f.addr);
     if (!g.length && !n.length && !tl.length) return '';
-    return '<override>' + g.map((x) => `<forcegoto>${at(x.from)}${at(x.to)}</forcegoto>`).join('') + n.map((x) => `<indirectoverride>${at(x.call)}${at(x.target)}</indirectoverride>`).join('') + tl.map((x) => `<flow type="${x.ret ? 'return' : 'callreturn'}">${at(x.at)}</flow>`).join('') + '</override>';
+    return '<override>' + g.map((x) => `<forcegoto>${at(x.from)}${at(x.to)}</forcegoto>`).join('') + n.map((x) => `<indirectoverride>${at(x.call)}${at(x.target)}</indirectoverride>`).join('') + tl.map((x) => `<flow type="${x.branch ? 'branch' : x.ret ? 'return' : 'callreturn'}">${at(x.at)}</flow>`).join('') + '</override>';
   };
   const tables = (f: StateFn): string => {
     const l = (i.tables ?? []).filter((x) => x.fn === f.addr && x.targets.length);
     return l.length ? `<jumptablelist>${l.map((x) => `<jumptable>${at(x.at)}<basicoverride>${[...new Set(x.targets)].map((t) => `<dest space="${sp}" offset="${h(t)}"/>`).join('')}</basicoverride></jumptable>`).join('')}</jumptablelist>` : '';
   };
+  /** A function whose values have places of their own: symbols for its arguments, in its scope, and the place of its result. */
+  const placed = (f: StateFn, id: string): string => {
+    const { params, ret } = f.layout!, used = new Set<string>(), before = h(BigInt.asUintN(8 * (i.pointer ?? 8), f.addr - 1n)), name = (n: string, k: number) => { let x = ident(n, k); while (used.has(x)) x += '_'; used.add(x); return x; };
+    // (a register holds its argument at the very start of the function only)
+    const l = params.map((p, k) => `<mapsym><symbol name="${name(p.name, k)}" typelock="true" namelock="true" cat="0" index="${k}">${w.value(p.type)}</symbol>${p.at}<rangelist>${p.stack ? '' : `<range space="${sp}" first="${before}" last="${before}"/>`}</rangelist></mapsym>`).join('');
+    return `<localdb lock="false" main="stack"><scope name="${fnAlias(f.addr)}" id="${id}"><parent id="0x0"/><rangelist/><symbollist>${l}</symbollist></scope></localdb><prototype model="${f.model ?? 'default'}" modellock="true"${f.proto?.variadic ? ' dotdotdot="true"' : ''}${params.length ? '' : ' voidlock="true"'}${f.noreturn ? ' extrapop="unknown" noreturn="true"' : ''}><returnsym typelock="true">${ret ? ret.at + w.value(ret.type) : '<addr/><void/>'}</returnsym></prototype>`;
+  };
   for (const f of i.funcs) {
     const k = f.addr.toString();
     if (seen.has(k)) continue;
     seen.add(k);
-    const proto = f.noreturn ? '<prototype model="default" extrapop="unknown" noreturn="true"><returnsym><addr/><void/></returnsym></prototype>' : '';
-    syms.push(`<mapsym><function id="${h(0x1000 + seen.size)}" name="${fnAlias(f.addr)}" label="${X(f.name)}" size="1"${f.nocode ? ' nocode="true"' : ''}>${at(f.addr)}${overrides(f)}${proto}${tables(f)}</function>${at(f.addr)}<rangelist/></mapsym>`);
-    if (f.proto) cmds.push(protoLine(fnAlias(f.addr), f.proto, w));
+    const id = h(0x1000 + seen.size), proto = f.stand !== undefined ? `<prototype model="default"${f.stand ? '' : ' inline="true"'}><returnsym><addr/><void/></returnsym>${f.stand ? `<inject>${X(f.stand)}</inject>` : ''}</prototype>` : f.layout ? placed(f, id) : f.noreturn || f.model || f.pops !== undefined ? `<prototype model="${f.model ?? 'default'}"${f.model ? ' modellock="true"' : ''}${f.noreturn ? ' extrapop="unknown" noreturn="true"' : f.pops !== undefined ? ` extrapop="${f.pops}"` : ''}><returnsym><addr/><void/></returnsym></prototype>` : '';
+    syms.push(`<mapsym><function id="${id}" name="${fnAlias(f.addr)}" label="${X(f.name)}" size="1"${f.nocode ? ' nocode="true"' : ''}>${at(f.addr)}${overrides(f)}${proto}${tables(f)}</function>${at(f.addr)}<rangelist/></mapsym>`);
+    if (f.proto && !f.layout && f.stand === undefined) cmds.push(protoLine(fnAlias(f.addr), f.proto, w, i.models, f.model));
   }
   for (const e of i.externals) {
     const k = e.slot.toString();
@@ -172,16 +196,18 @@ export function buildState(i: StateInput): { xml: string; cmds: string[] } {
     syms.push(`<mapsym><externrefsymbol name="X${e.slot.toString(16)}" label="${X(e.name)}">${at(e.target)}</externrefsymbol>${at(e.slot)}<rangelist/></mapsym>`);
   }
   for (const d of i.data) {
+    if (d.space && d.space !== sp) { if (i.types.size(d.type)) syms.push(`<mapsym><symbol name="${dataAlias(d.addr)}${d.space}" label="${X(d.name)}" typelock="true" namelock="true" cat="-1">${w.ref(d.type)}</symbol><addr space="${d.space}" offset="${h(d.addr)}"/><rangelist/></mapsym>`); continue; }
     const k = d.addr.toString();
     if (seen.has(k) || !i.types.size(d.type)) continue;
     seen.add(k);
     syms.push(`<mapsym><symbol name="${dataAlias(d.addr)}" label="${X(d.name)}" typelock="true" namelock="true"${d.readonly ? ' readonly="true"' : ''} cat="-1">${w.ref(d.type)}</symbol>${at(d.addr)}<rangelist/></mapsym>`);
   }
-  const hole = (r: { start: bigint; end: bigint }, p: string) => `<hole space="${sp}" first="${h(r.start)}" last="${h(r.end - 1n)}" ${p}="true"/>`;
+  const hole = (r: { start: bigint; end: bigint; space?: string }, p: string) => `<hole space="${r.space ?? sp}" first="${h(r.start)}" last="${h(r.end - 1n)}" ${p}="true"/>`;
   const holes = i.readonly.map((r) => hole(r, 'readonly')).join('') + (i.volatile ?? []).map((r) => hole(r, 'volatile')).join('');
   const ctx = (i.context ?? []).map((c) => `<context_pointset space="${sp}" offset="${h(c.addr)}">${Object.entries(c.vars).map(([n, v]) => `<set name="${n}" val="${v}"/>`).join('')}</context_pointset>`).join('');
   const trk = (i.tracked ?? []).filter((c) => c.regs.length).map((c) => `<tracked_pointset space="${sp}" offset="${h(c.addr)}">${c.regs.map((r) => `<set name="${r.name}" val="${h(r.val)}"/>`).join('')}</tracked_pointset>`).join('');
-  const com = (i.comments ?? []).map((c) => `<comment type="user1">${at(c.fn)}${at(c.addr)}<text>${X(c.text)}</text></comment>`).join('');
+  // The engine only prints this type of comment inside a function
+  const com = (i.comments ?? []).map((c) => `<comment type="user2">${at(c.fn)}${at(c.addr)}<text>${X(c.text)}</text></comment>`).join('');
   const xml = `<raw_savefile name="/img.bin" target="${engineArchId(i.lang)}" adjustvma="0x0">${coreTypes(i.types)}<save_state loadersymbols="false">` +
     w.group() +
     `<db scopeidbyname="false"><scope name="" id="0x0"><symbollist>${holes}${syms.join('')}</symbollist></scope></db>` +

@@ -83,6 +83,64 @@ export function elf32(secs: { name: string; addr: number; data: Uint8Array; x?: 
   return out;
 }
 /** Minimal DEX: one class and its native (static) methods, Java descriptors provided. */
+/** Symbol of elfObject: sec is the index in secs (undefined: an external), bind 1 global (the default) or 0 local, type 2 function, 1 data, 3 section. */
+/** 32-bit Windows program: code at 0x401000; one slot of 4 bytes per imported function from 0x402000 on, a zero after each library; data at 0x403000. */
+export function pe32(code: Uint8Array, dlls: [string, string[]][], data: Uint8Array = new Uint8Array(4), exports: Record<string, number> = {}): Buffer {
+  const slots = dlls.reduce((n, [, l]) => n + l.length + 1, 0), names: Buffer[] = [], dir = 0x2000 + slots * 8, desc = Buffer.alloc((dlls.length + 1) * 20), iat = Buffer.alloc(slots * 4); let at = dir + desc.length, k = 0;
+  const text = (b: Buffer) => { const x = at, p = pad(b, 2); names.push(p); at += p.length; return x; };
+  dlls.forEach(([dll, l], i) => { desc.writeUInt32LE(0x2000 + (slots + k) * 4, i * 20); desc.writeUInt32LE(0x2000 + k * 4, i * 20 + 16); for (const n of l) { iat.writeUInt32LE(text(cat(u16(0), n + '\0')), k * 4); k++; } k++; desc.writeUInt32LE(text(Buffer.from(dll + '\0')), i * 20 + 12); });
+  const list = Object.entries(exports).sort(([a], [b]) => (a < b ? -1 : 1)); let ex = 0, exn = 0;
+  if (list.length) { at = Math.ceil(at / 4) * 4; const gap = at - dir - desc.length - names.reduce((n, b) => n + b.length, 0); if (gap) names.push(Buffer.alloc(gap)); ex = at; const n = list.length, h = Buffer.alloc(40 + 10 * n); names.push(h); at += h.length; h.writeUInt32LE(text(Buffer.from('t.dll\0')), 12); h.writeUInt32LE(1, 16); h.writeUInt32LE(n, 20); h.writeUInt32LE(n, 24); [40, 40 + 4 * n, 40 + 8 * n].forEach((o, i) => h.writeUInt32LE(ex + o, 28 + 4 * i)); list.forEach(([s, v], i) => { h.writeUInt32LE(v - 0x400000, 40 + 4 * i); h.writeUInt32LE(text(Buffer.from(s + '\0')), 40 + 4 * n + 4 * i); h.writeUInt16LE(i, 40 + 8 * n + 2 * i); }); exn = at - ex; }
+  const idata = cat(iat, iat, desc, ...names), secs = [['.text', 0x1000, code, 0x60000020], ['.idata', 0x2000, idata, 0xc0000040], ['.data', 0x3000, data, 0xc0000040]] as [string, number, Uint8Array, number][], h = Buffer.alloc(0x400); let off = 0x400;
+  h.write('MZ'); h.writeUInt32LE(0x80, 0x3c); h.write('PE\0\0', 0x80, 'latin1'); h.writeUInt16LE(0x14c, 0x84); h.writeUInt16LE(3, 0x86); h.writeUInt16LE(0xe0, 0x94); h.writeUInt16LE(0x102, 0x96); const o = 0x98;
+  h.writeUInt16LE(0x10b, o); h.writeUInt32LE(0x1000, o + 16); h.writeUInt32LE(0x400000, o + 28); h.writeUInt32LE(0x1000, o + 32); h.writeUInt32LE(0x200, o + 36); h.writeUInt16LE(6, o + 40); h.writeUInt16LE(6, o + 48); h.writeUInt32LE(0x4000, o + 56); h.writeUInt32LE(0x400, o + 60); h.writeUInt16LE(3, o + 68); h.writeUInt32LE(16, o + 92); h.writeUInt32LE(ex, o + 96); h.writeUInt32LE(exn, o + 100); h.writeUInt32LE(dir, o + 104); h.writeUInt32LE(desc.length, o + 108);
+  const body: Buffer[] = []; secs.forEach(([n, va, d, c], i) => { const s = 0x178 + i * 40, p = pad(d, 0x200); h.write(n, s, 'latin1'); h.writeUInt32LE(d.length, s + 8); h.writeUInt32LE(va, s + 12); h.writeUInt32LE(p.length, s + 16); h.writeUInt32LE(off, s + 20); h.writeUInt32LE(c, s + 36); off += p.length; body.push(p); });
+  return cat(h, ...body);
+}
+export interface ObjSym { name: string; sec?: number; value?: number; size?: number; type?: number; bind?: number; other?: number }
+/**
+ * Relocatable ELF object of either class and byte order: sections, symbols (written locals first) and relocations with addends
+ * (.rela, sym by name or 0 for none).
+ */
+export function elfObject(o: { bits: 32 | 64; le: boolean; machine: number; flags?: number; secs: { name: string; data: Uint8Array; x?: boolean; w?: boolean; align?: number }[]; syms: ObjSym[]; relas: { sec: number; off: number; type: number; sym: string | 0; addend?: number }[] }): Buffer {
+  const W = o.bits / 8, le = o.le, syms = [...o.syms.filter((s) => s.bind === 0), ...o.syms.filter((s) => s.bind !== 0)], firstGlobal = 1 + syms.filter((s) => s.bind === 0).length;
+  const index = (n: string) => { const i = syms.findIndex((s) => s.name === n); if (i < 0) throw new Error(`no symbol ${n}`); return i + 1; };
+  const bytes = (n: number, f: (d: DataView) => void) => { const b = Buffer.alloc(n); f(new DataView(b.buffer, b.byteOffset, n)); return b; };
+  const word = (d: DataView, at: number, v: number | bigint) => (W === 8 ? d.setBigUint64(at, BigInt.asUintN(64, BigInt(v)), le) : d.setUint32(at, Number(BigInt.asUintN(32, BigInt(v))), le));
+  const strs: string[] = [''], str = (n: string) => { if (!n) return 0; const at = strs.join('\0').length + 1; strs.push(n); return at; };
+  const symtab = Buffer.concat([Buffer.alloc(W === 8 ? 24 : 16), ...syms.map((s) => {
+    const name = str(s.name), info = ((s.bind ?? 1) << 4) | (s.type ?? 0), shndx = s.sec === undefined ? 0 : s.sec + 1;
+    return W === 8 ? bytes(24, (d) => { d.setUint32(0, name, le); d.setUint8(4, info); d.setUint8(5, s.other ?? 0); d.setUint16(6, shndx, le); d.setBigUint64(8, BigInt(s.value ?? 0), le); d.setBigUint64(16, BigInt(s.size ?? 0), le); })
+      : bytes(16, (d) => { d.setUint32(0, name, le); d.setUint32(4, s.value ?? 0, le); d.setUint32(8, s.size ?? 0, le); d.setUint8(12, info); d.setUint8(13, s.other ?? 0); d.setUint16(14, shndx, le); });
+  })]);
+  const strtab = Buffer.from(strs.join('\0') + '\0');
+  const relSecs = [...new Set(o.relas.map((r) => r.sec))].sort((a, b) => a - b);
+  const relas = relSecs.map((k) => Buffer.concat(o.relas.filter((r) => r.sec === k).map((r) => {
+    const s = r.sym ? index(r.sym) : 0;
+    return bytes(3 * W, (d) => { word(d, 0, r.off); word(d, W, W === 8 ? (BigInt(s) << 32n) | BigInt(r.type) : (s << 8) | r.type); word(d, 2 * W, r.addend ?? 0); });
+  })));
+  const names = ['', ...o.secs.map((s) => s.name), ...relSecs.map((k) => `.rela${o.secs[k].name}`), '.symtab', '.strtab', '.shstrtab'], shstr = Buffer.from(names.join('\0') + '\0');
+  const nameAt = (i: number) => (i ? names.slice(0, i).join('\0').length + 1 : 0);
+  const blobs = [...o.secs.map((s) => Buffer.from(s.data)), ...relas, symtab, strtab, shstr], eh = W === 8 ? 64 : 52, shsize = W === 8 ? 64 : 40;
+  const offs: number[] = []; let at = eh; for (const b of blobs) { at = Math.ceil(at / 16) * 16; offs.push(at); at += b.length; }
+  const shoff = Math.ceil(at / 16) * 16, n = names.length, ST = 1 + o.secs.length + relSecs.length;
+  const out = Buffer.alloc(shoff + n * shsize), d = new DataView(out.buffer, out.byteOffset, out.length);
+  out.set([0x7f, 0x45, 0x4c, 0x46, W === 8 ? 2 : 1, le ? 1 : 2, 1, 0]);
+  d.setUint16(16, 1, le); d.setUint16(18, o.machine, le); d.setUint32(20, 1, le);
+  if (W === 8) { d.setBigUint64(40, BigInt(shoff), le); d.setUint32(48, o.flags ?? 0, le); d.setUint16(52, eh, le); d.setUint16(58, shsize, le); d.setUint16(60, n, le); d.setUint16(62, n - 1, le); }
+  else { d.setUint32(32, shoff, le); d.setUint32(36, o.flags ?? 0, le); d.setUint16(40, eh, le); d.setUint16(46, shsize, le); d.setUint16(48, n, le); d.setUint16(50, n - 1, le); }
+  blobs.forEach((b, i) => out.set(b, offs[i]));
+  const sh = (i: number, type: number, flags: number, k: number, link = 0, info = 0, align = 1, ent = 0) => {
+    const p = shoff + i * shsize, size = blobs[k].length, off = offs[k];
+    if (W === 8) { d.setUint32(p, nameAt(i), le); d.setUint32(p + 4, type, le); d.setBigUint64(p + 8, BigInt(flags), le); d.setBigUint64(p + 24, BigInt(off), le); d.setBigUint64(p + 32, BigInt(size), le); d.setUint32(p + 40, link, le); d.setUint32(p + 44, info, le); d.setBigUint64(p + 48, BigInt(align), le); d.setBigUint64(p + 56, BigInt(ent), le); }
+    else { d.setUint32(p, nameAt(i), le); d.setUint32(p + 4, type, le); d.setUint32(p + 8, flags, le); d.setUint32(p + 16, off, le); d.setUint32(p + 20, size, le); d.setUint32(p + 24, link, le); d.setUint32(p + 28, info, le); d.setUint32(p + 32, align, le); d.setUint32(p + 36, ent, le); }
+  };
+  o.secs.forEach((s, k) => sh(1 + k, 1, 2 | (s.x ? 4 : 0) | (s.w ? 1 : 0), k, 0, 0, s.align ?? (s.x ? 4 : 8)));
+  relSecs.forEach((k, j) => sh(1 + o.secs.length + j, 4, 0x40, o.secs.length + j, ST, 1 + k, W, 3 * W));
+  sh(ST, 2, 0, o.secs.length + relSecs.length, ST + 1, firstGlobal, W, W === 8 ? 24 : 16); sh(ST + 1, 3, 0, o.secs.length + relSecs.length + 1); sh(ST + 2, 3, 0, o.secs.length + relSecs.length + 2);
+  return out;
+}
+
 export function miniDex(cls: string, methods: [string, string[], string][]): Buffer {
   const strs = [...new Set([cls, 'Ljava/lang/Object;', ...methods.flatMap(([n, ps, r]) => [n, r, ...ps]), ...methods.map(([, ps, r]) => (r[0] === '[' ? 'L' : r[0]) + ps.map((t) => (t[0] === '[' ? 'L' : t[0])).join(''))])];
   const types = [...new Set([cls, 'Ljava/lang/Object;', ...methods.flatMap(([, ps, r]) => [r, ...ps])])];

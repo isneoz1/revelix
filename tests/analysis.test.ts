@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync, deflateSync, deflateRawSync } from 'node:zlib';
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { call, data, elf64, home, put, text, ROOT } from './helpers.ts';
 import { ssdeep, ssdeepCompare, tlsh, tlshDiff } from '../src/native/fuzzy.ts';
 import { parseOps, runOps, salsa20, tea, rc4 } from '../src/native/transforms.ts';
-import { extractIocs, toStix, toSuricata } from '../src/native/iocs.ts';
+import { extractIocs, toMisp, toStix, toSuricata } from '../src/native/iocs.ts';
+import { WALLETS, blake2b, keccak256 } from '../src/native/wallets.ts';
 import { deobfuscate } from '../src/native/deobf.ts';
 import { expandKey, SBOX } from '../src/native/keys.ts';
 import { parseSig, sigFormats, findMasked } from '../src/native/sigs.ts';
@@ -229,6 +230,36 @@ test('iocs: network, host, validated wallets; false positives left out; STIX and
   assert.ok(!/dns\.query; content:"discord\.com"/.test(sur), 'no DNS rule on a legitimate service');
   const f = put('iocs/sample.txt', lines.join('\n')), t = await data('iocs', { target: f, defang: true });
   assert.ok(t.url.some((q: any) => q.value === 'hxxp://evil-c2[.]example[.]xyz/gate.php?id=42'));
+});
+
+test('wallets: 19 currencies recognized by their checksum, one altered character refused, exports that say what they leave out', async () => {
+  // The two hash functions Node lacks: published values, and BLAKE2b of 64 bytes as Node computes it
+  assert.equal(keccak256(Buffer.alloc(0)).toString('hex'), 'c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470'); assert.equal(keccak256(Buffer.from('transfer(address,uint256)')).toString('hex', 0, 4), 'a9059cbb');
+  for (const n of [0, 1, 127, 128, 129, 300]) { const d = Buffer.from(Array.from({ length: n }, (_, i) => (i * 7 + n) & 255)); assert.equal(blake2b(d, 64).toString('hex'), createHash('blake2b512').update(d).digest('hex')); }
+  // Dash has no address as public as those below: one is built, version 0x4c and twenty bytes
+  const body = Buffer.concat([Buffer.from([0x4c]), Buffer.from(Array.from({ length: 20 }, (_, i) => i * 11))]), sum = createHash('sha256').update(createHash('sha256').update(body).digest()).digest().subarray(0, 4); let v = BigInt(`0x${Buffer.concat([body, sum]).toString('hex')}`), dash = '';
+  for (; v; v /= 58n) dash = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'[Number(v % 58n)] + dash;
+  const known: [string, ...string[]][] = [
+    ['bitcoin', '3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy', 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', 'bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0'], ['litecoin', 'LM2WMpR1Rp6j3Sa59cMXMs1SPzj9eXpGc1', 'ltc1qw508d6qejxtdg4y5r3zarvary0c5xw7kgmn4n9'],
+    ['monero', '44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A', '888tNkZrPN6JsEgekjMnABU4TBzc2Dt29EPAvkRxbANsAnjyPbb3iQ1YBRk1UXcdRsiKc9dhwMVgN5S9cQUiyoogDavup3H'],
+    ['nano', 'nano_1111111111111111111111111111111111111111111111111111hifc8npp', 'xrb_1111111111111111111111111111111111111111111111111111hifc8npp'], ['dogecoin', 'DH5yaieqoZN36fDVciNyRueRGvGLR3mr7L'], ['dash', dash], ['zcash', 't1VmmGiyjVNeCjxDZzg7vZmd99WyzVby9yC'],
+    ['bitcoin_cash', 'bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a', 'qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a'], ['tron', 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'], ['ripple', 'rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh', 'rrrrrrrrrrrrrrrrrrrrrhoLvTp'],
+    ['stellar', 'GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7'], ['cardano', 'addr1qx2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzer3n0d3vllmyqwsx5wktcd8cc3sq835lu7drv2xwl2wywfgse35a3x', 'Ae2tdPwUPEZFRbyhz3cpfC2CumGzNkFBN2L42rcUc2yjQpEkxDbkPodpMAi'],
+    ['polkadot', '15oF4uVJwmo4TdGW7VfQxNLavjCXviqxT9S1MgbjMNHr6Sp5', 'HNZata7iMYWmk5RvZRTiAsSDhV8366zq2YGb3tLH5Upf74F', '5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY'], ['algorand', 'VCMJKWOY5P5P7SKMZFFOCEROPJCZOTIJMNIYNUCKH7LRO45JMJP6UYBIJA'],
+    ['tezos', 'tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb', 'KT1PWx2mnDueood7fEmfbBDKx1D9BAnnXitn'], ['ton', 'EQDtFpEwcFAEcRe5mLVh2N6C0x-_hJEM7W61_JLnSF74p4q2'], ['cosmos', 'cosmos1hsk6jryyqjfhp5dhc55tc9jtckygx0eph6dd02'],
+  ];
+  const find = (s: string) => extractIocs([{ text: s, where: 'x' }]).iocs.filter((q) => (WALLETS as readonly string[]).includes(q.type));
+  for (const [type, ...list] of known) for (const a of list) {
+    assert.deepEqual(find(`pay ${a} today`).map((q) => [q.type, q.value]), [[type, a]], a);
+    // Another character of the same alphabet in the middle
+    const i = a.length >> 1, other = [...a.slice(-20)].find((c) => c !== a[i])!; assert.deepEqual(find(`pay ${a.slice(0, i)}${other}${a.slice(i + 1)} today`), [], `altered ${a}`);
+  }
+  // Ethereum: the capitals are the checksum, and may be missing; Solana has none, the words around it decide
+  assert.deepEqual(['0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed', '0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed', '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAEd'].map((a) => find(a).map((q) => [q.type, q.note])[0]), [['ethereum', undefined], ['ethereum', undefined], ['ethereum', 'its capitals do not match its checksum (EIP-55)']]);
+  const sol = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'; assert.deepEqual(find(`id ${sol}`), []); assert.equal(find(`Solana mint ${sol}`)[0].type, 'solana');
+  const f = put('iocs/wallets.txt', `${known[3][1]}\n${known[0][1]}\nhttp://drain.example.xyz/a\n`), t = await data('iocs', { target: f, type: 'wallet' }); assert.deepEqual(Object.keys(t).filter((k) => (WALLETS as readonly string[]).includes(k)).sort(), ['bitcoin', 'nano']);
+  assert.match(await text('iocs', { target: f, format: 'stix' }), /2 values without an equivalent in this format, left out: 1 bitcoin, 1 nano/);
+  const misp = JSON.parse(toMisp(extractIocs([{ text: known[3][1], where: 'x' }]).iocs, { name: 'x' })), at = (misp.Event ?? misp.response?.[0]?.Event ?? misp).Attribute.find((q: any) => q.value === known[3][1]); assert.equal(at.type, 'text'); assert.match(at.comment, /Wallet address \(nano\)/);
 });
 
 test('deobfuscate: three-layer PowerShell, VBScript, batch', async () => {

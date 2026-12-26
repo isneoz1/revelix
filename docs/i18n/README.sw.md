@@ -11,7 +11,7 @@
 
 Rudisha nyuma (dekompaili), chunguza na eleza faili lolote la binari — msimbo asilia, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, programu dhibiti na zaidi ya miundo 300 ya faili — kwa injini moja, inayotolewa kama seva ya MCP, mstari wa amri na kiolesura cha wavuti. Kila kitu kinaendeshwa kwenye kompyuta yako.
 
-Imeundwa na kutunzwa na [NeoZ](https://github.com/isneoz1) · bure na chanzo huria (MIT) · toleo 3.0.0 · 137 zana
+Imeundwa na kutunzwa na [NeoZ](https://github.com/isneoz1) · bure na chanzo huria (MIT) · toleo 3.1.0 · 138 zana
 
 > Ukurasa huu ni tafsiri iliyofanywa kwa msaada wa AI: README ya Kiingereza ndiyo marejeo, na masahihisho yanakaribishwa. Kiolesura na matokeo ya zana za Opsis yako kwa Kiingereza.
 
@@ -31,7 +31,7 @@ node bin/opsis.mjs ui              # kiolesura cha wavuti cha ndani
 
 <div>
 
-Amri ya jumla: `npm install -g github:isneoz1/opsis`
+Amri ya jumla: `npm install -g https://github.com/isneoz1/opsis/releases/latest/download/opsis.tgz`
 
 ## Itumie pamoja na AI yako (MCP)
 
@@ -48,7 +48,7 @@ Inafanya kazi na Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini 
 
 ## Inachofanya
 
-- **Msimbo asilia**: PE, ELF, Mach-O na aina 180 za vichakataji; C bandia kutoka kwa dekompaila ya Ghidra iliyokusanywa kuwa WebAssembly, uigaji, Z3, kuweka viraka.
+- **Msimbo asilia**: PE, ELF, Mach-O na aina 235 za vichakataji; C bandia kutoka kwa dekompaila ya Ghidra iliyokusanywa kuwa WebAssembly, uigaji, Z3, kuweka viraka.
 - **Msimbo unaosimamiwa na bytecode**: Rust, .NET (dekompaila ya C#), Java na Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang.
 - **Programu zilizofungashwa**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (iliyodekompailiwa), AutoHotkey, PS2EXE; visakinishi vya Inno Setup na WiX Burn.
 - **Programu dhibiti na mifumo ya faili**: UEFI na Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, picha za Android — hutolewa kwa kujirudia.

@@ -14,7 +14,7 @@ export interface Pe {
   entry: number; base: bigint; imageSize: number; headerSize: number; fileAlign: number; sectAlign: number; checksum: number; linker: string; osVersion: string;
   isDll: boolean; isDriver: boolean; isEfi: boolean; isNet: boolean;
   sections: PeSection[]; imports: PeImport[]; exports: PeExport[]; exportName: string; resources: PeResource[];
-  dirs: { rva: number; size: number }[]; tls: number[]; runtime: RuntimeFunction[]; debug: any[]; pdb?: { path: string; guid: string; age: number };
+  dirs: { rva: number; size: number }[]; tls: number[]; /** Thread-local data: the initial content (relative addresses), the zeros after it, the word that takes the number of the module. */ tlsBlock?: { start: number; end: number; zero: number; index: number; align: number }; runtime: RuntimeFunction[]; debug: any[]; pdb?: { path: string; guid: string; age: number };
   rich: { product: number; build: number; count: number; desc: string }[]; imphash: string; overlay: { off: number; size: number; entropy: number } | null;
   loadConfig: Record<string, any> | null; relocs: { rva: number; type: number }[]; guardFunctions: number[];
   warnings: string[];
@@ -157,6 +157,7 @@ export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?:
     for (let i = 0; i < 64; i++) { const q = rvaToOff(cb + i * psz); if (q < 0 || !b.has(q, psz)) break; const v = is64 ? b.u64(q) : BigInt(b.u32(q)); if (!v) break; out.push(Number(v - base)); }
     return out;
   }, [] as number[]);
+  const tlsBlock = guard('TLS', () => { const o = dirs[9].rva ? rvaToOff(dirs[9].rva) : -1; if (o < 0 || !b.has(o, 4 * psz + 8)) return undefined; const at = (i: number) => Number((is64 ? b.u64(o + 8 * i) : BigInt(b.u32(o + 4 * i))) - base), al = b.u32(o + 4 * psz + 4) >>> 20 & 15; return { start: at(0), end: at(1), index: at(2), zero: b.u32(o + 4 * psz), align: al ? 1 << al - 1 : 16 }; }, undefined);
 
   // .pdata (x64 / ARM64 / ARM)
   const runtime = opts.runtime === false ? [] : guard('exception table', () => {
@@ -251,7 +252,7 @@ export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?:
   const loadConfig = guard('load config', () => {
     const o = dirs[10].rva ? rvaToOff(dirs[10].rva) : -1;
     if (o < 0) return null;
-    const size = Math.min(b.u32(o), 0x180), P = (off32: number, off64: number): bigint | undefined => { const q = is64 ? off64 : off32; return q + psz <= size && b.has(o + q, psz) ? (is64 ? b.u64(o + q) : BigInt(b.u32(o + q))) : undefined; };
+    const size = Math.min(b.u32(o), 0x180), P = (off32: number, off64: number): bigint | undefined => { const q = is64 ? off64 : off32; return q && q + psz <= size && b.has(o + q, psz) ? (is64 ? b.u64(o + q) : BigInt(b.u32(o + q))) : undefined; };
     const lc: Record<string, any> = { size, timestamp: b.u32(o + 4), securityCookie: P(60, 88), seHandlerTable: P(64, 96), seHandlerCount: P(68, 104), guardCFCheck: P(72, 112), guardCFDispatch: P(76, 120), guardCFTable: P(80, 128), guardCFCount: P(84, 136) };
     const gf = is64 ? 144 : 88;
     if (gf + 4 <= size) {
@@ -261,7 +262,8 @@ export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?:
       const stride = 4 + (f >>> 28), tab = lc.guardCFTable as bigint | undefined, cnt = Math.min(Number(lc.guardCFCount ?? 0n), 500000);
       if (tab && tab > base) { const t = rvaToOff(Number(tab - base)); if (t >= 0) for (let i = 0; i < cnt && b.has(t + i * stride, 4); i++) guardFunctions.push(b.u32(t + i * stride)); }
     }
-    if (is64) { lc.volatileMetadata = P(0, 232); lc.guardEHContTable = P(0, 224); lc.castGuard = P(0, 280); lc.guardMemcpy = P(0, 288); }
+    Object.assign(lc, { volatileMetadata: P(160, 256), guardEHContTable: P(164, 264), guardEHContCount: P(168, 272), guardXFGCheck: P(172, 280), guardXFGDispatch: P(176, 288), guardXFGTableDispatch: P(180, 296), castGuard: P(184, 304), guardMemcpy: P(188, 312) });
+    for (const k of Object.keys(lc)) if (lc[k] === undefined) delete lc[k];
     for (const k of Object.keys(lc)) if (typeof lc[k] === 'bigint') lc[k] = hex(lc[k]);
     return lc;
   }, null);
@@ -277,7 +279,7 @@ export function parsePe(data: Uint8Array, opts: { runtime?: boolean; resources?:
     is64, machine, machineName: MACHINES[machine] ?? hex(machine), timestamp: b.u32(pe + 8), chars: FCH.filter(([m]) => fch & m).map((x) => x[1]), subsystem: SUBSYS[subsystem] ?? `#${subsystem}`,
     dllChars: DLLCH.filter(([m]) => dc & m).map((x) => x[1]), rawDllChars: dc, entry: b.u32(opt + 16), base, imageSize: b.u32(opt + 56), headerSize: b.u32(opt + 60), fileAlign, sectAlign: b.u32(opt + 32),
     checksum: b.u32(opt + 64), linker: `${b.u8(opt + 2)}.${b.u8(opt + 3)}`, osVersion: `${b.u16(opt + 40)}.${b.u16(opt + 42)}`, isDll: !!(fch & 0x2000), isDriver: subsystem === 1, isEfi: subsystem >= 10 && subsystem <= 13, isNet: !!dirs[14].rva,
-    sections, imports, exports, exportName, resources, dirs, tls, runtime, debug, pdb, rich, imphash, overlay, loadConfig, relocs, guardFunctions, warnings, rvaToOff, offToRva,
+    sections, imports, exports, exportName, resources, dirs, tls, tlsBlock, runtime, debug, pdb, rich, imphash, overlay, loadConfig, relocs, guardFunctions, warnings, rvaToOff, offToRva,
   };
 }
 

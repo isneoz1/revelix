@@ -11,7 +11,7 @@
 
 کسی بھی بائنری فائل کو ڈی کمپائل کریں، دریافت کریں اور سمجھیں — نیٹو کوڈ، Rust، .NET، Java/Android، iOS، Python، WebAssembly، Go، فرم ویئر اور 300 سے زیادہ فائل فارمیٹس — ایک ہی انجن کے ساتھ، جو MCP سرور، کمانڈ لائن اور ویب انٹرفیس کے طور پر دستیاب ہے۔ سب کچھ مقامی طور پر چلتا ہے۔
 
-[NeoZ](https://github.com/isneoz1) کا بنایا اور برقرار رکھا ہوا · آزاد اور اوپن سورس (MIT) · ورژن 3.0.0 · 137 ٹولز
+[NeoZ](https://github.com/isneoz1) کا بنایا اور برقرار رکھا ہوا · آزاد اور اوپن سورس (MIT) · ورژن 3.1.0 · 138 ٹولز
 
 > یہ صفحہ اے آئی کی مدد سے کیا گیا ترجمہ ہے: حوالہ انگریزی README ہے اور اصلاحات کا خیرمقدم ہے۔ Opsis کا انٹرفیس اور ٹولز کے نتائج انگریزی زبان میں ہیں۔
 
@@ -31,7 +31,7 @@ node bin/opsis.mjs ui              # مقامی ویب انٹرفیس
 
 <div dir="rtl">
 
-عالمی کمانڈ: `npm install -g github:isneoz1/opsis`
+عالمی کمانڈ: `npm install -g https://github.com/isneoz1/opsis/releases/latest/download/opsis.tgz`
 
 ## اپنے اے آئی کے ساتھ استعمال کریں (MCP)
 
@@ -48,7 +48,7 @@ opsis setup claude --write     # ترتیب لکھ دیتا ہے (ایک بیک 
 
 ## یہ کیا کرتا ہے
 
-- **نیٹو کوڈ**: PE، ELF، Mach-O اور 180 پروسیسر اقسام؛ WebAssembly میں کمپائل شدہ Ghidra ڈی کمپائلر سے سیوڈو C، ایمولیشن، Z3، پیچنگ۔
+- **نیٹو کوڈ**: PE، ELF، Mach-O اور 235 پروسیسر اقسام؛ WebAssembly میں کمپائل شدہ Ghidra ڈی کمپائلر سے سیوڈو C، ایمولیشن، Z3، پیچنگ۔
 - **منظم کوڈ اور بائٹ کوڈ**: Rust، .NET (C# ڈی کمپائلر)، Java اور Android (APK، DEX، JNI)، iOS، Python 2.7–3.14، WebAssembly، Go، Lua، Erlang۔
 - **پیک شدہ ایپلیکیشنز**: Bun، pkg، nexe، Node.js SEA، .NET single-file، AutoIt (ڈی کمپائل شدہ)، AutoHotkey، PS2EXE؛ Inno Setup اور WiX Burn انسٹالرز۔
 - **فرم ویئر اور فائل سسٹمز**: UEFI اور Secure Boot، ESP32، Cortex-M، squashfs، ext4، APFS، Android امیجز — بار بار کھول کر نکالے جاتے ہیں۔

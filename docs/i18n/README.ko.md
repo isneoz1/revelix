@@ -11,7 +11,7 @@
 
 네이티브 코드, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, 펌웨어 그리고 300개 이상의 파일 형식까지 — 어떤 바이너리든 하나의 엔진으로 디컴파일하고 탐색하고 설명합니다. MCP 서버, 명령줄, 웹 인터페이스로 제공되며 모든 작업은 로컬에서 실행됩니다.
 
-[NeoZ](https://github.com/isneoz1)이 만들고 관리합니다 · 무료 오픈 소스 (MIT) · 버전 3.0.0 · 137 개 도구
+[NeoZ](https://github.com/isneoz1)이 만들고 관리합니다 · 무료 오픈 소스 (MIT) · 버전 3.1.0 · 138 개 도구
 
 > 이 페이지는 AI의 도움을 받아 번역했습니다. 영어 README가 기준이며 수정 제안을 환영합니다. Opsis의 인터페이스와 도구 출력은 영어입니다.
 
@@ -31,7 +31,7 @@ node bin/opsis.mjs ui              # 로컬 웹 인터페이스
 
 <div>
 
-전역 명령: `npm install -g github:isneoz1/opsis`
+전역 명령: `npm install -g https://github.com/isneoz1/opsis/releases/latest/download/opsis.tgz`
 
 ## 내 AI와 함께 사용하기 (MCP)
 
@@ -48,7 +48,7 @@ Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, O
 
 ## 주요 기능
 
-- **네이티브 코드**: PE, ELF, Mach-O와 180가지 프로세서 변형. WebAssembly로 컴파일한 Ghidra 디컴파일러의 의사 C 코드, 에뮬레이션, Z3, 패치.
+- **네이티브 코드**: PE, ELF, Mach-O와 235가지 프로세서 변형. WebAssembly로 컴파일한 Ghidra 디컴파일러의 의사 C 코드, 에뮬레이션, Z3, 패치.
 - **관리 코드와 바이트코드**: Rust, .NET (C# 디컴파일러), Java와 Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang.
 - **패키징된 애플리케이션**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (디컴파일), AutoHotkey, PS2EXE. Inno Setup과 WiX Burn 설치 프로그램.
 - **펌웨어와 파일 시스템**: UEFI와 Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, Android 이미지 — 재귀적으로 추출.

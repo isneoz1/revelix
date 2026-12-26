@@ -11,7 +11,7 @@
 
 Dekompiluj, badaj i wyjaśniaj dowolne pliki binarne — kod natywny, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware i ponad 300 formatów plików — jednym silnikiem, dostępnym jako serwer MCP, wiersz poleceń i interfejs WWW. Wszystko działa lokalnie.
 
-Stworzone i utrzymywane przez [NeoZ](https://github.com/isneoz1) · wolne i otwarte oprogramowanie (MIT) · wersja 3.0.0 · 137 narzędzi
+Stworzone i utrzymywane przez [NeoZ](https://github.com/isneoz1) · wolne i otwarte oprogramowanie (MIT) · wersja 3.1.0 · 138 narzędzi
 
 > Ta strona to tłumaczenie wykonane z pomocą AI: wiążący jest README w języku angielskim, a poprawki są mile widziane. Interfejs i wyniki narzędzi Opsis są po angielsku.
 
@@ -31,7 +31,7 @@ node bin/opsis.mjs ui              # lokalny interfejs WWW
 
 <div>
 
-Polecenie globalne: `npm install -g github:isneoz1/opsis`
+Polecenie globalne: `npm install -g https://github.com/isneoz1/opsis/releases/latest/download/opsis.tgz`
 
 ## Używaj ze swoją AI (MCP)
 
@@ -48,7 +48,7 @@ Działa z Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Co
 
 ## Co potrafi
 
-- **Kod natywny**: PE, ELF, Mach-O i 180 wariantów procesorów; pseudo-C z dekompilatora Ghidra skompilowanego do WebAssembly, emulacja, Z3, łatanie.
+- **Kod natywny**: PE, ELF, Mach-O i 235 wariantów procesorów; pseudo-C z dekompilatora Ghidra skompilowanego do WebAssembly, emulacja, Z3, łatanie.
 - **Kod zarządzany i kod bajtowy**: Rust, .NET (dekompilator C#), Java i Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang.
 - **Spakowane aplikacje**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (zdekompilowany), AutoHotkey, PS2EXE; instalatory Inno Setup i WiX Burn.
 - **Firmware i systemy plików**: UEFI i Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, obrazy Androida — rozpakowywane rekurencyjnie.

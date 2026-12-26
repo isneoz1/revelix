@@ -200,7 +200,7 @@ function filesView(x: Target): any {
     catch { out.push({ file: short(x, r.url), kind: 'application manifest', note: 'unreadable JSON' }); }
   }
   for (const r of get(/\.ico$/)) out.push({ file: short(x, r.url), kind: 'icon', bytes: r.size, sha256: createHash('sha256').update(r.body!).digest('hex') });
-  for (const r of get(/\.LICENSE\.txt$/)) out.push({ file: short(x, r.url), kind: 'licences of the bundled code', text: cutText(text(r), 4000) });
+  for (const r of get(/\.LICENSE\.txt$/)) out.push({ file: short(x, r.url), kind: 'licenses of the bundled code', text: cutText(text(r), 4000) });
   const types = new Map<string, number>(); for (const j of P.flatMap((p) => p.data)) for (const q of Array.isArray(j?.['@graph']) ? j['@graph'] : [j]) { const k = [q?.['@type']].flat().join(', ') || '?'; types.set(k, (types.get(k) ?? 0) + 1); }
   if (types.size) out.push({ file: '(in the pages)', kind: 'structured data (JSON-LD)', types: topCounts(types, 40) });
   const com = [...new Set(P.flatMap((p) => p.comments))].filter((k) => !/^\[if |^<!\[|^\/?wp:|^\/?ko\b|^\$|^[\s\-[\]/]*$/.test(k)); if (com.length) out.push({ file: '(in the pages)', kind: 'comments left in the source', comments: cutList(com.map((k) => cutText(k.replace(/\s+/g, ' '), 300)), 60) });

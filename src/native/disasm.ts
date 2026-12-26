@@ -68,12 +68,11 @@ export function disassemble(p: Program, an: Analysis | null, start: number, opts
   }
   const s = Sleigh.get(p.arch.lang);
   const ctx = s.context({ ...p.context, ...(opts.thumb ?? (an?.isThumb(start) || p.thumb.has(start)) ? { TMode: 1 } : {}) }), cx = an?.contexts ?? new Contexts(s);
-  const fetch = (x: bigint, n: number) => { const o = p.toOff(x); return o < 0 ? null : p.read(o, n); };
   for (let a = start; out.length < max && a < end;) {
     try {
-      const i = s.disasm(p.va(a), fetch, cx.get(a, ctx));
+      const i = s.disasm(p.va(a), p.fetch, cx.get(a, ctx));
       if (i.commits.length || cx.has(a)) cx.note(a, i.len, i.commits, ctx, (x) => p.toOff(x));
-      out.push({ addr: a, bytes: p.read(a, i.len)!.slice(), text: `${i.mnemonic.padEnd(7)} ${high(p, i.body)}`.trimEnd(), note: note(a) });
+      out.push({ addr: a, bytes: p.read(a, i.len)!.slice(), text: `${i.mnemonic.padEnd(7)} ${high(p, i.body)}`.trimEnd(), note: i.by ? [i.by, note(a)].filter(Boolean).join(' · ') : note(a) });
       a += i.len;
     } catch {
       const b = p.read(a, Math.max(1, s.align));
@@ -91,10 +90,9 @@ export function formatAsm(p: Program, lines: AsmLine[], bytes = false): string {
 export function pcode(p: Program, start: number, opts: { count?: number; end?: number; thumb?: boolean; an?: Analysis | null } = {}): string {
   // Contexts known to the analysis (Thumb-2 IT blocks…): an isolated instruction is translated as in its block
   const s = Sleigh.get(p.arch.lang), ctx = s.context({ ...p.context, ...(opts.thumb ? { TMode: 1 } : {}) }), cx = opts.an?.contexts ?? new Contexts(s), out: string[] = [];
-  const fetch = (x: bigint, n: number) => { const o = p.toOff(x); return o < 0 ? null : p.read(o, n); };
   for (let a = start, n = 0; n < (opts.count ?? 200) && a < (opts.end ?? Infinity); n++) {
     let l;
-    try { l = s.lift(p.va(a), fetch, cx.get(a, ctx)); cx.note(a, l.len, l.commits, ctx, (x) => p.toOff(x)); } catch (e: any) { out.push(`${p.fmt(a)}  (${e.message})`); break; }
+    try { l = s.lift(p.va(a), p.fetch, cx.get(a, ctx)); cx.note(a, l.len, l.commits, ctx, (x) => p.toOff(x)); } catch (e: any) { out.push(`${p.fmt(a)}  (${e.message})`); break; }
     out.push(`${p.fmt(a)}  ${l.mnemonic} ${high(p, l.body)}`, ...l.ops.map((o) => `    ${s.fmtOp(o)}`));
     a += l.len;
   }

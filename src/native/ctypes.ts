@@ -11,13 +11,13 @@ export type CType =
   | { k: 'array'; of: CType; n: number }
   | { k: 'struct'; name: string; union: boolean; size: number; align: number; fields: Field[]; complete: boolean }
   | { k: 'enum'; name: string; size: number; signed: boolean; values: [string, bigint][] }
-  | { k: 'func'; ret: CType; params: Param[]; variadic: boolean; cc?: string }
+  | { k: 'func'; ret: CType; params: Param[]; variadic: boolean; cc?: string; /** Its numbers are in general registers, whatever the ABI (routines of the compilers). */ plain?: boolean }
   | { k: 'typedef'; name: string; to: CType };
 export type FuncType = Extract<CType, { k: 'func' }>;
 export type StructType = Extract<CType, { k: 'struct' }>;
 export type EnumType = Extract<CType, { k: 'enum' }>;
 
-export interface Abi { ptr: number; long: number; wchar: number; structAlign?: number }
+export interface Abi { ptr: number; long: number; wchar: number; structAlign?: number; /** Base type of “long double”: it depends on the processor and on the system. */ ldbl?: string }
 export const ABI_LP64: Abi = { ptr: 8, long: 8, wchar: 4 };
 export const ABI_LLP64: Abi = { ptr: 8, long: 4, wchar: 2 };
 export const ABI_ILP32: Abi = { ptr: 4, long: 4, wchar: 4 };
@@ -47,7 +47,9 @@ export class TypeDb {
     add(base('bool', 1, 'bool')); add(base('char', 1, 'int', { char: true })); add(base('schar', 1, 'int')); add(base('uchar', 1, 'uint'));
     add(base('short', 2, 'int')); add(base('ushort', 2, 'uint')); add(base('int', 4, 'int')); add(base('uint', 4, 'uint'));
     add(base('longlong', 8, 'int')); add(base('ulonglong', 8, 'uint')); add(base('int128', 16, 'int')); add(base('uint128', 16, 'uint'));
-    add(base('float', 4, 'float')); add(base('double', 8, 'float')); add(base('float10', 10, 'float')); add(base('float16', 16, 'float')); add(base('half', 2, 'float'));
+    add(base('float', 4, 'float')); add(base('double', 8, 'float')); add(base('float10', 10, 'float')); add(base('float16', 16, 'float')); add(base('half', 2, 'float')); add(base('bfloat16', 2, 'float'));
+    // Two doubles whose sum is the number (PowerPC)
+    if (abi.ldbl === 'ibm128') add(base('ibm128', 16, 'float'));
     add(base('wchar_t', abi.wchar, 'int', { utf: true })); add(base('char16_t', 2, 'int', { utf: true })); add(base('char32_t', 4, 'int', { utf: true }));
     add(base('undefined', 1, 'unknown')); add(base('undefined2', 2, 'unknown')); add(base('undefined4', 4, 'unknown')); add(base('undefined8', 8, 'unknown'));
     add(base('code', 1, 'code'));
@@ -261,7 +263,7 @@ class CParser {
       if (word === 'void') type = VOID;
       else if (word === 'char') type = sign === 'u' ? b('uchar') : sign === 's' ? b('schar') : b('char');
       else if (word === 'float') type = b('float');
-      else if (word === 'double') type = longs ? b(this.db.abi.wchar === 2 ? 'double' : 'float10') : b('double');
+      else if (word === 'double') type = longs ? b(this.db.abi.ldbl ?? (this.db.abi.wchar === 2 ? 'double' : 'float10')) : b('double');
       else if (word === '__int64') type = b(sign === 'u' ? 'ulonglong' : 'longlong');
       else if (word === '__int128') type = b(sign === 'u' ? 'uint128' : 'int128');
       else if (word === '__int8') type = b(sign === 'u' ? 'uchar' : 'schar');

@@ -12,6 +12,7 @@ import { Analysis, type Func } from '../native/analyze.ts';
 import { Decompiler, type FuncNotes } from '../native/decompile.ts';
 import { StringIndex } from '../native/strings.ts';
 import { attachApis } from '../native/apidb.ts';
+import { settleCopies, withStartup } from '../dynamic/startup.ts';
 import { Apk } from '../mobile/apk.ts';
 import { plural } from '../util/cut.ts';
 
@@ -76,6 +77,7 @@ export class Target {
     if (!this.#prog) {
       if (!this.isNative) throw new NotNative(`“${this.name}” (${this.ident.desc}) is not a native binary. For a raw binary, reopen it with “lang” (e.g. ARM:LE:32:Cortex, MIPS:BE:32:default) and “base”.`);
       this.#prog = loadProgram(this.data, this.load);
+      withStartup(this.#prog);
       attachApis(this.#prog);
       this.#apkJni(this.#prog);
       this.#applyNames();
@@ -106,6 +108,8 @@ export class Target {
       const p = this.program;
       for (const h of this.session.preAnalysis) h(this, p);
       this.#an = new Analysis(p).run({ deadlineMs: Number(process.env.OPSIS_ANALYSIS_MS) || 180_000 });
+      // Code the start-up copies to RAM: once known, its constants count, so the analysis is made again
+      if (p.copies.length && settleCopies(p, (s) => this.#an!.coveredIn(s))) this.#an = new Analysis(p).run({ deadlineMs: Number(process.env.OPSIS_ANALYSIS_MS) || 180_000 });
       for (const n of this.session.db.notes(this.sha256, 'function')) { try { this.#an.define(n.addr); } catch { /* invalid address */ } }
       for (const h of this.session.postAnalysis) h(this, this.#an);
       this.#applyNames();

@@ -11,7 +11,7 @@
 
 Dekompilasi, jelajahi, dan jelaskan biner apa pun — kode native, Rust, .NET, Java/Android, iOS, Python, WebAssembly, Go, firmware, dan lebih dari 300 format berkas — dengan satu mesin, tersedia sebagai server MCP, baris perintah, dan antarmuka web. Semuanya berjalan secara lokal.
 
-Dibuat dan dikelola oleh [NeoZ](https://github.com/isneoz1) · gratis dan sumber terbuka (MIT) · versi 3.0.0 · 137 alat
+Dibuat dan dikelola oleh [NeoZ](https://github.com/isneoz1) · gratis dan sumber terbuka (MIT) · versi 3.1.0 · 138 alat
 
 > Halaman ini adalah terjemahan yang dibuat dengan bantuan AI: README berbahasa Inggris adalah acuannya dan koreksi sangat diterima. Antarmuka dan keluaran alat Opsis berbahasa Inggris.
 
@@ -31,7 +31,7 @@ node bin/opsis.mjs ui              # antarmuka web lokal
 
 <div>
 
-Perintah global: `npm install -g github:isneoz1/opsis`
+Perintah global: `npm install -g https://github.com/isneoz1/opsis/releases/latest/download/opsis.tgz`
 
 ## Gunakan bersama AI Anda (MCP)
 
@@ -48,7 +48,7 @@ Bekerja dengan Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CL
 
 ## Apa yang dilakukannya
 
-- **Kode native**: PE, ELF, Mach-O, dan 180 varian prosesor; pseudo-C dari dekompilator Ghidra yang dikompilasi ke WebAssembly, emulasi, Z3, patching.
+- **Kode native**: PE, ELF, Mach-O, dan 235 varian prosesor; pseudo-C dari dekompilator Ghidra yang dikompilasi ke WebAssembly, emulasi, Z3, patching.
 - **Kode terkelola dan bytecode**: Rust, .NET (dekompilator C#), Java dan Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang.
 - **Aplikasi terkemas**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (didekompilasi), AutoHotkey, PS2EXE; penginstal Inno Setup dan WiX Burn.
 - **Firmware dan sistem berkas**: UEFI dan Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, image Android — diekstrak secara rekursif.

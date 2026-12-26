@@ -4,6 +4,7 @@ import { gunzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { enginesDir } from '../util/paths.ts';
 import type { TypeDb } from './ctypes.ts';
+import { ruleOf, type Target } from './rtproto.ts';
 import type { Program } from './program.ts';
 
 interface Win32Db { f: Record<string, string>; t: Record<string, string>; dll: Record<string, string>; c: Record<string, Record<string, number>> }
@@ -89,34 +90,40 @@ function indexDecls(src: string): { pre: string[]; f: Map<string, string> } {
   return { pre, f };
 }
 let libcIdx: ReturnType<typeof indexDecls> | undefined;
+const RULE = '__opsis_rule';
 
 /** Plugs the databases into a program's type system. */
 export function attachApis(p: Program) {
   const db = p.types;
   libc ??= readFileSync(join(enginesDir(), 'types', 'libc.h'), 'utf8');
   libcIdx ??= indexDecls(libc);
-  const bits = p.arch.bits === 64 ? '@64' : '@32';
-  const busy = new Set<string>();
+  // What differs by processor has a name with its mark: x64 (and what ARM64 shares with it), x86, ARM64
+  const marks = p.arch.cpu === 'arm64' ? ['@arm64', '@64'] : p.arch.bits === 64 ? ['@64'] : ['@32'], own = (l: Record<string, string>, n: string): string | undefined => { for (const m of marks) if (l[n + m]) return l[n + m]; return undefined; };
+  const busy = new Set<string>(), none = new Set<string>(), target: Target = { lang: p.arch.lang, os: p.os, psize: p.psize };
   let preLoaded = false;
   // bionic: d_ino and d_off are 64-bit, even on 32-bit (d_name at 0x13)
   const bionic = (d: string) => (p.os === 'android' ? d.replace('struct dirent { ulong d_ino; long d_off;', 'struct dirent { ulonglong d_ino; longlong d_off;') : d);
   const loadPre = () => { if (preLoaded) return; preLoaded = true; for (const d of libcIdx!.pre) { try { db.parse(bionic(d)); } catch { /* declaration ignored */ } } };
   if (p.os !== 'windows' && p.os !== 'efi') loadPre();
+  /** On 32-bit Windows, who removes the arguments from the stack depends on the convention: the one of the library, unless the declaration says it. */
+  const said = (name: string, cc: string): boolean => { const f = db.funcs.get(name); if (f && !f.cc && p.os === 'windows' && p.arch.cpu === 'x86') f.cc = cc; return !!f; };
   db.lazy = (kind, name) => {
     const key = kind + name;
-    if (busy.has(key)) return false;
+    if (busy.has(key) || none.has(key)) return false;
     busy.add(key);
     try {
       if (kind === 'func') {
         if (p.os === 'windows') {
-          const w = win32(), d = (p.arch.bits === 32 ? w.f[name + '@32'] : undefined) ?? w.f[name] ?? (name.startsWith('Zw') ? w.f['Nt' + name.slice(2)]?.replace(' Nt', ' Zw') : undefined);
-          if (d) { db.parse(d); return db.funcs.has(name); }
+          const w = win32(), d = own(w.f, name) ?? w.f[name] ?? (name.startsWith('Zw') ? w.f['Nt' + name.slice(2)]?.replace(' Nt', ' Zw') : undefined);
+          if (d) { db.parse(d); return said(name, '__stdcall'); }
         }
         const l = libcIdx!.f.get(name);
-        if (l) { loadPre(); db.parse(l); return db.funcs.has(name); }
-        return false;
+        if (l) { loadPre(); db.parse(l); return said(name, '__cdecl'); }
+        const r = ruleOf(name, target); if (!r) { none.add(key); return false; }
+        // (declared under a name of its own: that of the function may not be an identifier)
+        const at = r.text.indexOf('('), { type } = db.parseProto(`${r.text.slice(0, at)} ${RULE}${r.text.slice(at)}`); db.funcs.delete(RULE); if (r.plain) type.plain = true; db.funcs.set(name, type); return said(name, '__cdecl');
       }
-      if (p.os === 'windows') { const w = win32(), d = w.t[name + bits] ?? w.t[name]; if (d) { db.parse(d); return true; } }
+      if (p.os === 'windows') { const w = win32(), d = own(w.t, name) ?? w.t[name]; if (d) { db.parse(d); return true; } }
       return false;
     } catch { return false; } finally { busy.delete(key); }
   };

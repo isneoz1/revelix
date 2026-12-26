@@ -15,7 +15,7 @@
   "ai_text": "Funciona con Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline y LM Studio. Después pregunta con tus propias palabras, por ejemplo: «Abre este APK y explica qué hacen sus métodos nativos».",
   "h_what": "Qué hace",
   "what": [
-   "**Código nativo**: PE, ELF, Mach-O y 180 variantes de procesador; pseudo-C del descompilador de Ghidra compilado a WebAssembly, emulación, Z3, parches.",
+   "**Código nativo**: PE, ELF, Mach-O y 235 variantes de procesador; pseudo-C del descompilador de Ghidra compilado a WebAssembly, emulación, Z3, parches.",
    "**Código gestionado y bytecode**: Rust, .NET (descompilador C#), Java y Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang.",
    "**Aplicaciones empaquetadas**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (descompilado), AutoHotkey, PS2EXE; instaladores Inno Setup y WiX Burn.",
    "**Firmware y sistemas de archivos**: UEFI y Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, imágenes Android — extraídos de forma recursiva.",
@@ -46,7 +46,7 @@
   "ai_text": "Funciona com Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline e LM Studio. Depois é só pedir com suas palavras, por exemplo: “Abra este APK e explique o que fazem os seus métodos nativos.”",
   "h_what": "O que ele faz",
   "what": [
-   "**Código nativo**: PE, ELF, Mach-O e 180 variantes de processador; pseudo-C do descompilador do Ghidra compilado para WebAssembly, emulação, Z3, patches.",
+   "**Código nativo**: PE, ELF, Mach-O e 235 variantes de processador; pseudo-C do descompilador do Ghidra compilado para WebAssembly, emulação, Z3, patches.",
    "**Código gerenciado e bytecode**: Rust, .NET (descompilador C#), Java e Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang.",
    "**Aplicações empacotadas**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (descompilado), AutoHotkey, PS2EXE; instaladores Inno Setup e WiX Burn.",
    "**Firmware e sistemas de arquivos**: UEFI e Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, imagens Android — extraídos recursivamente.",
@@ -77,7 +77,7 @@
   "ai_text": "Funktioniert mit Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline und LM Studio. Fragen Sie dann in eigenen Worten, zum Beispiel: „Öffne diese APK und erkläre, was ihre nativen Methoden tun.“",
   "h_what": "Was es kann",
   "what": [
-   "**Nativer Code**: PE, ELF, Mach-O und 180 Prozessorvarianten; Pseudo-C aus dem nach WebAssembly kompilierten Ghidra-Decompiler, Emulation, Z3, Patchen.",
+   "**Nativer Code**: PE, ELF, Mach-O und 235 Prozessorvarianten; Pseudo-C aus dem nach WebAssembly kompilierten Ghidra-Decompiler, Emulation, Z3, Patchen.",
    "**Verwalteter Code und Bytecode**: Rust, .NET (C#-Decompiler), Java und Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang.",
    "**Gepackte Anwendungen**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (dekompiliert), AutoHotkey, PS2EXE; Installer von Inno Setup und WiX Burn.",
    "**Firmware und Dateisysteme**: UEFI und Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, Android-Images — rekursiv extrahiert.",
@@ -108,7 +108,7 @@
   "ai_text": "Funziona con Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline e LM Studio. Poi chiedi con parole tue, per esempio: «Apri questo APK e spiega cosa fanno i suoi metodi nativi».",
   "h_what": "Cosa fa",
   "what": [
-   "**Codice nativo**: PE, ELF, Mach-O e 180 varianti di processore; pseudo-C dal decompilatore di Ghidra compilato in WebAssembly, emulazione, Z3, patch.",
+   "**Codice nativo**: PE, ELF, Mach-O e 235 varianti di processore; pseudo-C dal decompilatore di Ghidra compilato in WebAssembly, emulazione, Z3, patch.",
    "**Codice gestito e bytecode**: Rust, .NET (decompilatore C#), Java e Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang.",
    "**Applicazioni impacchettate**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (decompilato), AutoHotkey, PS2EXE; installer Inno Setup e WiX Burn.",
    "**Firmware e file system**: UEFI e Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, immagini Android — estratti in modo ricorsivo.",
@@ -139,7 +139,7 @@
   "ai_text": "Werkt met Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline en LM Studio. Vraag het daarna in je eigen woorden, bijvoorbeeld: ‘Open deze APK en leg uit wat de native methoden doen.’",
   "h_what": "Wat het doet",
   "what": [
-   "**Native code**: PE, ELF, Mach-O en 180 processorvarianten; pseudo-C uit de naar WebAssembly gecompileerde Ghidra-decompiler, emulatie, Z3, patchen.",
+   "**Native code**: PE, ELF, Mach-O en 235 processorvarianten; pseudo-C uit de naar WebAssembly gecompileerde Ghidra-decompiler, emulatie, Z3, patchen.",
    "**Beheerde code en bytecode**: Rust, .NET (C#-decompiler), Java en Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang.",
    "**Ingepakte toepassingen**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (gedecompileerd), AutoHotkey, PS2EXE; installatieprogramma's van Inno Setup en WiX Burn.",
    "**Firmware en bestandssystemen**: UEFI en Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, Android-images — recursief uitgepakt.",
@@ -170,7 +170,7 @@
   "ai_text": "Działa z Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline i LM Studio. Potem po prostu zapytaj własnymi słowami, na przykład: „Otwórz ten plik APK i wyjaśnij, co robią jego metody natywne”.",
   "h_what": "Co potrafi",
   "what": [
-   "**Kod natywny**: PE, ELF, Mach-O i 180 wariantów procesorów; pseudo-C z dekompilatora Ghidra skompilowanego do WebAssembly, emulacja, Z3, łatanie.",
+   "**Kod natywny**: PE, ELF, Mach-O i 235 wariantów procesorów; pseudo-C z dekompilatora Ghidra skompilowanego do WebAssembly, emulacja, Z3, łatanie.",
    "**Kod zarządzany i kod bajtowy**: Rust, .NET (dekompilator C#), Java i Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang.",
    "**Spakowane aplikacje**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (zdekompilowany), AutoHotkey, PS2EXE; instalatory Inno Setup i WiX Burn.",
    "**Firmware i systemy plików**: UEFI i Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, obrazy Androida — rozpakowywane rekurencyjnie.",
@@ -201,7 +201,7 @@
   "ai_text": "Працює з Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline і LM Studio. Потім просто запитайте своїми словами, наприклад: «Відкрий цей APK і поясни, що роблять його нативні методи».",
   "h_what": "Що він уміє",
   "what": [
-   "**Нативний код**: PE, ELF, Mach-O і 180 варіантів процесорів; псевдо-C з декомпілятора Ghidra, скомпільованого у WebAssembly, емуляція, Z3, патчі.",
+   "**Нативний код**: PE, ELF, Mach-O і 235 варіантів процесорів; псевдо-C з декомпілятора Ghidra, скомпільованого у WebAssembly, емуляція, Z3, патчі.",
    "**Керований код і байт-код**: Rust, .NET (декомпілятор C#), Java та Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang.",
    "**Упаковані застосунки**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (декомпільований), AutoHotkey, PS2EXE; інсталятори Inno Setup і WiX Burn.",
    "**Прошивки та файлові системи**: UEFI і Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, образи Android — рекурсивне розпакування.",
@@ -232,7 +232,7 @@
   "ai_text": "Работает с Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline и LM Studio. Затем просто спросите своими словами, например: «Открой этот APK и объясни, что делают его нативные методы».",
   "h_what": "Что он умеет",
   "what": [
-   "**Нативный код**: PE, ELF, Mach-O и 180 вариантов процессоров; псевдо-C из декомпилятора Ghidra, скомпилированного в WebAssembly, эмуляция, Z3, патчи.",
+   "**Нативный код**: PE, ELF, Mach-O и 235 вариантов процессоров; псевдо-C из декомпилятора Ghidra, скомпилированного в WebAssembly, эмуляция, Z3, патчи.",
    "**Управляемый код и байт-код**: Rust, .NET (декомпилятор C#), Java и Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang.",
    "**Упакованные приложения**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (декомпилированный), AutoHotkey, PS2EXE; установщики Inno Setup и WiX Burn.",
    "**Прошивки и файловые системы**: UEFI и Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, образы Android — рекурсивная распаковка.",
@@ -263,7 +263,7 @@
   "ai_text": "Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline ve LM Studio ile çalışır. Ardından kendi sözlerinizle sorun, örneğin: “Bu APK'yi aç ve yerel yöntemlerinin ne yaptığını açıkla.”",
   "h_what": "Neler yapar",
   "what": [
-   "**Yerel kod**: PE, ELF, Mach-O ve 180 işlemci çeşidi; WebAssembly'ye derlenmiş Ghidra derleyicisinden sözde C, öykünme, Z3, yama.",
+   "**Yerel kod**: PE, ELF, Mach-O ve 235 işlemci çeşidi; WebAssembly'ye derlenmiş Ghidra derleyicisinden sözde C, öykünme, Z3, yama.",
    "**Yönetilen kod ve bayt kodu**: Rust, .NET (C# geri derleyici), Java ve Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang.",
    "**Paketlenmiş uygulamalar**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (geri derlenmiş), AutoHotkey, PS2EXE; Inno Setup ve WiX Burn yükleyicileri.",
    "**Ürün yazılımı ve dosya sistemleri**: UEFI ve Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, Android imajları — özyinelemeli olarak çıkarılır.",
@@ -294,7 +294,7 @@
   "ai_text": "يعمل مع Claude Code وClaude Desktop وCursor وVS Code وWindsurf وGemini CLI وCodex CLI وOpenCode وZed وCline وLM Studio. ثم اسأل بكلماتك، مثلًا: «افتح ملف APK هذا واشرح ما تفعله دواله الأصلية».",
   "h_what": "ماذا يفعل",
   "what": [
-   "**الشيفرة الأصلية**: PE وELF وMach-O و180 نوعًا من المعالجات؛ شيفرة C تقريبية من مفكّك Ghidra المترجَم إلى WebAssembly، ومحاكاة، وZ3، وترقيع.",
+   "**الشيفرة الأصلية**: PE وELF وMach-O و235 نوعًا من المعالجات؛ شيفرة C تقريبية من مفكّك Ghidra المترجَم إلى WebAssembly، ومحاكاة، وZ3، وترقيع.",
    "**الشيفرة المُدارة والشيفرة الوسيطة**: Rust و.NET (مفكّك C#) وJava وAndroid (APK وDEX وJNI) وiOS وPython 2.7–3.14 وWebAssembly وGo وLua وErlang.",
    "**التطبيقات المحزومة**: Bun وpkg وnexe وNode.js SEA و.NET single-file وAutoIt (مفكوك الترجمة) وAutoHotkey وPS2EXE؛ ومثبّتات Inno Setup وWiX Burn.",
    "**البرامج الثابتة وأنظمة الملفات**: UEFI وSecure Boot وESP32 وCortex-M وsquashfs وext4 وAPFS وصور Android — تُستخرَج بشكل متكرر.",
@@ -325,7 +325,7 @@
   "ai_text": "با Claude Code، Claude Desktop، Cursor، VS Code، Windsurf، Gemini CLI، Codex CLI، OpenCode، Zed، Cline و LM Studio کار می‌کند. سپس به زبان خودتان بپرسید، برای نمونه: «این APK را باز کن و توضیح بده متدهای بومی آن چه می‌کنند.»",
   "h_what": "چه کارهایی می‌کند",
   "what": [
-   "**کد بومی**: PE، ELF، Mach-O و ۱۸۰ گونهٔ پردازنده؛ شبه‌C از دی‌کامپایلر Ghidra که به WebAssembly کامپایل شده، شبیه‌سازی، Z3، وصله‌کردن.",
+   "**کد بومی**: PE، ELF، Mach-O و ۲۳۵ گونهٔ پردازنده؛ شبه‌C از دی‌کامپایلر Ghidra که به WebAssembly کامپایل شده، شبیه‌سازی، Z3، وصله‌کردن.",
    "**کد مدیریت‌شده و بایت‌کد**: Rust، .NET (دی‌کامپایلر C#)، Java و Android (APK، DEX، JNI)، iOS، Python 2.7–3.14، WebAssembly، Go، Lua، Erlang.",
    "**برنامه‌های بسته‌بندی‌شده**: Bun، pkg، nexe، Node.js SEA، .NET single-file، AutoIt (دی‌کامپایل‌شده)، AutoHotkey، PS2EXE؛ نصب‌کننده‌های Inno Setup و WiX Burn.",
    "**میان‌افزار و سامانه‌های فایل**: UEFI و Secure Boot، ESP32، Cortex-M، squashfs، ext4، APFS، ایمیج‌های Android — به‌صورت بازگشتی استخراج می‌شوند.",
@@ -356,7 +356,7 @@
   "ai_text": "یہ Claude Code، Claude Desktop، Cursor، VS Code، Windsurf، Gemini CLI، Codex CLI، OpenCode، Zed، Cline اور LM Studio کے ساتھ کام کرتا ہے۔ پھر اپنے الفاظ میں پوچھیں، مثلاً: “یہ APK کھولو اور بتاؤ کہ اس کے نیٹو میتھڈز کیا کرتے ہیں۔”",
   "h_what": "یہ کیا کرتا ہے",
   "what": [
-   "**نیٹو کوڈ**: PE، ELF، Mach-O اور 180 پروسیسر اقسام؛ WebAssembly میں کمپائل شدہ Ghidra ڈی کمپائلر سے سیوڈو C، ایمولیشن، Z3، پیچنگ۔",
+   "**نیٹو کوڈ**: PE، ELF، Mach-O اور 235 پروسیسر اقسام؛ WebAssembly میں کمپائل شدہ Ghidra ڈی کمپائلر سے سیوڈو C، ایمولیشن، Z3، پیچنگ۔",
    "**منظم کوڈ اور بائٹ کوڈ**: Rust، .NET (C# ڈی کمپائلر)، Java اور Android (APK، DEX، JNI)، iOS، Python 2.7–3.14، WebAssembly، Go، Lua، Erlang۔",
    "**پیک شدہ ایپلیکیشنز**: Bun، pkg، nexe، Node.js SEA، .NET single-file، AutoIt (ڈی کمپائل شدہ)، AutoHotkey، PS2EXE؛ Inno Setup اور WiX Burn انسٹالرز۔",
    "**فرم ویئر اور فائل سسٹمز**: UEFI اور Secure Boot، ESP32، Cortex-M، squashfs، ext4، APFS، Android امیجز — بار بار کھول کر نکالے جاتے ہیں۔",
@@ -387,7 +387,7 @@
   "ai_text": "यह Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline और LM Studio के साथ काम करता है। फिर अपने शब्दों में पूछें, जैसे: “इस APK को खोलो और बताओ कि इसके नेटिव मेथड क्या करते हैं।”",
   "h_what": "यह क्या करता है",
   "what": [
-   "**नेटिव कोड**: PE, ELF, Mach-O और 180 प्रोसेसर प्रकार; WebAssembly में कंपाइल किए गए Ghidra डीकंपाइलर से स्यूडो-C, इम्यूलेशन, Z3, पैचिंग।",
+   "**नेटिव कोड**: PE, ELF, Mach-O और 235 प्रोसेसर प्रकार; WebAssembly में कंपाइल किए गए Ghidra डीकंपाइलर से स्यूडो-C, इम्यूलेशन, Z3, पैचिंग।",
    "**मैनेज्ड कोड और बाइटकोड**: Rust, .NET (C# डीकंपाइलर), Java और Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang।",
    "**पैक किए गए ऐप्लिकेशन**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (डीकंपाइल किया हुआ), AutoHotkey, PS2EXE; Inno Setup और WiX Burn इंस्टॉलर।",
    "**फ़र्मवेयर और फ़ाइल सिस्टम**: UEFI और Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, Android इमेज — परत-दर-परत निकाले जाते हैं।",
@@ -418,7 +418,7 @@
   "ai_text": "এটি Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline ও LM Studio-র সঙ্গে কাজ করে। তারপর নিজের ভাষায় জিজ্ঞেস করুন, যেমন: “এই APK খোলো এবং এর নেটিভ মেথডগুলো কী করে তা ব্যাখ্যা করো।”",
   "h_what": "এটি কী করে",
   "what": [
-   "**নেটিভ কোড**: PE, ELF, Mach-O ও ১৮০ ধরনের প্রসেসর; WebAssembly-তে কম্পাইল করা Ghidra ডিকম্পাইলার থেকে সিউডো-C, এমুলেশন, Z3, প্যাচিং।",
+   "**নেটিভ কোড**: PE, ELF, Mach-O ও ২৩৫ ধরনের প্রসেসর; WebAssembly-তে কম্পাইল করা Ghidra ডিকম্পাইলার থেকে সিউডো-C, এমুলেশন, Z3, প্যাচিং।",
    "**ম্যানেজড কোড ও বাইটকোড**: Rust, .NET (C# ডিকম্পাইলার), Java ও Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang।",
    "**প্যাক করা অ্যাপ্লিকেশন**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (ডিকম্পাইল করা), AutoHotkey, PS2EXE; Inno Setup ও WiX Burn ইনস্টলার।",
    "**ফার্মওয়্যার ও ফাইল সিস্টেম**: UEFI ও Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, Android ইমেজ — ধাপে ধাপে বের করা হয়।",
@@ -449,7 +449,7 @@
   "ai_text": "Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline, LM Studio ஆகியவற்றுடன் செயல்படுகிறது. பிறகு உங்கள் சொந்த வார்த்தைகளில் கேளுங்கள், எடுத்துக்காட்டாக: “இந்த APK-ஐத் திறந்து அதன் நேட்டிவ் முறைகள் என்ன செய்கின்றன என்று விளக்கு.”",
   "h_what": "இது என்ன செய்கிறது",
   "what": [
-   "**நேட்டிவ் குறியீடு**: PE, ELF, Mach-O மற்றும் 180 செயலி வகைகள்; WebAssembly-க்குத் தொகுக்கப்பட்ட Ghidra சிதைத்தொகுப்பியிலிருந்து போலி-C, எமுலேஷன், Z3, பேட்சிங்.",
+   "**நேட்டிவ் குறியீடு**: PE, ELF, Mach-O மற்றும் 235 செயலி வகைகள்; WebAssembly-க்குத் தொகுக்கப்பட்ட Ghidra சிதைத்தொகுப்பியிலிருந்து போலி-C, எமுலேஷன், Z3, பேட்சிங்.",
    "**நிர்வகிக்கப்பட்ட குறியீடு மற்றும் பைட்குறியீடு**: Rust, .NET (C# சிதைத்தொகுப்பி), Java மற்றும் Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang.",
    "**பொதி செய்யப்பட்ட பயன்பாடுகள்**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (சிதைத்தொகுக்கப்பட்டது), AutoHotkey, PS2EXE; Inno Setup மற்றும் WiX Burn நிறுவிகள்.",
    "**நிலைப்பொருள் மற்றும் கோப்பு முறைமைகள்**: UEFI மற்றும் Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, Android படிமங்கள் — அடுக்கடுக்காகப் பிரித்தெடுக்கப்படும்.",
@@ -480,7 +480,7 @@
   "ai_text": "Bekerja dengan Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline, dan LM Studio. Lalu tanyakan dengan kata-kata Anda sendiri, misalnya: “Buka APK ini dan jelaskan apa yang dilakukan metode native-nya.”",
   "h_what": "Apa yang dilakukannya",
   "what": [
-   "**Kode native**: PE, ELF, Mach-O, dan 180 varian prosesor; pseudo-C dari dekompilator Ghidra yang dikompilasi ke WebAssembly, emulasi, Z3, patching.",
+   "**Kode native**: PE, ELF, Mach-O, dan 235 varian prosesor; pseudo-C dari dekompilator Ghidra yang dikompilasi ke WebAssembly, emulasi, Z3, patching.",
    "**Kode terkelola dan bytecode**: Rust, .NET (dekompilator C#), Java dan Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang.",
    "**Aplikasi terkemas**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (didekompilasi), AutoHotkey, PS2EXE; penginstal Inno Setup dan WiX Burn.",
    "**Firmware dan sistem berkas**: UEFI dan Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, image Android — diekstrak secara rekursif.",
@@ -511,7 +511,7 @@
   "ai_text": "Hoạt động với Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline và LM Studio. Sau đó chỉ cần hỏi bằng lời của bạn, ví dụ: “Mở tệp APK này và giải thích các phương thức native của nó làm gì.”",
   "h_what": "Những gì nó làm",
   "what": [
-   "**Mã gốc**: PE, ELF, Mach-O và 180 biến thể bộ xử lý; giả mã C từ trình dịch ngược Ghidra biên dịch sang WebAssembly, giả lập, Z3, vá lỗi.",
+   "**Mã gốc**: PE, ELF, Mach-O và 235 biến thể bộ xử lý; giả mã C từ trình dịch ngược Ghidra biên dịch sang WebAssembly, giả lập, Z3, vá lỗi.",
    "**Mã được quản lý và bytecode**: Rust, .NET (trình dịch ngược C#), Java và Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang.",
    "**Ứng dụng được đóng gói**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (đã dịch ngược), AutoHotkey, PS2EXE; trình cài đặt Inno Setup và WiX Burn.",
    "**Firmware và hệ thống tệp**: UEFI và Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, ảnh Android — được giải nén đệ quy.",
@@ -542,7 +542,7 @@
   "ai_text": "ใช้งานได้กับ Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline และ LM Studio จากนั้นถามด้วยคำพูดของคุณเอง เช่น “เปิด APK นี้และอธิบายว่าเมธอดเนทีฟของมันทำอะไร”",
   "h_what": "ทำอะไรได้บ้าง",
   "what": [
-   "**โค้ดเนทีฟ**: PE, ELF, Mach-O และโปรเซสเซอร์ 180 แบบ; ซูโดซีจากดีคอมไพเลอร์ Ghidra ที่คอมไพล์เป็น WebAssembly, การจำลอง, Z3, การแพตช์",
+   "**โค้ดเนทีฟ**: PE, ELF, Mach-O และโปรเซสเซอร์ 235 แบบ; ซูโดซีจากดีคอมไพเลอร์ Ghidra ที่คอมไพล์เป็น WebAssembly, การจำลอง, Z3, การแพตช์",
    "**โค้ดแบบจัดการและไบต์โค้ด**: Rust, .NET (ดีคอมไพเลอร์ C#), Java และ Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang",
    "**แอปพลิเคชันที่ถูกแพ็ก**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (ดีคอมไพล์แล้ว), AutoHotkey, PS2EXE; ตัวติดตั้ง Inno Setup และ WiX Burn",
    "**เฟิร์มแวร์และระบบไฟล์**: UEFI และ Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, อิมเมจ Android — แตกไฟล์แบบเรียกซ้ำ",
@@ -573,7 +573,7 @@
   "ai_text": "支持 Claude Code、Claude Desktop、Cursor、VS Code、Windsurf、Gemini CLI、Codex CLI、OpenCode、Zed、Cline 和 LM Studio。然后用你自己的话提问，例如：“打开这个 APK，解释它的原生方法做了什么。”",
   "h_what": "功能",
   "what": [
-   "**原生代码**：PE、ELF、Mach-O 及 180 种处理器变体；由编译为 WebAssembly 的 Ghidra 反编译器生成伪 C 代码，支持仿真、Z3 求解和打补丁。",
+   "**原生代码**：PE、ELF、Mach-O 及 235 种处理器变体；由编译为 WebAssembly 的 Ghidra 反编译器生成伪 C 代码，支持仿真、Z3 求解和打补丁。",
    "**托管代码与字节码**：Rust、.NET（C# 反编译器）、Java 与 Android（APK、DEX、JNI）、iOS、Python 2.7–3.14、WebAssembly、Go、Lua、Erlang。",
    "**打包应用**：Bun、pkg、nexe、Node.js SEA、.NET single-file、AutoIt（已反编译）、AutoHotkey、PS2EXE；Inno Setup 与 WiX Burn 安装程序。",
    "**固件与文件系统**：UEFI 与安全启动、ESP32、Cortex-M、squashfs、ext4、APFS、Android 镜像——递归提取。",
@@ -604,7 +604,7 @@
   "ai_text": "支援 Claude Code、Claude Desktop、Cursor、VS Code、Windsurf、Gemini CLI、Codex CLI、OpenCode、Zed、Cline 與 LM Studio。接著用你自己的話提問，例如：「開啟這個 APK，並說明它的原生方法做了什麼。」",
   "h_what": "功能",
   "what": [
-   "**原生程式碼**：PE、ELF、Mach-O 與 180 種處理器變體；由編譯為 WebAssembly 的 Ghidra 反編譯器產生虛擬 C 程式碼，支援模擬、Z3 求解與修補。",
+   "**原生程式碼**：PE、ELF、Mach-O 與 235 種處理器變體；由編譯為 WebAssembly 的 Ghidra 反編譯器產生虛擬 C 程式碼，支援模擬、Z3 求解與修補。",
    "**受控程式碼與位元組碼**：Rust、.NET（C# 反編譯器）、Java 與 Android（APK、DEX、JNI）、iOS、Python 2.7–3.14、WebAssembly、Go、Lua、Erlang。",
    "**封裝應用程式**：Bun、pkg、nexe、Node.js SEA、.NET single-file、AutoIt（已反編譯）、AutoHotkey、PS2EXE；Inno Setup 與 WiX Burn 安裝程式。",
    "**韌體與檔案系統**：UEFI 與安全開機、ESP32、Cortex-M、squashfs、ext4、APFS、Android 映像檔——遞迴解出。",
@@ -635,7 +635,7 @@
   "ai_text": "Claude Code、Claude Desktop、Cursor、VS Code、Windsurf、Gemini CLI、Codex CLI、OpenCode、Zed、Cline、LM Studio で動作します。あとは自分の言葉で質問するだけです。例: 「この APK を開いて、ネイティブメソッドが何をしているか説明して」",
   "h_what": "できること",
   "what": [
-   "**ネイティブコード**: PE、ELF、Mach-O と 180 種類のプロセッサ。WebAssembly にコンパイルした Ghidra デコンパイラによる疑似 C、エミュレーション、Z3、パッチ適用。",
+   "**ネイティブコード**: PE、ELF、Mach-O と 235 種類のプロセッサ。WebAssembly にコンパイルした Ghidra デコンパイラによる疑似 C、エミュレーション、Z3、パッチ適用。",
    "**マネージドコードとバイトコード**: Rust、.NET (C# デコンパイラ)、Java と Android (APK、DEX、JNI)、iOS、Python 2.7–3.14、WebAssembly、Go、Lua、Erlang。",
    "**パッケージ化されたアプリ**: Bun、pkg、nexe、Node.js SEA、.NET single-file、AutoIt (逆コンパイル)、AutoHotkey、PS2EXE。Inno Setup と WiX Burn のインストーラー。",
    "**ファームウェアとファイルシステム**: UEFI とセキュアブート、ESP32、Cortex-M、squashfs、ext4、APFS、Android イメージ — 再帰的に展開。",
@@ -666,7 +666,7 @@
   "ai_text": "Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline, LM Studio에서 작동합니다. 그런 다음 평소 말로 물어보세요. 예: “이 APK를 열고 네이티브 메서드가 무엇을 하는지 설명해 줘.”",
   "h_what": "주요 기능",
   "what": [
-   "**네이티브 코드**: PE, ELF, Mach-O와 180가지 프로세서 변형. WebAssembly로 컴파일한 Ghidra 디컴파일러의 의사 C 코드, 에뮬레이션, Z3, 패치.",
+   "**네이티브 코드**: PE, ELF, Mach-O와 235가지 프로세서 변형. WebAssembly로 컴파일한 Ghidra 디컴파일러의 의사 C 코드, 에뮬레이션, Z3, 패치.",
    "**관리 코드와 바이트코드**: Rust, .NET (C# 디컴파일러), Java와 Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang.",
    "**패키징된 애플리케이션**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (디컴파일), AutoHotkey, PS2EXE. Inno Setup과 WiX Burn 설치 프로그램.",
    "**펌웨어와 파일 시스템**: UEFI와 Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, Android 이미지 — 재귀적으로 추출.",
@@ -697,7 +697,7 @@
   "ai_text": "Inafanya kazi na Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Codex CLI, OpenCode, Zed, Cline na LM Studio. Kisha uliza kwa maneno yako mwenyewe, kwa mfano: “Fungua APK hii na ueleze mbinu zake asilia zinafanya nini.”",
   "h_what": "Inachofanya",
   "what": [
-   "**Msimbo asilia**: PE, ELF, Mach-O na aina 180 za vichakataji; C bandia kutoka kwa dekompaila ya Ghidra iliyokusanywa kuwa WebAssembly, uigaji, Z3, kuweka viraka.",
+   "**Msimbo asilia**: PE, ELF, Mach-O na aina 235 za vichakataji; C bandia kutoka kwa dekompaila ya Ghidra iliyokusanywa kuwa WebAssembly, uigaji, Z3, kuweka viraka.",
    "**Msimbo unaosimamiwa na bytecode**: Rust, .NET (dekompaila ya C#), Java na Android (APK, DEX, JNI), iOS, Python 2.7–3.14, WebAssembly, Go, Lua, Erlang.",
    "**Programu zilizofungashwa**: Bun, pkg, nexe, Node.js SEA, .NET single-file, AutoIt (iliyodekompailiwa), AutoHotkey, PS2EXE; visakinishi vya Inno Setup na WiX Burn.",
    "**Programu dhibiti na mifumo ya faili**: UEFI na Secure Boot, ESP32, Cortex-M, squashfs, ext4, APFS, picha za Android — hutolewa kwa kujirudia.",

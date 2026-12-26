@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { enginesDir, subDir } from '../../util/paths.ts';
 import { workerUrl } from '../../util/workers.ts';
 import { language } from '../sleigh/languages.ts';
+import { FIXES } from '../sleigh/fixes.ts';
+import { places } from './places.ts';
 import type { WorkerInit, WorkerRequest, WorkerResponse } from './worker.ts';
 
 /** `off` is the address of a segment: a big integer beyond 2^52, where ordinary numbers lose their last digits. */
@@ -20,7 +22,7 @@ interface Slot { worker: Worker; port: MessagePort; signal: Int32Array; job: Job
 let wasmModule: WebAssembly.Module | undefined;
 const slaCache = new Map<string, SharedArrayBuffer>();
 /** Converted grammar, kept on disk from one run to the next. */
-function cacheFile(langId: string): string { const l = language(langId), st = statSync(join(enginesDir(), 'sleigh', l.sla)); return join(subDir('cache'), `sla-${createHash('sha1').update(`3:${langId}:${l.sla}:${st.size}:${st.mtimeMs}`).digest('hex').slice(0, 16)}.xml`); }
+function cacheFile(langId: string): string { const l = language(langId), st = statSync(join(enginesDir(), 'sleigh', l.sla)); return join(subDir('cache'), `sla-${createHash('sha1').update(`${FIXES.version}:${langId}:${l.sla}:${st.size}:${st.mtimeMs}`).digest('hex').slice(0, 16)}.xml`); }
 function loadSla(langId: string) {
   if (slaCache.has(langId)) return;
   try { const f = cacheFile(langId); if (!existsSync(f)) return; const b = readFileSync(f); if (b.length < 1000 || b.toString('latin1', b.length - 10).trim().endsWith('</sleigh>') === false) return; const s = new SharedArrayBuffer(b.length); new Uint8Array(s).set(b); slaCache.set(langId, s); } catch { /* cache unavailable */ }
@@ -32,11 +34,13 @@ const IDLE_MS = 600_000;
 
 /** Threads shared by all the targets of the same processor: the grammar is loaded only once. */
 class Pool {
-  readonly langId: string; readonly compiler: string;
+  readonly langId: string; readonly compiler: string; readonly plain: boolean;
+  /** The grammar of one program: that of its processor and the instructions of its table (see sleigh/exectable.ts). */
+  readonly table?: number[]; #own?: SharedArrayBuffer;
   slots: Slot[] = [];
   queue: Job[] = [];
   #sweep?: NodeJS.Timeout;
-  constructor(langId: string, compiler: string) { this.langId = langId; this.compiler = compiler; loadSla(langId); }
+  constructor(langId: string, compiler: string, plain: boolean, table?: number[]) { this.langId = langId; this.compiler = compiler; this.plain = plain; this.table = table; loadSla(langId); }
 
   pump() {
     while (this.queue.length) {
@@ -45,7 +49,7 @@ class Pool {
       if (!s) {
         if (this.slots.length >= MAX()) return;
         // Avoids starting several cold threads before the first one has converted the grammar.
-        if (this.slots.some((x) => !x.booted) && !slaCache.has(this.langId)) return;
+        if (this.slots.some((x) => !x.booted) && (this.table ? !this.#own : !slaCache.has(this.langId))) return;
         s = this.spawn();
       }
       const job = this.queue.shift()!;
@@ -63,13 +67,14 @@ class Pool {
     wasmModule ??= new WebAssembly.Module(readFileSync(join(enginesDir(), 'ghidra', 'decompile.wasm')));
     const { port1, port2 } = new MessageChannel();
     const sab = new SharedArrayBuffer(4);
-    const init: WorkerInit = { port: port2, signal: sab, langId: this.langId, compiler: this.compiler, slaXml: slaCache.get(this.langId), wasm: wasmModule, segments: [], imageSize: 0 };
+    const init: WorkerInit = { port: port2, signal: sab, langId: this.langId, compiler: this.compiler, plain: this.plain, places: places(this.langId), slaXml: this.#own ?? slaCache.get(this.langId), ...(this.table && !this.#own ? { table: this.table } : {}), wasm: wasmModule, segments: [], imageSize: 0 };
     const worker = new Worker(workerUrl('ghidra', import.meta.url, './worker.ts'), { workerData: init, transferList: [port2], stdout: false, stderr: false, execArgv: ['--no-warnings'] });
     const slot: Slot = { worker, port: port1, signal: new Int32Array(sab), job: null, booted: false, dead: false, served: 0, mem: 0, image: null, idle: Date.now() };
     worker.unref();
     port1.unref();
     port1.on('message', (m: WorkerResponse) => {
-      if (m.boot?.slaXml) { if (!slaCache.has(this.langId)) { slaCache.set(this.langId, m.boot.slaXml); saveSla(this.langId, m.boot.slaXml); } slot.booted = true; this.pump(); return; }
+      if (m.boot?.slaXml) { if (!slaCache.has(this.langId)) { slaCache.set(this.langId, m.boot.slaXml); saveSla(this.langId, m.boot.slaXml); } if (this.table) return; slot.booted = true; this.pump(); return; }
+      if (m.boot?.tableXml) { this.#own ??= m.boot.tableXml; slot.booted = true; this.pump(); return; }
       slot.booted = true;
       const job = slot.job;
       if (!job) return;
@@ -118,9 +123,9 @@ class Pool {
   }
 }
 const pools = new Map<string, Pool>();
-const poolOf = (langId: string, compiler: string): Pool => { const k = `${langId}|${compiler}`; let p = pools.get(k); if (!p) pools.set(k, (p = new Pool(langId, compiler))); return p; };
+const poolOf = (langId: string, compiler: string, plain = false, table?: number[]): Pool => { const k = `${langId}|${compiler}${plain ? '|plain' : ''}${table ? `|${createHash('sha1').update(table.join()).digest('hex')}` : ''}`; let p = pools.get(k); if (!p) pools.set(k, (p = new Pool(langId, compiler, plain, table))); return p; };
 /** Prepares a background thread for a processor. */
-export function prewarm(langId: string, compiler: string) { try { const p = poolOf(langId, compiler); if (!p.slots.length) p.spawn(); } catch { /* optional preparation */ } }
+export function prewarm(langId: string, compiler: string, plain = false, table?: number[]) { try { const p = poolOf(langId, compiler, plain, table); if (!p.slots.length) p.spawn(); } catch { /* optional preparation */ } }
 /** Stops all the threads (end of program, tests). */
 export function closePools() { for (const p of pools.values()) { for (const j of p.queue.splice(0)) { p.settle(j); j.reject(new Error('Decompiler closed')); } for (const s of [...p.slots]) p.drop(s); } pools.clear(); }
 
@@ -128,18 +133,22 @@ export class GhidraEngine {
   readonly langId: string;
   readonly compiler: string;
   readonly image: EngineImage;
+  readonly plain: boolean;
+  readonly table?: number[];
   #pool: Pool;
   #nextId = 1;
   #closed = false;
 
-  constructor(langId: string, compiler: string, image: EngineImage) {
+  constructor(langId: string, compiler: string, image: EngineImage, plain = false, table?: number[]) {
     this.langId = langId;
     this.compiler = compiler;
     this.image = image;
-    this.#pool = poolOf(langId, compiler);
+    this.plain = plain;
+    this.table = table;
+    this.#pool = poolOf(langId, compiler, plain, table);
   }
   /** Prepares a thread in advance (the first loading of a processor takes 0.1 to 2 s). */
-  warm() { if (!this.#closed) prewarm(this.langId, this.compiler); }
+  warm() { if (!this.#closed) prewarm(this.langId, this.compiler, this.plain, this.table); }
   get stats() { return { workers: this.#pool.slots.length, busy: this.#pool.slots.filter((s) => s.job).length, queued: this.#pool.queue.length, max: MAX() }; }
 
   exec(cmds: string[], state?: string, opts: ExecOptions = {}): Promise<ExecResult> {

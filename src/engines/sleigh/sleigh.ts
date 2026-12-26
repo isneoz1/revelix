@@ -4,7 +4,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SlaReader, A, E, OP, OPCODE_NAMES } from './sla.ts';
-import { language, type Language } from './languages.ts';
+import { fixSymbols } from './fixes.ts';
+import type { FieldForm } from './fixarm.ts';
+import { language, languages, type Language } from './languages.ts';
 import { enginesDir } from '../../util/paths.ts';
 import { parseXml, child, childrenOf } from '../../util/xml.ts';
 
@@ -13,12 +15,24 @@ type Num = number | bigint;
 export interface Space { name: string; index: number; size: number; wordsize: number; bigEndian: boolean; kind: 'const' | 'unique' | 'other' | 'proc' }
 export interface Varnode { space: number; off: bigint; size: number }
 export interface PcodeOp { op: number; out?: Varnode; in: Varnode[] }
-export interface Insn { addr: bigint; len: number; mnemonic: string; body: string; delay: number }
+/** by: for an instruction read in a table (nds.exec.it), how the code calls it; word: the instruction of the table. */
+export interface Insn { addr: bigint; len: number; mnemonic: string; body: string; delay: number; by?: string; word?: number }
 export interface Lifted extends Insn { ops: PcodeOp[]; commits: Commit[] }
 export interface Commit { addr: bigint; word: number; mask: number; value: number; flow: boolean }
 export interface RegisterInfo { name: string; space: number; off: number; size: number }
 
 export class DecodeError extends Error {}
+
+/** Grammar that reads what another one has no constructor for. The PowerPC "G2" grammars stop at the classic vectors: VSX, the
+ * vectors and integer instructions of the POWER7 and later (isel, popcntw, the crypto of the POWER8...) come from the Power ISA 3.0
+ * grammar of the same byte order, whose p-code is moved into the first one's registers (#borrow). */
+const FALLBACK: Record<string, string> = {
+  'PowerPC:BE:32:default': 'PowerPC:BE:64:A2ALT-32addr', 'PowerPC:LE:32:default': 'PowerPC:LE:64:A2ALT-32addr',
+  'PowerPC:BE:64:default': 'PowerPC:BE:64:A2ALT', 'PowerPC:LE:64:default': 'PowerPC:LE:64:A2ALT',
+  'PowerPC:BE:64:64-32addr': 'PowerPC:BE:64:A2ALT-32addr', 'PowerPC:LE:64:64-32addr': 'PowerPC:LE:64:A2ALT-32addr',
+};
+/** Unique space of the borrowed p-code: its temporaries, then the registers of the other grammar that this one lacks. */
+const BORROW_TEMPS = 0x800000, BORROW_ONLY = 0x900000;
 
 const safe = (v: bigint): Num => (v >= -9007199254740991n && v <= 9007199254740991n ? Number(v) : v);
 const B = BigInt;
@@ -119,10 +133,12 @@ class OperandExp implements Expr {
 }
 
 // ---------- Patterns ----------
-interface Pattern { match(w: Walker): boolean }
-class PatBlock {
+/** A pattern of the decision tree; raw keeps its fixed bits (context and instruction) for the corrections of fixes.ts. */
+export interface Pattern { match(w: Walker): boolean; raw?: { ctx?: PatBlock; ins?: PatBlock } }
+export class PatBlock {
   off: number; nz: number; mask: number[] = []; val: number[] = [];
   constructor(a: any[]) { this.off = a[A.OFF]; this.nz = a[A.NONZERO]; }
+  static of(off: number, nz: number, mask: number[], val: number[]): PatBlock { const b = new PatBlock([]); b.off = off; b.nz = nz; b.mask = mask; b.val = val; return b; }
   ins(w: Walker): boolean {
     if (this.nz <= 0) return this.nz === 0;
     const buf = w.ctx.buf;
@@ -159,7 +175,25 @@ interface CtxOp { num: number; shift: number; mask: number; exp?: Expr; sym?: an
 class Ctor {
   parent!: Subtable; first = 0; minlen = 0; line = 0; operands: Operand[] = []; pieces: (string | number)[] = []; ctx: CtxOp[] = [];
   tpl: Tpl | null = null; named: (Tpl | undefined)[] = []; flowthru = -1;
+  /** Correction of the printed text (mnemonic, operands) where the grammar's text loses or misstates something. */
+  retext: ((mnemonic: string, body: string, w: Walker) => [string, string]) | null = null;
 }
+/** An operand that is an immediate: fields of an instruction ([lowest bit, number of bits], from the most significant), for
+ * the corrections of fixes.ts. be: the bytes of the instruction (f.len of them, 4 by default) come most significant first. */
+export function fieldOperand(name: string, index: number, parts: [number, number][], f: FieldForm = {}, be = false): Operand {
+  const at = (byte: number) => (be ? (f.len ?? 4) - 1 - byte : byte);
+  const field = ([lo, n]: [number, number], signed: boolean): Expr => { const a: any[] = []; a[A.BIGENDIAN] = be; a[A.SIGNBIT] = signed; a[A.STARTBIT] = lo; a[A.ENDBIT] = lo + n - 1; a[A.STARTBYTE] = at(be ? (lo + n - 1) >> 3 : lo >> 3); a[A.ENDBYTE] = at(be ? lo >> 3 : (lo + n - 1) >> 3); a[A.SHIFT] = lo & 7; return new TokenField(a); };
+  const context = ([first, n]: [number, number], signed: boolean): Expr => { const a: any[] = [], last = first + n - 1; a[A.SIGNBIT] = signed; a[A.STARTBIT] = first; a[A.ENDBIT] = last; a[A.STARTBYTE] = first >> 3; a[A.ENDBYTE] = last >> 3; a[A.SHIFT] = 7 - (last & 7); return new ContextField(a); };
+  const part = (i: number): Expr => (i < (f.ctx ?? 0) ? context : field)(parts[i], !i && !!f.signed);
+  let e: Expr = part(0);
+  for (let i = 1; i < parts.length; i++) e = new BinExp(E.OR_EXP, new BinExp(E.LSHIFT_EXP, e, new IntB(parts[i][1])), part(i));
+  if (f.shift) e = new BinExp(E.LSHIFT_EXP, e, new IntB(f.shift));
+  if (f.plus) e = new BinExp(E.PLUS_EXP, e, new IntB(f.plus));
+  if (f.rel) e = new BinExp(E.PLUS_EXP, new StartExp(), e);
+  const o = new Operand(); o.name = name; o.index = index; o.defexp = e; return o;
+}
+/** Pattern from fixed bits, for the corrections of fixes.ts. */
+export function makePattern(ctx: PatBlock | null, ins: PatBlock | null): Pattern { return { match: (w) => (!ctx || ctx.con(w)) && (!ins || ins.ins(w)), raw: { ctx: ctx ?? undefined, ins: ins ?? undefined } }; }
 class Decision { ctxd = false; start = 0; size = 0; list: { p: Pattern; ct: Ctor }[] = []; kids: Decision[] = []; }
 
 interface Handle { space: number; size: number; offSpace: number; off: bigint; offSize: number; tSpace: number; tOff: bigint }
@@ -175,7 +209,7 @@ class ParserCtx {
     return this.next2;
   }
 }
-class Walker {
+export class Walker {
   ctx: ParserCtx; point!: State; depth = 0; crumbs: number[] = [0];
   constructor(ctx: ParserCtx) { this.ctx = ctx; }
   base() { this.point = this.ctx.root; this.depth = 0; this.crumbs = [0]; }
@@ -183,7 +217,8 @@ class Walker {
   pop() { this.point = this.point.parent!; this.depth--; }
 }
 
-export type Fetch = (addr: bigint, len: number) => Uint8Array | null;
+/** Reads code. itab: address of the table whose instructions nds.exec.it executes (register uitb of the Andes processors). */
+export interface Fetch { (addr: bigint, len: number): Uint8Array | null; readonly itab?: bigint }
 
 const mask64 = (size: number) => (size >= 8 ? 0xffffffffffffffffn : (1n << B(size * 8)) - 1n);
 const T = { REAL: 1, SPACEID: 3, HANDLE: 4, RELATIVE: 31, START: 80, NEXT: 81, NEXT2: 82, CURSPACE: 83, CURSPACE_SIZE: 84, FLOWREF: 85, FLOWREF_SIZE: 86, FLOWDEST: 87, FLOWDEST_SIZE: 88 };
@@ -195,6 +230,8 @@ export class Sleigh {
   bigEndian = false; align = 1; uniqBase = 0; uniqMask = 0;
   syms: any[] = [];
   userops: string[] = [];
+  /** Corrections of the published grammar applied at loading (fixes.ts). */
+  fixes: string[] = [];
   registers = new Map<string, RegisterInfo>();
   regByLoc = new Map<string, string>();
   ctxVars = new Map<string, { word: number; shift: number; mask: number; flow: boolean; startbit: number; endbit: number }>();
@@ -260,6 +297,7 @@ export class Sleigh {
     // Pass 2: bodies
     while (r.peek()) this.#symbol(r, scopeOf);
     r.close();
+    fixSymbols(this.syms, this.lang.sla, this);
     // Register: name by exact location
     for (const reg of this.registers.values()) this.regByLoc.set(`${reg.space}:${reg.off}:${reg.size}`, reg.name);
   }
@@ -320,9 +358,9 @@ export class Sleigh {
     const e = r.open();
     r.attrs();
     let p: Pattern;
-    if (e === E.INSTRUCT_PAT) { const b = this.#block(r); p = { match: (w) => b.ins(w) }; }
-    else if (e === E.CONTEXT_PAT) { const b = this.#block(r); p = { match: (w) => b.con(w) }; }
-    else if (e === E.COMBINE_PAT) { const c = this.#pattern(r), i = this.#pattern(r); p = { match: (w) => c.match(w) && i.match(w) }; }
+    if (e === E.INSTRUCT_PAT) { const b = this.#block(r); p = { match: (w) => b.ins(w), raw: { ins: b } }; }
+    else if (e === E.CONTEXT_PAT) { const b = this.#block(r); p = { match: (w) => b.con(w), raw: { ctx: b } }; }
+    else if (e === E.COMBINE_PAT) { const c = this.#pattern(r), i = this.#pattern(r); p = { match: (w) => c.match(w) && i.match(w), raw: { ctx: c.raw?.ctx, ins: i.raw?.ins } }; }
     else { const l: Pattern[] = []; while (r.peek()) l.push(this.#pattern(r)); p = { match: (w) => l.some((x) => x.match(w)) }; }
     r.close();
     return p;
@@ -352,6 +390,8 @@ export class Sleigh {
     }
     r.close();
     if (c.pieces.length === 1 && typeof c.pieces[0] === 'number') c.flowthru = c.pieces[0];
+    // Some grammars describe “halt” as a jump to itself: what follows runs once an interrupt has come
+    if (typeof c.pieces[0] === 'string' && /^(halt|hlt)$/i.test(c.pieces[0]) && c.tpl?.ops.length === 1 && c.tpl.ops[0].op === OP.BRANCH) c.tpl.ops.length = 0;
     return c;
   }
   #symbol(r: SlaReader, scopeOf: number[]) {
@@ -402,6 +442,12 @@ export class Sleigh {
     words[v.word] = ((words[v.word] & ~(v.mask << v.shift)) | ((val & v.mask) << v.shift)) >>> 0;
   }
   getCtx(words: Uint32Array, name: string): number { const v = this.ctxVars.get(name); return v ? (words[v.word] >>> v.shift) & v.mask : 0; }
+  field(name: string, index: number, parts: [number, number][], f?: FieldForm): Operand { return fieldOperand(name, index, parts, f, this.bigEndian); }
+  /** Pattern from fixed bits (blocks as in the .sla): for the corrections of fixes.ts. */
+  pattern(ctx: { off: number; nz: number; mask: number[]; val: number[] } | null, ins: { off: number; nz: number; mask: number[]; val: number[] } | null): Pattern {
+    const b = (r: typeof ctx) => (r ? PatBlock.of(r.off, r.nz, r.mask, r.val) : null);
+    return makePattern(b(ctx), b(ins));
+  }
   /** Default context, possibly modified (e.g. { TMode: 1 }). */
   context(over: Record<string, number> = {}): Uint32Array { const w = this.defaultCtx.slice(); for (const [k, v] of Object.entries(over)) this.setCtx(w, k, v); return w; }
 
@@ -449,7 +495,8 @@ export class Sleigh {
       if (c.exp) {
         const v = Number(BigInt.asUintN(32, B(c.exp.ev(w)) << B(c.shift)));
         w.ctx.words[c.num] = ((w.ctx.words[c.num] & ~c.mask) | (v & c.mask)) >>> 0;
-      } else w.ctx.commits.push({ sym: c.sym, num: c.num, mask: c.mask, value: 0, flow: !!c.flow, point: w.point });
+        // The value is the one of this moment: the grammar may put the field back right after (branches of the PA-RISC)
+      } else w.ctx.commits.push({ sym: c.sym, num: c.num, mask: c.mask, value: (w.ctx.words[c.num] & c.mask) >>> 0, flow: !!c.flow, point: w.point });
     }
   }
   parse(addr: bigint, ctxWords: Uint32Array, fetch: Fetch): ParserCtx {
@@ -542,6 +589,7 @@ export class Sleigh {
     const end = ct.first === -1 ? ct.pieces.length : ct.first;
     const mnemonic = this.#printPieces(ct, w, 0, end);
     const body = ct.first === -1 ? '' : this.#printPieces(ct, w, ct.first + 1, ct.pieces.length);
+    if (ct.retext) { const [m, b] = ct.retext(mnemonic.trim(), body.trim(), w); return { mnemonic: m, body: b }; }
     return { mnemonic: mnemonic.trim(), body: body.trim() };
   }
 
@@ -675,7 +723,9 @@ export class Sleigh {
       const ins: Varnode[] = [];
       for (const v of o.in) {
         const h = dyn(v), l = loc(v);
-        if (h) out.push({ op: OP.LOAD, out: l, in: [{ space: 0, off: B(h.space), size: 8 }, ptrAdd(v, ptr(h))] });
+        // Computed constant (masks of the PowerPC): what the constant space holds at an address is this address
+        if (h && h.space === 0) { const p = ptrAdd(v, ptr(h)); out.push(p.size === l.size ? { op: OP.COPY, out: l, in: [p] } : p.size < l.size ? { op: OP.INT_ZEXT, out: l, in: [p] } : { op: OP.SUBPIECE, out: l, in: [p, { space: 0, off: 0n, size: 4 }] }); }
+        else if (h) out.push({ op: OP.LOAD, out: l, in: [{ space: 0, off: B(h.space), size: 8 }, ptrAdd(v, ptr(h))] });
         ins.push(l);
       }
       const op: PcodeOp = { op: o.op, in: ins };
@@ -752,10 +802,29 @@ export class Sleigh {
 
   // ---------- API ----------
   disasm(addr: bigint, fetch: Fetch, ctx: Uint32Array = this.defaultCtx): Insn & { commits: Commit[] } {
-    const pc = this.parse(addr, ctx, fetch);
+    let pc: ParserCtx;
+    try { pc = this.parse(addr, ctx, fetch); } catch (e) {
+      const f = e instanceof DecodeError ? this.other() : null; if (!f) throw e;
+      try { return { ...f.disasm(addr, fetch, f.defaultCtx), commits: [] }; } catch { throw e; }
+    }
     let commits: Commit[] = [];
     if (pc.commits.length) { this.#resolveHandles(pc); commits = this.#commits(pc); }
-    return { addr, len: pc.len, delay: pc.delay, ...this.#print(pc), commits };
+    const text = this.#print(pc), l = this.#andes && pc.len === 2 ? this.#fromTable(pc, text, fetch) : null; if (l) { const { ops: _, ...i } = l; return i; }
+    return { addr, len: pc.len, delay: pc.delay, ...text, commits };
+  }
+  get #andes(): boolean { return this.lang.id.includes('AndeStar'); }
+  /** The instruction nds.exec.it takes from its table, executed where the 16-bit one is: next address two bytes further, and
+   *  the target of a jal is in the same 2 MB. Null when it is another instruction or the table is not known. */
+  #fromTable(pc: ParserCtx, text: { mnemonic: string; body: string }, fetch: Fetch): Lifted | null {
+    if (fetch.itab === undefined || !/^nds\.n?exec\.it$/.test(text.mnemonic)) return null;
+    const b = fetch(fetch.itab + B(text.body), 4); if (!b || b.length < 4 || (b[0] & 3) !== 3) return null; const addr = pc.addr, word = (b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24) >>> 0;
+    let l: Lifted; try { l = this.lift(addr, (a, n) => { const r = new Uint8Array(n), o = Number(a - addr); for (let i = 0; i < n; i++) r[i] = b[o + i] ?? 0; return r; }, pc.words, true, addr + 2n); } catch { return null; }
+    if (l.len !== 4) return null;
+    if ((word & 127) === 0x6f) {
+      const to = addr >> 21n << 21n | B((word >>> 31) << 20 | (word >> 12 & 255) << 12 | (word >> 20 & 1) << 11 | (word >> 21 & 1023) << 1);
+      for (const o of l.ops) if (o.op === OP.BRANCH || o.op === OP.CALL) o.in[0] = { ...o.in[0], off: to }; l.body = l.body.replace(/-?0x[0-9a-f]+$|-?\d+$/i, `0x${to.toString(16)}`);
+    }
+    return { ...l, len: 2, word, by: `${text.mnemonic} ${text.body}` };
   }
   /** Context changes requested by the instruction. */
   #commits(pc: ParserCtx): Commit[] {
@@ -764,12 +833,19 @@ export class Sleigh {
       let a: bigint;
       if (c.sym.kind === 'operand') { const h = c.point.resolve[c.sym.index]?.hand; if (!h) continue; a = h.space === 0 ? h.off * B(this.codeSpace.wordsize) : h.off; }
       else { const w = new Walker(pc); w.base(); const h: Handle = { space: 0, size: 0, offSpace: -1, off: 0n, offSize: 0, tSpace: 0, tOff: 0n }; this.#fixedHandle(c.sym, h, w); a = h.off; }
-      commits.push({ addr: a, word: c.num, mask: c.mask, value: pc.words[c.num] & c.mask, flow: c.flow });
+      commits.push({ addr: a, word: c.num, mask: c.mask, value: c.value, flow: c.flow });
     }
     return commits;
   }
-  lift(addr: bigint, fetch: Fetch, ctx: Uint32Array = this.defaultCtx, print = true): Lifted {
-    const pc = this.parse(addr, ctx, fetch);
+  /** next: address of the next instruction, when it is not right after this one. */
+  lift(addr: bigint, fetch: Fetch, ctx: Uint32Array = this.defaultCtx, print = true, next?: bigint): Lifted {
+    let pc: ParserCtx;
+    try { pc = this.parse(addr, ctx, fetch); } catch (e) {
+      const f = e instanceof DecodeError ? this.other() : null; if (!f) throw e;
+      let l: Lifted; try { l = f.lift(addr, fetch, f.defaultCtx, print); } catch { throw e; }
+      return this.#borrow(f, l);
+    }
+    if (next !== undefined) pc.naddr = next; else if (this.#andes && pc.len === 2) { const l = this.#fromTable(pc, this.#print(pc), fetch); if (l) return l; }
     const cache = new Map<bigint, ParserCtx>();
     const get = (a: bigint): ParserCtx => {
       let p = cache.get(a);
@@ -787,6 +863,59 @@ export class Sleigh {
     }
     const ops = this.#build(pc, get);
     return { addr, len: total, delay: pc.delay, ...text, ops, commits: this.#commits(pc) };
+  }
+  // ---------- Instructions read by another grammar ----------
+  #fallback: Sleigh | null | undefined;
+  /** The grammar that reads the instructions this one has no constructor for (FALLBACK), loaded at the first need; null when none. */
+  other(): Sleigh | null {
+    if (this.#fallback === undefined) { const id = FALLBACK[this.lang.id]; this.#fallback = id && languages().has(id) ? Sleigh.get(id) : null; }
+    return this.#fallback;
+  }
+  #moved = new Map<string, { kind: 'same' | 'zero' | 'part'; v: Varnode }>();
+  /** Place here of a register varnode of the other grammar: the register of the same name that holds it (same place and size, or
+   * the low part of a longer one: 'part' when the varnode goes beyond it, 'zero' when it lies wholly in the missing high part). */
+  #move(f: Sleigh, v: Varnode): { kind: 'same' | 'zero' | 'part'; v: Varnode } {
+    const key = `${v.off}:${v.size}`, known = this.#moved.get(key); if (known) return known;
+    let best: RegisterInfo | undefined, mine: RegisterInfo | undefined;
+    for (const r of f.registers.values()) {
+      if (r.space !== f.registerSpace || B(r.off) > v.off || B(r.off + r.size) < v.off + B(v.size) || (best && r.size >= best.size)) continue;
+      const q = this.registers.get(r.name); if (q && q.space === this.registerSpace) { best = r; mine = q; }
+    }
+    let res: { kind: 'same' | 'zero' | 'part'; v: Varnode };
+    if (!best || !mine) res = { kind: 'same', v: { space: this.uniqueSpace, off: B(BORROW_ONLY) + v.off, size: v.size } };
+    else if (mine.off === best.off && mine.size === best.size) res = { kind: 'same', v: { space: this.registerSpace, off: v.off, size: v.size } };
+    else {
+      const o = Number(v.off), lsb = f.bigEndian ? best.off + best.size - o - v.size : o - best.off;
+      if (lsb + v.size <= mine.size) res = { kind: 'same', v: { space: this.registerSpace, off: B(this.bigEndian ? mine.off + mine.size - lsb - v.size : mine.off + lsb), size: v.size } };
+      else if (lsb >= mine.size) res = { kind: 'zero', v };
+      else res = { kind: 'part', v: { space: this.registerSpace, off: B(this.bigEndian ? mine.off : mine.off + lsb), size: mine.size - lsb } };
+    }
+    this.#moved.set(key, res); return res;
+  }
+  /** P-code of the other grammar in this one's places: spaces and user operations by name, registers by name (#move: what this
+   * grammar does not hold reads 0 and is dropped when written), addresses wider than this memory cut to its size (32-bit mode). */
+  #borrow(f: Sleigh, l: Lifted): Lifted {
+    const sp = f.spaces.map((s) => this.spaces.find((x) => x.name === s.name)?.index ?? s.index), wide = this.codeSpace.size;
+    let n = 0; const tmp = (size: number): Varnode => ({ space: this.uniqueSpace, off: B(BORROW_TEMPS + n++ * 16), size }), zero: Varnode = { space: 0, off: 0n, size: 4 };
+    const ops: PcodeOp[] = [];
+    for (const o of l.ops) {
+      const pre: PcodeOp[] = [], post: PcodeOp[] = [];
+      const ins = o.in.map((v, i): Varnode => {
+        if (i === 0 && (o.op === OP.LOAD || o.op === OP.STORE)) return { space: 0, off: B(sp[Number(v.off)] ?? Number(v.off)), size: v.size };
+        if (i === 0 && o.op === OP.CALLOTHER) { const name = f.userops[Number(v.off)]; let k = this.userops.indexOf(name); if (k < 0) { k = this.userops.length; this.userops.push(name); } return { space: 0, off: B(k), size: v.size }; }
+        if (v.space !== f.registerSpace) return { ...v, space: sp[v.space] ?? v.space };
+        const r = this.#move(f, v);
+        if (r.kind === 'same') return r.v;
+        if (r.kind === 'zero') return { space: 0, off: 0n, size: v.size };
+        const t = tmp(v.size); pre.push({ op: OP.INT_ZEXT, out: t, in: [r.v] }); return t;
+      });
+      if ((o.op === OP.LOAD || o.op === OP.STORE) && ins[1].size > wide) { const t = tmp(wide); pre.push({ op: OP.SUBPIECE, out: t, in: [ins[1], zero] }); ins[1] = t; }
+      let out = o.out;
+      if (out && out.space !== f.registerSpace) out = { ...out, space: sp[out.space] ?? out.space };
+      else if (out) { const r = this.#move(f, out); if (r.kind === 'same') out = r.v; else { const t = tmp(out.size); if (r.kind === 'part') post.push({ op: OP.SUBPIECE, out: r.v, in: [t, zero] }); out = t; } }
+      ops.push(...pre, { op: o.op, out, in: ins }, ...post);
+    }
+    return { ...l, ops, commits: [] };
   }
   regName(v: Varnode): string | undefined { return this.regByLoc.get(`${v.space}:${v.off}:${v.size}`); }
   fmtVarnode(v: Varnode): string {

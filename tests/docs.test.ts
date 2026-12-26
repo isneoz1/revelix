@@ -7,6 +7,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { ROOT, reg } from './helpers.ts';
 import { VERSION } from '../src/core/version.ts';
+import { languages } from '../src/engines/sleigh/languages.ts';
 import { MARK, bannerHash, previewSvg } from '../scripts/social.ts';
 // @ts-expect-error JavaScript module without types
 import { parityRows } from '../scripts/parity.mjs';
@@ -38,6 +39,21 @@ test('figures announced: tools, default profile, languages, end-to-end calls; th
   assert.match(read('README.fr.md'), new RegExp(`${CALLS.length} appels d’outils sur de vrais fichiers : ${CALLS.length - REFUSED} résultats, ${REFUSED} refus attendus`));
   const tests = [/\| (\d+) tests \(`npm test`\)/.exec(read('README.md'))?.[1], /\| (\d+) essais \(`npm test`\)/.exec(read('README.fr.md'))?.[1], /<td>(\d+) tests<\/td>/.exec(read('docs/index.html'))?.[1]];
   assert.ok(tests[0]); assert.deepEqual(tests, [tests[0], tests[0], tests[0]]);
+});
+
+test('installation: every page gives the released package under its fixed name, which the release publishes; none sends npm to build a repository globally', () => {
+  const url = 'https://github.com/isneoz1/opsis/releases/latest/download/opsis.tgz';
+  for (const p of ['README.md', 'README.fr.md', 'docs/index.html', ...TRANSLATED]) assert.ok(read(p).includes(`npm install -g ${url}`), p);
+  for (const p of PAGES) assert.doesNotMatch(read(p), /install -g github:/, p);
+  const flow = read('.github/workflows/release.yml'); assert.match(flow, /cp "opsis-\$VERSION\.tgz" opsis\.tgz/); assert.match(flow, /gh release create [^\n]* opsis\.tgz /); assert.match(flow, /npm pkg delete scripts\.prepare scripts\.prepack/);
+});
+
+test('processor variants: the number announced everywhere is the number of languages of the engine', () => {
+  const cpus = languages().size, digits = (s: string) => s.replace(/\p{Nd}/gu, (d) => { const c = d.codePointAt(0)!; return String(c < 0x80 ? c - 0x30 : (c - 6) % 16 <= 9 && /[\u0966-\u0def]/.test(d) ? (c - 6) % 16 : c % 16); });
+  for (const [p, re] of [['README.md', /with (\d+) SLEIGH processor variants/], ['README.md', /raw images, (\d+) processor variants/], ['README.fr.md', /avec (\d+) variantes de processeur SLEIGH/], ['README.fr.md', /images brutes, (\d+) variantes de processeur/],
+    ['docs/index.html', /built in \((\d+) CPUs\)/], ['docs/index.html', /native code on (\d+) processors/], ['docs/index.html', /raw firmware on (\d+) processor variants/], ['docs/media/banner.svg', /decompiler · (\d+) CPUs/], ['package.json', /\((\d+) processors\)/], ['CITATION.cff', /native code for (\d+)\s/],
+    ['src/external/catalog.ts', /decompiler \((\d+) processors\)/], ['src/ui/web/app.js', /native binaries \((\d+) processors\)/]] as const) assert.equal(Number(re.exec(read(p))?.[1]), cpus, `${p}: ${re}`);
+  for (const [k, t] of Object.entries(strings)) assert.match(digits(t.what[0]), new RegExp(`Mach-O\\D+${cpus}\\D`), k);
 });
 
 // GitHub's anchors: lower case, punctuation removed, one hyphen per space; repeated titles numbered
