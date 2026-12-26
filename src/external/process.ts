@@ -1,12 +1,14 @@
 // Running external tools: never a shell, separate arguments, bounded duration and output.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { join } from 'node:path';
 
 export interface RunResult { code: number | null; out: string; err: string; ms: number; cut: boolean; timedOut: boolean }
 /** .cmd / .bat files: passed through cmd.exe with strictly escaped arguments. */
 function command(file: string, args: string[]): [string, string[], any] {
   if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(file)) {
+    if (/[\r\n"%]/.test(file)) throw new Error(`Path refused for a .cmd script (it holds a character that cmd.exe would interpret): ${file}`);
     for (const a of args) if (/[\r\n"%!^&|<>]/.test(a)) throw new Error(`Argument refused for a .cmd script: ${a}`);
-    return [process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"${[file, ...args].map((a) => `"${a}"`).join(' ')}"`], { windowsVerbatimArguments: true }];
+    return [join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe'), ['/d', '/v:off', '/s', '/c', `"${[file, ...args].map((a) => `"${a}"`).join(' ')}"`], { windowsVerbatimArguments: true }];
   }
   return [file, args, {}];
 }

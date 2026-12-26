@@ -220,7 +220,12 @@ export const sessionTools: Tool[] = [
 
 export function metaTools(reg: Registry): Tool[] {
   return [
-    { name: 'tools', group: 'session', title: 'Catalog', desc: 'Lists every tool by group.', input: { group: t.str('group') }, run: (a) => ({ text: Object.entries(GROUPS).filter(([g]) => !a.group || g === a.group).map(([g, n]) => { const l = reg.list((x) => x.group === g); return l.length ? `## ${n} (${g})\n${l.map((x) => `- ${x.name} — ${x.desc}`).join('\n')}` : ''; }).filter(Boolean).join('\n\n') }) },
+    { name: 'tools', group: 'session', title: 'Catalog', desc: 'Lists every tool by group, or the tools that answer to a few words: “opsis tools minidump”.', input: { query: t.str('words to look for (name, description, parameters), or a group'), group: t.str('this group only') }, run: (a) => {
+      const all = Object.entries(GROUPS).map(([k, v]) => `${k} (${v})`).join(', '), g = a.group ?? (a.query && Object.hasOwn(GROUPS, a.query.toLowerCase()) ? a.query.toLowerCase() : undefined);
+      if (g !== undefined && !Object.hasOwn(GROUPS, g)) throw new InputError(`Unknown group “${g}”. Groups: ${all}`);
+      if (a.query && g === undefined) { const l = reg.search(a.query, 26).filter((x) => x.tool.name !== 'tools').slice(0, 25); return { text: l.length ? l.map(({ tool: x }) => `- ${x.name} — ${x.desc}`).join('\n') : `No tool for “${a.query}”. Groups: ${all}` }; }
+      return { text: Object.entries(GROUPS).filter(([k]) => g === undefined || k === g).map(([k, n]) => { const l = reg.list((x) => x.group === k); return l.length ? `## ${n} (${k})\n${l.map((x) => `- ${x.name} — ${x.desc}`).join('\n')}` : ''; }).filter(Boolean).join('\n\n') };
+    } },
     { name: 'catalog_size', group: 'session', hidden: true, title: 'Size', desc: 'Size of the catalog in tokens.', input: {}, run: () => { const s = JSON.stringify(reg.list((x) => !!x.core).map((x) => ({ name: x.name, description: x.desc, inputSchema: reg.schema(x) }))); return { data: { tokens: tokens(s) } }; } },
   ];
 }

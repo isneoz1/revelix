@@ -130,6 +130,8 @@ await c.send('Page.setBypassCSP', { enabled: true });
 const viewport = (w: number, h: number) => c.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
 await viewport(W, H);
 const ev = async (js: string, ms = 120_000) => { const r = await c.send('Runtime.evaluate', { expression: js, awaitPromise: true, returnByValue: true }, ms); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; };
+/** Runs a function in the page with these values as its arguments. */
+const on = async (fn: string, ...args: unknown[]) => { const g = await c.send('Runtime.evaluate', { expression: 'globalThis', objectGroup: 'media' }), r = await c.send('Runtime.callFunctionOn', { functionDeclaration: fn, objectId: g.result.objectId, arguments: args.map((value) => ({ value })), awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; };
 const idle = async (extra = 900) => { for (let ok = 0, i = 0; ok < 3 && i < 400; i++) { await sleep(250); ok = (await ev('window.opsis?.idle?.() ?? false')) ? ok + 1 : 0; } await sleep(extra); };
 
 // ---------- Demonstration TLS capture: Edge (TCP, then QUIC), curl, Node.js → local recorder ----------
@@ -231,7 +233,7 @@ const term = async (name: string, cmd: string, result: string | (() => string), 
   const out = typeof result === 'string' ? result : result();
   const lines = out.replace(/\nevidence ev_\w+.*$/m, '').trimEnd().split('\n'), body = lines.slice(0, max).join('\n') + (lines.length > max ? '\n…' : '');
   await c.send('Page.navigate', { url: 'data:text/html;base64,' + Buffer.from(termHtml('Terminal — opsis')).toString('base64') }); await sleep(700);
-  await ev(`(() => { document.getElementById('o').innerHTML = ${JSON.stringify(`<span class="p">$</span> <span class="c">${esc(cmd)}</span>\n${esc(body)}`)}; return true; })()`);
+  await on("(h) => { document.getElementById('o').innerHTML = h; }", `<span class="p">$</span> <span class="c">${esc(cmd)}</span>\n${esc(body)}`);
   await sleep(200);
   await shot(name, caption, sub);
 };
@@ -428,11 +430,11 @@ if (!flag('no-video') && !only) {
   await c.send('Page.navigate', { url: 'data:text/html;base64,' + Buffer.from(termHtml('Terminal — opsis')).toString('base64') }); await sleep(900);
   const typeCmd = async (cmd: string, out: string, max = 26) => {
     await ev(`(() => { const o = document.getElementById('o'); o.insertAdjacentHTML('beforeend', '<span class="p">$</span> <span class="c" id="cmd"></span><span class="k" id="kk"></span>'); return true; })()`);
-    for (const ch of cmd) { await ev(`(() => { document.getElementById('cmd').textContent += ${JSON.stringify(ch)}; return true; })()`); await sleep(38 + rnd() * 70); }
+    for (const ch of cmd) { await on("(s) => { document.getElementById('cmd').textContent += s; }", ch); await sleep(38 + rnd() * 70); }
     await sleep(500);
     const lines = out.replace(/\nevidence ev_\w+.*$/m, '').trimEnd().split('\n').slice(0, max);
     await ev(`(() => { document.getElementById('kk').remove(); document.getElementById('cmd').removeAttribute('id'); return true; })()`);
-    for (const l of lines) { await ev(`(() => { const o = document.getElementById('o'); o.insertAdjacentText('beforeend', '\\n' + ${JSON.stringify(l)}); return true; })()`); await sleep(55); }
+    for (const l of lines) { await on("(s) => { document.getElementById('o').insertAdjacentText('beforeend', s); }", `\n${l}`); await sleep(55); }
     await ev(`(() => { document.getElementById('o').insertAdjacentText('beforeend', '\\n\\n'); return true; })()`);
   };
   await H_.caption('Same engine on the command line', 'Every tool, every parameter, --json for scripts');

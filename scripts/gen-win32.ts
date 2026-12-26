@@ -31,7 +31,7 @@ for (const f of process.argv.slice(2)) {
     let base = PR[s];
     if (!base) {
       const g = byFull.get(s) ?? byFull.get('System.' + s) ?? (owner ? byFull.get(`${owner.full}.${s}`) : undefined);
-      base = g ? cname(g) : s.split('.').pop()!.replace(/<.*/, '');
+      base = g ? cname(g) : s.split('.').pop()!.split('<')[0];
       if (g?.kind === 'interface' || (!g && byEnd.get(base)?.kind === 'interface')) base += ' *';
       if (base === 'Guid') base = 'GUID';
     }

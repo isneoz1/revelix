@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { call, data, home, session } from './helpers.ts';
+import { createHash, X509Certificate } from 'node:crypto';
+import { call, data, home, selfSigned, session } from './helpers.ts';
 import { writeAfter, writeFree, writeNew, writeIfAbsent } from '../src/util/write.ts';
 import { readCapped, readHead } from '../src/util/files.ts';
 import { render } from '../src/core/render.ts';
@@ -13,6 +14,9 @@ import { escapeRegExp } from '../src/util/bin.ts';
 import { extractIocs } from '../src/native/iocs.ts';
 import { TypeDb, ABI_LP64 } from '../src/native/ctypes.ts';
 import { regexLiteral } from '../src/managed/hermes.ts';
+import { run } from '../src/external/process.ts';
+import { withoutGenerics } from '../src/rust/decompile.ts';
+import { certInfo } from '../src/formats/asn1.ts';
 
 test('writes: never an overwrite, exclusive creation (existing file or link planted in between refused)', () => {
   const d = join(home, 'f', 'wx'); mkdirSync(d, { recursive: true });
@@ -76,4 +80,20 @@ test('regular expression literals (Hermes) identical to RegExp.prototype.toStrin
   for (const [s, f] of [['a/b', 'g'], ['a\\/b', ''], ['[/]', 'i'], ['', ''], ['x\ny', ''], ['\\\\/', ''], ['^https?:\\/\\/[^/]+', 'i'], ['\\[/\\]', '']] as const) assert.equal(regexLiteral(s, f), new RegExp(s, f).toString(), s);
   assert.ok(new RegExp(`^${escapeRegExp('a.b$c(d)[e]+?\\')}$`).test('a.b$c(d)[e]+?\\'));
   assert.ok(!new RegExp(`^${escapeRegExp('a.b')}$`).test('axb'));
+});
+
+test('Rust paths: generic arguments left out at any depth, arrows are not brackets, an unclosed one changes nothing', () => {
+  for (const [a, b] of [['core::ops::FnOnce<fn(A) -> B>::call', 'core::ops::FnOnce::call'], ['<alloc::vec::Vec<T> as core::fmt::Debug>::fmt', '::fmt'], ['a<b<c<d<e<f>>>>>::g<h>', 'a::g'], ['a<b::c', 'a<b::c'], ['x -> y', 'x -> y']]) assert.equal(withoutGenerics(a), b);
+});
+
+test('certificates: fingerprints of the certificate itself, whatever follows it in the file', () => {
+  const x = new X509Certificate(selfSigned().cert), i = certInfo(x.raw), h = (a: string) => createHash(a).update(x.raw).digest('hex');
+  assert.deepEqual([i.sha1, i.sha256], [h('sha1'), h('sha256')]);
+});
+
+test('.cmd scripts: arguments arrive as given; a character that cmd.exe would interpret is refused, in the path too', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
+  const d = join(home, '100%x'), s = join(home, 'say.cmd'); mkdirSync(d, { recursive: true });
+  for (const p of [s, join(d, 'say.cmd')]) writeFileSync(p, '@echo off\r\necho [%~1] [%~2]\r\n');
+  assert.equal((await run(s, ['a b', 'c(d)'])).out, '[a b] [c(d)]\r\n');
+  await assert.rejects(async () => run(s, ['%PATH%']), /Argument refused/); await assert.rejects(async () => run(join(d, 'say.cmd'), []), /Path refused/);
 });

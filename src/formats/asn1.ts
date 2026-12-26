@@ -1,6 +1,5 @@
 // ASN.1 DER, X.509 and PKCS#7: read only, without cryptographic trust verification.
 import { X509Certificate, createHash, verify as cverify, type KeyObject } from 'node:crypto';
-import { sha1, sha256 } from '../util/bin.ts';
 import { plural } from '../util/cut.ts';
 
 export interface Asn1 { tag: number; cls: number; cons: boolean; off: number; hdr: number; len: number; buf: Buffer; kids: Asn1[] }
@@ -53,10 +52,10 @@ export function time(n: Asn1): string {
 
 export function certInfo(der: Uint8Array): Record<string, any> {
   const x = new X509Certificate(der);
-  const key: any = x.publicKey.asymmetricKeyDetails ?? {};
+  const key: any = x.publicKey.asymmetricKeyDetails ?? {}, plain = (s: string) => s.replaceAll(':', '').toLowerCase();
   return {
     subject: x.subject.replace(/\n/g, ', '), issuer: x.issuer.replace(/\n/g, ', '), serial: x.serialNumber, notBefore: new Date(x.validFrom).toISOString(), notAfter: new Date(x.validTo).toISOString(),
-    sha1: sha1(der), sha256: sha256(der), keyType: x.publicKey.asymmetricKeyType, keyBits: key.modulusLength ?? key.namedCurve, selfSigned: x.subject === x.issuer, ca: x.ca, san: x.subjectAltName,
+    sha1: plain(x.fingerprint), sha256: plain(x.fingerprint256), keyType: x.publicKey.asymmetricKeyType, keyBits: key.modulusLength ?? key.namedCurve, selfSigned: x.subject === x.issuer, ca: x.ca, san: x.subjectAltName,
     signatureAlgorithm: (x as any).signatureAlgorithm,
   };
 }

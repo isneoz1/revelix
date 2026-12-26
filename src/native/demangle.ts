@@ -243,7 +243,7 @@ class Itanium {
       const ch = this.c();
       if (ch === 'I') { cur += this.tplArgs(); tpl = true; this.subs.push(cur); continue; }
       tpl = false;
-      if (ch === 'S' && this.c(1) !== 't') { cur = this.sub(); last = cur.replace(/<.*/, '').split('::').pop()!; continue; }
+      if (ch === 'S' && this.c(1) !== 't') { cur = this.sub(); last = cur.split('<')[0].split('::').pop()!; continue; }
       if (ch === 'S' && this.c(1) === 't') { this.p += 2; cur = 'std'; continue; }
       if (ch === 'T') { cur = this.tparam(); this.subs.push(cur); continue; }
       if (ch === 'D' && (this.c(1) === 't' || this.c(1) === 'T')) { cur = this.type(); continue; }
@@ -251,7 +251,7 @@ class Itanium {
       const u = this.unqual(last);
       conv = /^operator [\w:]/.test(u);
       cur = cur ? `${cur}::${u}` : u;
-      last = u.replace(/<.*/, '');
+      last = u.split('<')[0];
       if (this.c() !== 'E') this.subs.push(cur);
     }
     this.p++;
@@ -508,7 +508,7 @@ class Msvc {
       if (!special && !ctor) throw new Error();
     } else special = this.frag();
     const scope = this.scopeParts();
-    if (ctor) special = (ctor === 2 ? '~' : '') + (scope[0] ?? '').replace(/<.*/, '');
+    if (ctor) special = (ctor === 2 ? '~' : '') + (scope[0] ?? '').split('<')[0];
     return [...scope.reverse(), special].join('::');
   }
   qscope(): string { const f = this.frag(); return [...this.scopeParts().reverse(), f].join('::'); }

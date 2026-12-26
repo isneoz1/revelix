@@ -113,11 +113,12 @@ opsis settings --action list
 <a id="tools"></a>
 ### `tools` — Catalog
 
-Lists every tool by group.
+Lists every tool by group, or the tools that answer to a few words: “opsis tools minidump”.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `group` | string |  | group |
+| `query` | string |  | words to look for (name, description, parameters), or a group |
+| `group` | string |  | this group only |
 
 ```sh
 opsis tools

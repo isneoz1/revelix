@@ -44,9 +44,18 @@ export function rustPath(t: Target, f: Func, info: RustInfo): string {
   if (!/^(sub|thunk_sub)_/.test(f.name)) return f.name;
   return suggestName(t.program, f, info) ?? f.name;
 }
+/** A path without its generic arguments, at any depth; the “>” of “->” closes nothing. Left as it is when a “<” is never closed. */
+export function withoutGenerics(path: string): string {
+  let out = '', depth = 0;
+  for (let i = 0; i < path.length; i++) {
+    const ch = path[i];
+    if (ch === '<') depth++; else if (ch === '>' && depth && path[i - 1] !== '-') depth--; else if (!depth) out += ch;
+  }
+  return depth ? path : out;
+}
 /** Last segment, as a valid Rust identifier. */
 function localName(path: string): string {
-  const b = path.replace(/<[^<>]*(?:<[^<>]*(?:<[^<>]*>[^<>]*)*>[^<>]*)*>/g, (m) => (m.startsWith('<impl') || / as /.test(m) ? '' : ''));
+  const b = withoutGenerics(path);
   const seg = b.split('::').filter((x) => x.trim() && !/^\{/.test(x.trim()));
   const cl = /\{\{?closure/.test(path) ? '_closure' : '';
   const n = clean(seg.pop() ?? path) + cl;

@@ -329,7 +329,7 @@ export function rustFromWasm(w: Wasm, f: WFunc): WasmRustFn {
     if (i.op === 'i32.const' && info.locs.has(i.imm[0] >>> 0)) wantLocs.add(i.imm[0] >>> 0);
     if (/^(br|br_table|return|unreachable|throw|rethrow|return_call)$/.test(i.op)) isDead = true;
   }
-  const ty = w.ftype(f), local = ident(path.split('::').filter((s) => s && !/^\{/.test(s)).pop()!.replace(/<.*/, '')) || `func${f.index}`;
+  const ty = w.ftype(f), local = ident(path.split('::').filter((s) => s && !/^\{/.test(s)).pop()!.split('<')[0]) || `func${f.index}`;
   const doc = [`/// ${path}`, `/// Function ${f.index}, ${plural(f.end - f.start, 'byte')}${f.exports.length ? `, exported: ${f.exports.join(', ')}` : ''}.`];
   try {
     const d = new Decomp(w, f);

@@ -39,16 +39,6 @@ export class McpServer {
       { name: 'call_tool', title: 'Call a tool', description: 'Calls any Opsis tool by its name (see find_tools).', inputSchema: { type: 'object', properties: { name: { type: 'string' }, args: { type: 'object' } }, required: ['name'], additionalProperties: false } },
     ];
   }
-  static search(reg: Registry, q: string, limit = 12): { tool: Tool; score: number }[] {
-    const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-    const words = norm(q).split(/[^a-z0-9]+/).filter((w) => w.length > 1);
-    return reg.list().map((tool) => {
-      const name = norm(tool.name), title = norm(tool.title), desc = norm(tool.desc), grp = norm(tool.group + ' ' + (GROUPS[tool.group] ?? ''));
-      let score = norm(q) === name ? 100 : norm(q) === tool.group ? 20 : 0;
-      for (const w of words) { const st = w.length > 5 ? w.slice(0, -1) : w; if (name.includes(st)) score += 8; if (title.includes(st)) score += 5; if (grp.includes(st)) score += 3; if (desc.includes(st)) score += 2; for (const [k, f] of Object.entries(tool.input)) if (norm(k).includes(st) || norm(f.desc).includes(st)) { score += 1; break; } }
-      return { tool, score };
-    }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, limit);
-  }
   toolDef(t: Tool): any {
     return { name: t.name, title: t.title, description: t.desc, inputSchema: this.reg.schema(t), annotations: { readOnlyHint: !t.writes && !t.perm, destructiveHint: (!!t.perm && t.perm !== 'network') || t.name === 'forget', openWorldHint: t.perm === 'network' || t.perm === 'device', idempotentHint: !t.writes && !t.perm } };
   }
@@ -103,7 +93,7 @@ export class McpServer {
     const progress = (done: number, total: number, message: string) => { const now = Date.now(); if (token === undefined || (now - last < 250 && done !== total)) return; last = now; send({ jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken: token, progress: done, total, message } }); };
     try {
       if (name === 'find_tools' && this.profile !== 'full') {
-        const hits = McpServer.search(this.reg, String(args.query ?? ''), Number(args.limit ?? 12));
+        const hits = this.reg.search(String(args.query ?? ''), Number(args.limit ?? 12));
         if (!hits.length) return { content: [{ type: 'text', text: `No tool for “${args.query}”. Groups: ${Object.entries(GROUPS).map(([k, v]) => `${k} (${v})`).join(', ')}` }] };
         const text = hits.map(({ tool: t }) => `${t.name} — ${t.desc}\n${Object.entries(t.input).map(([k, f]) => `    ${k}${f.opt ? '' : '*'}: ${f.type}${f.enum ? ` {${f.enum.join('|')}}` : ''}${f.def !== undefined ? ` = ${JSON.stringify(f.def)}` : ''}${f.desc ? ` — ${f.desc}` : ''}`).join('\n')}`).join('\n\n');
         return { content: [{ type: 'text', text }] };

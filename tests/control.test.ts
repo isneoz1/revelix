@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { call, data, home, put, reg, session } from './helpers.ts';
+import { call, data, home, put, reg, session, text } from './helpers.ts';
 import { validate, t, InputError, closest } from '../src/core/schema.ts';
 import { pick } from '../src/tools/def-control.ts';
 
@@ -94,4 +94,10 @@ test('missing file, folder, empty target', async () => {
   await assert.rejects(call('open', { path: join(home, 'nothing.bin') }), /not found/);
   await assert.rejects(call('open', { path: home }), /folder/);
   assert.equal((await data('identify', { target: put('empty.bin', '') })).type.startsWith('empty'), true);
+});
+
+test('tools: by group or by words; nothing found and an unknown group are said', async () => {
+  assert.match(await text('tools', {}), /^## Session and targets[^]*\n## Firmware \(firmware\)\n- firmware — /); assert.match(await text('tools', { query: 'Firmware' }), /^## Firmware/);
+  const l = await text('tools', { query: 'protobuf' }); assert.match(l, /^- protobuf_schemas — /); assert.doesNotMatch(l, /^- tools /m);
+  assert.match(await text('tools', { query: 'zzzz' }), /^No tool for “zzzz”\. Groups: session/); await assert.rejects(text('tools', { group: 'nope' }), /Unknown group “nope”/);
 });

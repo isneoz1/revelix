@@ -43,6 +43,17 @@ export class Registry {
   get(n: string): Tool { const t = this.tools.get(n); if (!t) { const c = closest(n, this.tools.keys(), 4); throw new InputError(`Unknown tool “${n}”${c ? `. Did you mean “${c}”?` : ''}`); } return t; }
   list(filter?: (t: Tool) => boolean) { return [...this.tools.values()].filter((t) => !t.hidden && (!filter || filter(t))); }
   schema(t: Tool) { return toJsonSchema(t.input); }
+  /** Tools that answer to words (name, title, group, description, parameters), or to the name of a group; the closest first. */
+  search(q: string, limit = 12): { tool: Tool; score: number }[] {
+    const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const words = norm(q).split(/[^a-z0-9]+/).filter((w) => w.length > 1);
+    return this.list().map((tool) => {
+      const name = norm(tool.name), title = norm(tool.title), desc = norm(tool.desc), grp = norm(tool.group + ' ' + (GROUPS[tool.group] ?? ''));
+      let score = norm(q) === name ? 100 : norm(q) === tool.group ? 20 : 0;
+      for (const w of words) { const st = w.length > 5 ? w.slice(0, -1) : w; if (name.includes(st)) score += 8; if (title.includes(st)) score += 5; if (grp.includes(st)) score += 3; if (desc.includes(st)) score += 2; for (const [k, f] of Object.entries(tool.input)) if (norm(k).includes(st) || norm(f.desc).includes(st)) { score += 1; break; } }
+      return { tool, score };
+    }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, limit);
+  }
 
   async call(name: string, args: any, session: Session, o: { signal?: AbortSignal; progress?: Ctx['progress']; raw?: boolean; maxTokens?: number } = {}): Promise<Result> {
     const tool = this.get(name), t0 = performance.now();

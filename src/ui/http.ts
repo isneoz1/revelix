@@ -42,7 +42,7 @@ export async function serveHttp(srv: McpServer, reg: Registry, session: Session,
   const authed = (req: IncomingMessage) => { const h = req.headers; const t = h.authorization?.startsWith('Bearer ') ? h.authorization.slice(7) : ((h['x-opsis-token'] ?? h['x-revelix-token'] ?? h['x-rea2-token']) as string | undefined); return !!t && same(t, token); };
   const head = (res: ServerResponse, code: number, type: string, extra: Record<string, string> = {}) => res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-resource-policy': 'same-origin', 'cross-origin-opener-policy': 'same-origin', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", ...extra });
   const send = (res: ServerResponse, code: number, v: any) => { head(res, code, 'application/json; charset=utf-8'); res.end(JSON.stringify(v, json)); };
-  const fail = (res: ServerResponse, e: any) => send(res, e instanceof InputError ? 400 : e instanceof PolicyError ? 403 : 500, { error: e.message ?? String(e), policy: e instanceof PolicyError ? e.perm : undefined });
+  const fail = (res: ServerResponse, e: any) => send(res, e instanceof InputError ? 400 : e instanceof PolicyError ? 403 : 500, { error: e instanceof Error ? e.message : `${e}`, policy: e instanceof PolicyError ? e.perm : undefined });
 
   const mcp = async (req: IncomingMessage, res: ServerResponse) => {
     if (req.method === 'GET') { head(res, 405, 'text/plain', { allow: 'POST, DELETE' }); res.end(); return; }

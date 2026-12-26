@@ -9,7 +9,7 @@ List produced by `opsis tools`. Detailed help: `opsis help <tool>`; parameters o
 - **status** — Opsis status: targets, knowledge base, engines, policy.
 - **languages** — Supported processors (SLEIGH languages), to open a raw binary.
 - **settings** — Persistent settings: parallel processes, result length, analysis time, memory, MCP profile, symbol servers. Permissions (execution, network, device, writing) only change through “opsis policy”.
-- **tools** — Lists every tool by group.
+- **tools** — Lists every tool by group, or the tools that answer to a few words: “opsis tools minidump”.
 
 ## Native code (native)
 - **inspect** — Structures of a PE/ELF/Mach-O/COFF by view: sections, imports, exports, resources, signatures, protections, Objective-C…

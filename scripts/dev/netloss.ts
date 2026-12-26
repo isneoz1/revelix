@@ -9,7 +9,7 @@ for (const f of process.argv.slice(3)) {
     const seen = new Set<string>();
     for (const i of b.ins) {
       let k = '';
-      if (/^(call|callvirt|newobj)$/.test(i.op)) { const inf = n.tokenInfo(i.arg); if (!inf.name || !inf.sig) continue; k = inf.name.replace(/^(get|set|add|remove)_/, '').replace(/^op_.*/, '').replace(/`\d+$/, ''); if (/^(\.ctor|\.cctor|Invoke|Item|Chars|Concat|Address|Get|Set|)$/.test(k)) { if (i.op === 'newobj') k = (inf.owner ?? '').replace(/<.*/, '').split('.').pop()!.replace(/\[.*/, ''); else continue; } }
+      if (/^(call|callvirt|newobj)$/.test(i.op)) { const inf = n.tokenInfo(i.arg); if (!inf.name || !inf.sig) continue; k = inf.name.replace(/^(get|set|add|remove)_/, '').replace(/^op_.*/, '').replace(/`\d+$/, ''); if (/^(\.ctor|\.cctor|Invoke|Item|Chars|Concat|Address|Get|Set|)$/.test(k)) { if (i.op === 'newobj') k = (inf.owner ?? '').split('<')[0].split('.').pop()!.replace(/\[.*/, ''); else continue; } }
       else if (i.op === 'stfld' || i.op === 'stsfld') k = n.tokenInfo(i.arg).name ?? '';
       else if (i.op === 'ldstr') k = JSON.stringify(typeof i.arg === 'string' ? i.arg : n.userString(i.arg));
       if (!k || seen.has(k)) continue; seen.add(k); items++;

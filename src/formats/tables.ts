@@ -245,7 +245,7 @@ export function arrow(b: Buffer, rows = 20): any {
     const bv = r.vec(2), codec = r.tab(3);
     let k = 0;
     const buf = (): Buffer => { const o = bv.at + k++ * 16, off = Number(b.readBigInt64LE(o)), len = Number(b.readBigInt64LE(o + 8)), d = b.subarray(body + off, body + off + len); if (!codec || len < 8) return d; const u = Number(d.readBigInt64LE(0)); if (u < 0) return d.subarray(8); return codec.i8(0) === 1 ? zstd(d.subarray(8)) : d.subarray(8); };
-    const skip = (f: Fb): void => { const t = AT[f.u8(2)]; if (t === 'null') return; buf(); if (/utf8|binary$/.test(t) && !/fixed/.test(t)) { buf(); buf(); } else if (t === 'list' || t === 'map' || t === 'large_list') buf(); else if (!/struct|fixed_size_list/.test(t)) buf(); for (const c of f.tabs(5)) skip(c); };
+    const skip = (f: Fb): void => { const t = AT[f.u8(2)]; if (t === 'null') return; buf(); if (/(?:utf8.*|binary)$/.test(t) && !/fixed/.test(t)) { buf(); buf(); } else if (t === 'list' || t === 'map' || t === 'large_list') buf(); else if (!/struct|fixed_size_list/.test(t)) buf(); for (const c of f.tabs(5)) skip(c); };
     const base = table.length, want = Math.min(rows - base, n);
     for (const f of fields) {
       const t = AT[f.u8(2)], x = f.tab(3), nm = f.str(0);

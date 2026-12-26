@@ -81,7 +81,7 @@ npm install -g https://github.com/isneoz1/opsis/releases/latest/download/opsis.t
 opsis app.exe
 ```
 
-**Three commands to remember:** `opsis <file>` (summary + suggested next steps), `opsis help <tool>`, `opsis tools`.
+**Three commands to remember:** `opsis <file>` (summary + suggested next steps), `opsis help <tool>`, `opsis tools <words>` (which tool does it: `opsis tools protobuf`).
 
 > Coming from Revelix (or REA V2)? Everything keeps working: `revelix` and `rea2` stay as aliases of `opsis`, the `REVELIX_*` and `REA2_*` variables are taken over, and so are your data folder, annotations and evidence.
 
@@ -258,7 +258,7 @@ Add `--json` for machine-readable output. Tool output, messages and the web inte
 
 | Check | Result |
 |---|---|
-| Automated tests | 370 tests (`npm test`) on Linux, macOS and Windows in CI — none skipped: CI fetches the real files they need (Rust standard library, Newtonsoft.Json) from their official archives |
+| Automated tests | 374 tests (`npm test`) on Linux, macOS and Windows in CI — none skipped: CI fetches the real files they need (Rust standard library, Newtonsoft.Json) from their official archives |
 | End-to-end scenario | 451 tool calls on real files: 441 results, 10 expected refusals checked word for word, 0 failure |
 | C# decompiler | 0 lost calls/fields/strings on 41,653 methods |
 | Hermes / BEAM / WebAssembly | 0 losses on 72,116 / 13,983 / 2,432 functions |
