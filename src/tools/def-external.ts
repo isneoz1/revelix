@@ -14,7 +14,7 @@ import { cdpHar, cdpScenario, cdpWebMcp, cdpEnvironment, cdpScripts, cdpModules,
 import { winUi, uiDiff, uiLine, uiLimits } from '../external/winui.ts';
 import { cutList, cutText, plural } from '../util/cut.ts';
 import { cdpTargets, cdpPage, cdpObserve, cdpCoverage, cdpListeners, cdpScreenshot, cdpSource, cdpEval, cdpStorage, type CdpTarget } from '../external/cdp.ts';
-import { writeNew } from '../util/write.ts';
+import { writeAfter, writeNew } from '../util/write.ts';
 import { readCapped } from '../util/files.ts';
 
 const ext = (id: string): Ext => { const e = CATALOG.find((x) => x.id === id || x.bin.includes(id) || x.name.toLowerCase() === id.toLowerCase()); if (!e) { const c = closest(id, CATALOG.map((x) => x.id), 3); throw new InputError(`Unknown external tool “${id}”${c ? `. Did you mean “${c}”?` : ''}`); } return e; };
@@ -288,12 +288,12 @@ export const externalTools: Tool[] = [
         if (!a.out) throw new InputError('Give out (JSON file to create).');
         c.session.need('write', 'the record');
         const dst = c.session.path(a.out);
-        if (existsSync(dst)) throw new InputError(`“${dst}” already exists.`);
         const f = realPath(c), cwd = a.cwd ? c.session.path(a.cwd) : undefined, watch = { capped: false, deep: 0, big: 0 }, snap = (): Map<string, string> => { const m = new Map<string, string>(); if (!cwd) return m; const w = (d: string, n: number): void => { for (const e of readdirSync(d, { withFileTypes: true })) { if (m.size > 5000) { watch.capped = true; return; } const q = join(d, e.name); if (e.isDirectory()) { if (n < 8) w(q, n + 1); else watch.deep++; } else if (e.isFile()) { if (statSync(q).size < 64 << 20) m.set(q, createHash('sha256').update(readFileSync(q)).digest('hex')); else watch.big++; } } }; w(cwd, 0); return m; };
+        return writeAfter(dst, async () => {
         const before = snap(), r = await run(f, a.args ?? [], { signal: c.signal, timeoutMs: a.timeout * 1000, cwd, input: a.input }), after = snap(), changed = [...after].filter(([k, h]) => before.get(k) !== h);
         const rec = { program: f, sha256: c.target().sha256, arguments: a.args ?? [], date: new Date().toISOString(), code: r.code, duration_ms: Math.round(r.ms), timed_out: r.timedOut, output: r.out, errors: r.err, files: changed.map(([k, h]) => ({ path: k.slice((cwd ?? '').length + 1), sha256: h, created: !before.has(k) })), deleted: [...before.keys()].filter((k) => !after.has(k)).map((k) => k.slice((cwd ?? '').length + 1)), ...(watch.capped || watch.deep || watch.big ? { watch_limits: [...(watch.capped ? ['more than 5,000 files in the folder: the rest was not watched'] : []), ...(watch.deep ? [`${plural(watch.deep, 'folder')} deeper than 8 levels not watched`] : []), ...(watch.big ? [`${plural(watch.big, 'file')} over 64 MiB not hashed`] : [])] } : {}) };
-        writeNew(dst, JSON.stringify(rec, null, 1));
-        return { data: { recording: dst, code: rec.code, duration_ms: rec.duration_ms, output: cutText(r.out, 4000), files: rec.files.length, deleted: rec.deleted.length }, limits: (rec as any).watch_limits ?? [], next: ['process action=compare out=… other=…'] };
+        return { text: JSON.stringify(rec, null, 1), result: { data: { recording: dst, code: rec.code, duration_ms: rec.duration_ms, output: cutText(r.out, 4000), files: rec.files.length, deleted: rec.deleted.length }, limits: (rec as any).watch_limits ?? [], next: ['process action=compare out=… other=…'] } };
+        });
       }
       if (a.action === 'run') { c.session.need('exec', 'starting a program'); const f = realPath(c); const r = await run(f, a.args ?? [], { signal: c.signal, timeoutMs: a.timeout * 1000, cwd: a.cwd ? c.session.path(a.cwd) : undefined, input: a.input }); return { data: { program: f, arguments: a.args ?? [], code: r.code, duration_ms: Math.round(r.ms), timed_out: r.timedOut, output: r.out, errors: r.err } }; }
       if (a.action === 'modules') {

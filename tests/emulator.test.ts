@@ -46,10 +46,14 @@ test('x86 vector operations give what the processor gives', () => {
   // [WebAssembly opcode, operation as the x86 grammar names it, inputs, kind of values, order of the x86 operands, immediate]
   const L: [number, string, number, 'i' | 'f4' | 'f8', boolean?, number?][] = [
     [0x6f, 'paddsb', 2, 'i'], [0x70, 'paddusb', 2, 'i'], [0x73, 'psubusb', 2, 'i'], [0x92, 'psubsw', 2, 'i'], [0x65, 'packsswb', 2, 'i'], [0x86, 'packusdw', 2, 'i'],
-    [0x76, 'pminsb', 2, 'i'], [0x99, 'pmaxuw', 2, 'i'], [0xb8, 'pmaxsd', 2, 'i'], [0x7b, 'pavgb', 2, 'i'], [0x80, 'pabsw', 1, 'i'], [0x111, 'pmulhrsw', 2, 'i'], [0xb5, 'pmulld', 2, 'i'],
+    [0x76, 'pminsb', 2, 'i'], [0x99, 'pmaxuw', 2, 'i'], [0xb8, 'pmaxsd', 2, 'i'], [0x7b, 'pavgb', 2, 'i'], [0x80, 'pabsw', 1, 'i'], [0x82, 'pmulhrsw', 2, 'i'], [0xb5, 'pmulld', 2, 'i'],
     [0xba, 'pmaddwd', 2, 'i'], [0xd9, 'pcmpgtq', 2, 'i'], [0x87, 'pmovsxbw', 1, 'i'], [0x4f, 'pandn', 2, 'i', true], [0xe4, 'vaddps_avx', 2, 'f4'], [0xe7, 'divps', 2, 'f4'],
     [0xf3, 'divpd', 2, 'f8'], [0xea, 'minps', 2, 'f4', true], [0xf7, 'maxpd', 2, 'f8', true], [0xef, 'sqrtpd', 1, 'f8'], [0x6a, 'roundps', 1, 'f4', false, 0], [0x7a, 'roundpd', 1, 'f8', false, 3],
-    [0x101, 'vcvttps2dq_avx512vl', 1, 'f4'], [0xfa, 'vcvtdq2ps_avx', 1, 'i'], [0x5e, 'vcvtpd2ps_avx', 1, 'f8'], [0x105, 'vfmadd213ps_avx512vl', 3, 'f4']];
+    [0xf8, 'vcvttps2dq_avx512vl', 1, 'f4'], [0xfa, 'vcvtdq2ps_avx', 1, 'i'], [0x5e, 'vcvtpd2ps_avx', 1, 'f8'], [0x105, 'vfmadd213ps_avx512vl', 3, 'f4']];
+  // Where WebAssembly saturates, whatever the processor, x86 has rules of its own: 0x80000000 for a number that fits no integer, −32768 × −32768 left as it is
+  const lanes = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, 16), INTEL: Record<string, (w: Uint8Array, a: Uint8Array[]) => void> = {
+    vcvttps2dq_avx512vl: (w, [a]) => { for (let i = 0; i < 16; i += 4) { const v = lanes(a).getFloat32(i, true); if (!(v >= -2147483648 && v < 2147483648)) lanes(w).setInt32(i, -2147483648, true); } },
+    pmulhrsw: (w, [a, b]) => { for (let i = 0; i < 16; i += 2) if (lanes(a).getInt16(i, true) === -32768 && lanes(b).getInt16(i, true) === -32768) lanes(w).setInt16(i, -32768, true); } };
   let n = 0;
   for (const [op, name, k, kind, swap, imm] of L) {
     const f = x86Vector(name); assert.ok(f, name); const g = kind === 'i' ? ints : floats(kind === 'f4' ? 4 : 8);
@@ -58,7 +62,7 @@ test('x86 vector operations give what the processor gives', () => {
       if (op === 0x105 && t > 60) break; // fused multiply-add: WebAssembly's relaxed form may round twice on some processors
       const a = Array.from({ length: k }, g), want = op === 0x105 ? null : simd(op, a), x = (swap ? [a[1], a[0]] : a).map(arg) as { b: Uint8Array; imm?: number }[];
       if (imm !== undefined) x.push({ b: new Uint8Array([imm]), imm });
-      const got: Uint8Array = f(x, 16)!; n++;
+      const got: Uint8Array = f(x, 16)!; n++; if (want) INTEL[name]?.(want, a);
       if (want) assert.equal(bits(got), bits(want), `${name} ${a.map(H).join(' ')}`);
       else { const d = (b: Uint8Array, i: number) => new DataView(b.buffer, b.byteOffset).getFloat32(4 * i, true); for (let i = 0; i < 4; i++) { const r = Math.fround(fma(d(a[1], i), d(a[0], i), d(a[2], i), 4)); assert.ok(Object.is(r, d(got, i)) || Number.isNaN(r) && Number.isNaN(d(got, i)), name); } }
     }

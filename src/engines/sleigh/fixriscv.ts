@@ -70,7 +70,7 @@ export function rvFixes(g: Grammar, sets: string[] = []): string[] {
   const bytes = (v: number, len: number) => Array.from({ length: len }, (_, i) => (v >>> (8 * i)) & 255);
   const pat = (mask: number, val: number, len = 4): Pat => ({ ctx: { m: [], v: [] }, ins: { m: bytes(mask, len), v: bytes((val & mask) >>> 0, len) } as Bits });
   /** Constructors by their text up to the first operand, read once: the grammar has more than a thousand. */
-  const first = new Map<string, number[]>(); const key = (t: string) => t.split(' ')[0].replace(/<.*/, '');
+  const first = new Map<string, number[]>(); const key = (t: string) => t.split(' ')[0].split('<')[0];
   const index = () => { first.clear(); for (let i = 0; i < g.count(); i++) { const k = key(g.text(i)); (first.get(k) ?? first.set(k, []).get(k)!).push(i); } };
   index();
   const has = (m: string) => first.has(m);
@@ -85,7 +85,7 @@ export function rvFixes(g: Grammar, sets: string[] = []): string[] {
   /** v (of size bytes) written to an operand of XLEN bits, extended by its sign or by zeros. */
   const ext = (out: unknown, v: unknown, size: number, signed = false, to = xl): Op => P(size === to ? 'COPY' : signed ? 'INT_SEXT' : 'INT_ZEXT', out, v);
   const other = (name: string, out: unknown, ...ins: unknown[]): Op => P('CALLOTHER', out, g.userop(name), ...ins);
-  const uname = (m: string) => m.replace(/^c\./, '').replace(/[.<].*$/, (x) => x.replace(/<.*/, '').replace(/\./g, '_'));
+  const uname = (m: string) => m.replace(/^c\./, '').replace(/[.<].*$/, (x) => x.split('<')[0].replace(/\./g, '_'));
   /** Where the instruction ends: the target of the jumps inside a template. */
   const after = () => { const j = g.ops(like('sc.w')).find((o) => o.code === 'CBRANCH'); if (!j) throw new Error('inst_next'); return j.ins[0]; };
 
@@ -567,7 +567,7 @@ export function rvFixes(g: Grammar, sets: string[] = []): string[] {
     const total = g.count();
     for (let c = 0; c < total; c++) {
       const t = g.text(c); if (NOTHING.test(t) || !empty(c) || !pairs1(c)) continue;
-      const m = t.split(' ')[0].replace(/<.*/, ''), l = names(c), store = /^vs(?:[seou]|m\.|\dr)/.test(m) && l.includes('vs3');
+      const m = t.split(' ')[0].split('<')[0], l = names(c), store = /^vs(?:[seou]|m\.|\dr)/.test(m) && l.includes('vs3');
       if (/^(?:mop\.|c\.mop|lpad)/.test(m)) continue;
       // an instruction that is never masked has the bit of the mask too, and does not print it
       const vset = /^vset/.test(m), printed = g.pieces(c).filter((x): x is number => typeof x === 'number').map((k) => l[k]), mask = printed.includes('vm');

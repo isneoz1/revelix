@@ -1,8 +1,8 @@
 // Random mutations of the new readers: no hang, no internal error.
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 const P = new URL('../../src/', import.meta.url).href;
-const { identify } = await import(P + 'formats/identify.ts'), { structured } = await import(P + 'formats/decode.ts'), { openArchive } = await import(P + 'archive/archive.ts'), { findBitcode, LlvmModule } = await import(P + 'managed/llvmbc.ts'), { spirvSource } = await import(P + 'formats/spvglsl.ts'), { dxbcAsm } = await import(P + 'formats/dxbcasm.ts'), { Ppdb } = await import(P + 'managed/ppdb.ts'), { elfCore } = await import(P + 'formats/crash.ts');
+const { readCapped } = await import(P + 'util/files.ts'), { identify } = await import(P + 'formats/identify.ts'), { structured } = await import(P + 'formats/decode.ts'), { openArchive } = await import(P + 'archive/archive.ts'), { findBitcode, LlvmModule } = await import(P + 'managed/llvmbc.ts'), { spirvSource } = await import(P + 'formats/spvglsl.ts'), { dxbcAsm } = await import(P + 'formats/dxbcasm.ts'), { Ppdb } = await import(P + 'managed/ppdb.ts'), { elfCore } = await import(P + 'formats/crash.ts');
 let seed = Number(process.argv[2]); const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
 const rounds = Number(process.argv[3]), files: string[] = [];
 const walk = (d: string) => { if (!statSync(d).isDirectory()) { files.push(d); return; } for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p); else files.push(p); } };
@@ -10,8 +10,8 @@ process.argv.slice(4).forEach(walk);
 let n = 0, slow = 0; const bad = new Map<string, string>();
 const go = (what: string, f: () => any) => { const t0 = performance.now(); try { f(); } catch (e: any) { if (e instanceof TypeError || e instanceof ReferenceError || e instanceof SyntaxError || /Invalid array length|Invalid string length|call stack|allocation|ERR_/.test(`${e.message} ${e.code ?? ''}`)) { const k = `${what}: ${e.name} ${e.message}`.slice(0, 110); if (!bad.has(k)) bad.set(k, (e.stack ?? '').split('\n').slice(1, 3).join(' ').replace(/file:\/\/\/.*?src\//g, '')); } } const ms = performance.now() - t0; if (ms > 2500) { slow++; console.log('SLOW', what, Math.round(ms)); } };
 for (const f of files) {
-  if (statSync(f).size > 20e6) continue;
-  const src = readFileSync(f), name = f.split(/[\\/]/).pop()!;
+  const src = readCapped(f, 20e6); if (!src) continue;
+  const name = f.split(/[\\/]/).pop()!;
   const ty0 = identify(src, name).type;
   for (let r = 0; r < rounds; r++) {
     let b = Buffer.from(src);

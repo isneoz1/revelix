@@ -144,24 +144,18 @@ export const sessionTools: Tool[] = [
     name: 'identify', group: 'triage', title: 'Identifier', core: true, desc: 'Identifies a file or a whole folder: format, hashes, entropy.', input: { target: TARGET, path: t.str('folder to inventory'), limit: t.int('maximum number of files', { def: 200 }) },
     run: async (a, c) => {
       if (!a.path) { const x = c.target(); return { data: { ...identity(x), ...x.hashes, entropy: entropy(x.data) } }; }
-      const { readdirSync, statSync, openSync, readSync, closeSync } = await import('node:fs');
-      const { join, relative } = await import('node:path');
+      const { statSync } = await import('node:fs');
+      const { basename, relative } = await import('node:path');
       const { identify } = await import('../formats/identify.ts');
-      const root = c.session.path(a.path), out: any[] = [];
-      const walk = (d: string, depth: number) => {
-        for (const n of readdirSync(d)) {
-          if (out.length >= a.limit || depth > 12) return;
-          const p = join(d, n);
-          let st; try { st = statSync(p); } catch { continue; }
-          if (st.isDirectory()) { walk(p, depth + 1); continue; }
-          const b = Buffer.alloc(Math.min(st.size, 1 << 20)), fd = openSync(p, 'r');
-          try { readSync(fd, b, 0, b.length, 0); } finally { closeSync(fd); }
-          const i = identify(b, n);
-          out.push({ file: relative(root, p), type: i.type, description: i.desc, size: st.size });
-        }
-      };
-      if (statSync(root).isDirectory()) walk(root, 0); else throw new InputError('“path” must be a folder; for a file, use target.');
-      return { data: out, limits: out.length >= a.limit ? [`list limited to ${plural(a.limit, 'file')}`] : [] };
+      const { readHead, walkDir, walkLimits } = await import('../util/files.ts');
+      const root = c.session.path(a.path), out: any[] = []; let unread = 0;
+      if (!statSync(root).isDirectory()) throw new InputError('“path” must be a folder; for a file, use target.');
+      const w = walkDir(root, a.limit);
+      for (const p of w.files) {
+        let h; try { h = readHead(p, 1 << 20); } catch { unread++; continue; }
+        const i = identify(h.data, basename(p)); out.push({ file: relative(root, p), type: i.type, description: i.desc, size: h.size });
+      }
+      return { data: out, limits: [...walkLimits(w, a.limit), ...(unread ? [`${plural(unread, 'file')} that could not be opened (permissions, in use)`] : [])] };
     },
   },
   {

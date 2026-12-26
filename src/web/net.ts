@@ -22,9 +22,14 @@ export function isLocal(ip: string): boolean { const v4 = /^::ffff:(\d+\.\d+\.\d
 export class LocalAddress extends Error {}
 
 const opts = { keepAlive: true, maxSockets: 6, timeout: 30_000, proxyEnv: process.env } as any;
-const agents = { http: new HttpAgent(opts), https: new HttpsAgent({ ...opts, rejectUnauthorized: false }) };
+// The certificate is checked first. A site whose certificate is refused is read all the same — what is wrong with it is part
+// of the answer —, on a second connection that is not authenticated: `tls.valid` and `tls.problem` say so.
+const secure = (verify: boolean) => new HttpsAgent({ ...opts, rejectUnauthorized: verify });
+const agents = { http: new HttpAgent(opts), checked: secure(true), unchecked: secure(false) };
+const REFUSED = /^(?!ERR_SSL_).*(?:CERT|ISSUER|SIGNATURE|SELF_SIGNED|INVALID_CA|INVALID_PURPOSE|PATH_LENGTH|HOSTNAME_MISMATCH)/, refused = new Set<string>();
+const place = (host: string, port: string | number): string => `${host.replace(/^\[|\]$/g, '').toLowerCase()} ${port || 443}`;
 /** Closes the connections kept open. */
-export const hangUp = (): void => { agents.http.destroy(); agents.https.destroy(); };
+export const hangUp = (): void => { agents.http.destroy(); agents.checked.destroy(); agents.unchecked.destroy(); refused.clear(); };
 
 const day = (s: string): string => { const d = new Date(s); return Number.isNaN(d.getTime()) ? s : d.toISOString().slice(0, 19) + 'Z'; };
 function tlsFacts(s: TLSSocket): Tls | undefined {
@@ -37,7 +42,7 @@ function tlsFacts(s: TLSSocket): Tls | undefined {
 export function get(url: string, o: NetOpts = {}): Promise<Reply> {
   const u = new URL(url), https = u.protocol === 'https:', max = o.max ?? 32 << 20, t0 = performance.now();
   if (!https && u.protocol !== 'http:') return Promise.reject(new Error(`“${u.protocol}” is not a web address`));
-  const bare = u.hostname.replace(/^\[|\]$/g, '');
+  const bare = u.hostname.replace(/^\[|\]$/g, ''), at = place(bare, u.port), checked = https && !refused.has(at);
   if (o.publicOnly && (isLocal(bare) || /(^|\.)(localhost|local|internal|lan|home\.arpa)$/i.test(bare))) return Promise.reject(new LocalAddress(`${u.host}: address of the local network, not followed from a public site`));
   return new Promise((res, rej) => {
     const check = (host: string, lo: any, cb: any): void => lookup(host, lo, (e, a: any, f) => {
@@ -47,7 +52,7 @@ export function get(url: string, o: NetOpts = {}): Promise<Reply> {
       cb(null, a, f);
     });
     const r = (https ? httpsRequest : httpRequest)({
-      protocol: u.protocol, hostname: bare, port: u.port || undefined, path: u.pathname + u.search, method: o.method ?? 'GET', agent: https ? agents.https : agents.http, lookup: check as any, signal: o.signal, servername: https && !isIP(bare) ? bare : undefined,
+      protocol: u.protocol, hostname: bare, port: u.port || undefined, path: u.pathname + u.search, method: o.method ?? 'GET', agent: !https ? agents.http : checked ? agents.checked : agents.unchecked, lookup: check as any, signal: o.signal, servername: https && !isIP(bare) ? bare : undefined,
       headers: { host: u.host, 'user-agent': o.agent || AGENT, accept: o.accept ?? 'text/html,application/xhtml+xml,application/json,text/javascript,*/*;q=0.8', 'accept-language': o.lang || 'en,*;q=0.5', 'accept-encoding': 'gzip, br, zstd, deflate' },
     } as any, (m: IncomingMessage) => {
       const first = performance.now() - t0, parts: Buffer[] = [], headers: [string, string][] = []; let n = 0, cut = false, done = false;
@@ -65,7 +70,10 @@ export function get(url: string, o: NetOpts = {}): Promise<Reply> {
     // Silence is what is timed, so that a large file on a slow line is not cut; a trickle is, after thirty times that
     const ms = o.timeout ?? 20_000, quiet = (): void => { r.destroy(new Error(`no answer within ${Math.round(ms / 1000)} s`)); }, all = setTimeout(() => r.destroy(new Error(`not finished after ${Math.round(ms * 30 / 1000)} s`)), ms * 30); let clock = setTimeout(quiet, ms);
     const wait = (): void => { clearTimeout(clock); clock = setTimeout(quiet, ms); }, stop = (): void => { clearTimeout(clock); clearTimeout(all); };
-    r.on('error', (e: any) => { stop(); rej(e instanceof AggregateError ? e.errors[0] : e); });
+    r.on('error', (e: any) => {
+      stop(); const x = e instanceof AggregateError ? e.errors[0] : e;
+      if (checked && REFUSED.test(String(x?.code ?? ''))) { refused.add(at); get(url, o).then(res, rej); } else rej(x);
+    });
     r.end();
   });
 }
@@ -92,7 +100,7 @@ export function fileName(r: Reply): string {
 /** Protocols that the server accepts (TLS handshake only, nothing is asked). */
 export function alpn(host: string, port = 443, timeout = 8000): Promise<string | null> {
   return new Promise((res) => {
-    const s = tlsConnect({ host, port, servername: isIP(host) ? undefined : host, ALPNProtocols: ['h2', 'http/1.1'], rejectUnauthorized: false }, () => { const p = s.alpnProtocol; s.destroy(); res(p || null); });
+    const s = tlsConnect({ host, port, servername: isIP(host) ? undefined : host, ALPNProtocols: ['h2', 'http/1.1'], rejectUnauthorized: !refused.has(place(host, port)) }, () => { const p = s.alpnProtocol; s.destroy(); res(p || null); });
     s.setTimeout(timeout, () => { s.destroy(); res(null); }); s.on('error', () => res(null));
   });
 }

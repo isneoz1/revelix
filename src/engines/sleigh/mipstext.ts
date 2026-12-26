@@ -91,7 +91,7 @@ export function mipsPrint(m: string, b: string, at: At): [string, string] {
 /** Sets the text of the decoder's instructions to the syntax of the assembler; returns what changed. */
 export function mipsText(syms: any[], s: any): string[] {
   const root = syms.find((x) => x?.name === 'instruction' && x.ctors && x.tree); if (!root) return [];
-  const be = !!s.bigEndian, octeon = !!s.lang?.sets?.includes('octeon'), toshiba = !!s.lang?.sets?.includes('tx39'), wide = !/^MIPS:[BL]E:32:|-32(?:R6)?addr$/.test(String(s.lang?.id ?? ''));
+  const be = !!s.bigEndian, octeon = !!s.lang?.sets?.includes('octeon'), toshiba = !!s.lang?.sets?.includes('tx39'), wide = !/^MIPS:[BL]E:(?:32:.*|.*-32(?:R6)?addr)$/.test(String(s.lang?.id ?? ''));
   for (const c of root.ctors) c.retext = (m: string, b: string, w: any): [string, string] => {
     const p = w.ctx.buf as Uint8Array, ctx = w.ctx.words[0] >>> 0, compact = (ctx >>> 30) & 1, half = (i: number) => (be ? (p[i] << 8) | p[i + 1] : p[i] | (p[i + 1] << 8));
     const x = (compact || be ? half(0) * 65536 + half(2) : half(2) * 65536 + half(0)) >>> 0;

@@ -1,4 +1,5 @@
 // Shared test tooling: temporary data folder, registry, session, file factories.
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -350,4 +351,15 @@ export function propertySet(sections: { fmt: string; props: [number, Buffer][] }
     heads.push(cat(guidBytes(s.fmt), u32(off))); bodies.push(body); off += body.length;
   }
   return cat(u16(0xfffe), u16(0), u32(0x20006), Buffer.alloc(16), u32(sections.length), ...heads, ...bodies);
+}
+
+/** A certificate signed by itself, valid until 2040, for a name and 127.0.0.1 (PEM). */
+export function selfSigned(name = 'localhost'): { key: string; cert: string } {
+  const der = (tag: number, ...parts: (Uint8Array | number[])[]): Buffer => { const b = Buffer.concat(parts.map((x) => Buffer.from(x))), n = b.length; return Buffer.concat([Buffer.from(n < 128 ? [tag, n] : n < 256 ? [tag, 0x81, n] : [tag, 0x82, n >> 8, n & 255]), b]); };
+  const oid = (hex: string): Buffer => der(6, Buffer.from(hex, 'hex')), txt = (tag: number, s: string): Buffer => der(tag, Buffer.from(s)), alg = der(0x30, oid('2a8648ce3d040302'));
+  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' }), who = der(0x30, der(0x31, der(0x30, oid('550403'), txt(12, name))));
+  const ext = (id: string, v: Buffer): Buffer => der(0x30, oid(id), der(4, v)), tbs = der(0x30, der(0xa0, der(2, [2])), der(2, [0x4f, 1, 2, 3]), alg, who, der(0x30, txt(0x17, '200101000000Z'), txt(0x17, '400101000000Z')), who, publicKey.export({ type: 'spki', format: 'der' }),
+    der(0xa3, der(0x30, ext('551d11', der(0x30, txt(0x82, name), der(0x87, [127, 0, 0, 1]))), ext('551d13', der(0x30, der(1, [0xff]))))));
+  const cert = der(0x30, tbs, alg, der(3, [0], sign('sha256', tbs, privateKey)));
+  return { key: privateKey.export({ type: 'pkcs8', format: 'pem' }) as string, cert: `-----BEGIN CERTIFICATE-----\n${cert.toString('base64').replace(/.{64}/g, '$&\n').trimEnd()}\n-----END CERTIFICATE-----\n` };
 }

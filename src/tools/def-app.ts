@@ -8,7 +8,7 @@ import { TARGET } from './def-session.ts';
 import { contents, newLeft, leftNotes } from '../archive/contents.ts';
 import { isBox, ownStrings, piecesOf, MEDIA } from './inside.ts';
 import { openArchive, asar, type Archive } from '../archive/archive.ts';
-import { gunzipTolerant, parsePlistAny, readText } from '../util/files.ts';
+import { gunzipTolerant, parsePlistAny, readCapped, readText } from '../util/files.ts';
 import { identify } from '../formats/identify.ts';
 import { isPe, parsePe } from '../formats/pe.ts';
 import { isElf, parseElf } from '../formats/elf.ts';
@@ -150,7 +150,7 @@ function asarReport(b: Buffer, lim: string[] = []): any {
 }
 function application(root: string): any {
   const l = files(root), has = (re: { test(s: string): boolean }) => l.filter((f) => re.test(f.path)), out: any = { folder: root, files: l.length, size: l.reduce((a, f) => a + f.size, 0), technologies: [] as string[] }, lim: string[] = walkNote(l, 20000);
-  const found = frameworks(l.map((f) => f.path), (p) => { const f = join(root, p); return statSync(f).size > 600e6 ? null : readFileSync(f); }); out.technologies.push(...techLines(found));
+  const found = frameworks(l.map((f) => f.path), (p) => readCapped(join(root, p), 600e6)); out.technologies.push(...techLines(found));
   const cand = l.filter((f) => /\.exe$/i.test(f.path) || /\.app\/Contents\/MacOS\/[^/]+$/.test(f.path) || (!extname(f.path) && f.size > 20000)).sort((a, b) => b.size - a.size), exes = cand.slice(0, 50), bins: any[] = [];
   if (cand.length > 50) lim.push(`${cand.length - 50} smaller executable candidates not examined (the 50 largest are)`);
   let unread = 0;
@@ -317,7 +317,7 @@ export const appTools: Tool[] = [
         if (seen.has(k) || !r.path || d >= a.depth || r.how === 'system') { const old = seen.has(k); seen.set(k, r.how); return [l + tag, old ? '(already seen)' : `${r.how}${r.path && r.how !== 'system' ? `: ${r.path}` : ''}`]; }
         seen.set(k, r.how);
         let sub: any = null;
-        try { if (statSync(r.path).size < 300e6) { const q = needs(readFileSync(r.path)); if (q) sub = tree(q, dirname(r.path), d + 1); } } catch { /* unreadable */ }
+        try { const x = readCapped(r.path, 300e6), q = x && needs(x); if (q) sub = tree(q, dirname(r.path), d + 1); } catch { /* unreadable */ }
         return [l + tag, sub && Object.keys(sub).length ? { origin: r.how, ...sub } : r.how];
       }));
       const out = tree(first, root, 1);

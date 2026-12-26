@@ -1,5 +1,5 @@
 // Containers: safe reading and extraction (anti “zip slip”, anti bomb), without any external tool.
-import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, existsSync } from 'node:fs';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import zlib from 'node:zlib';
 import { Bin, Cursor, human } from '../util/bin.ts';
@@ -44,6 +44,7 @@ import { burpSaved, harParse, harSaved, mhtmlSaved, savedArchive, webarchiveSave
 import { mitmSaved, sazSaved } from '../formats/captures.ts';
 import { parsePlistAny } from '../util/files.ts';
 import { followedBy } from '../util/scan.ts';
+import { writeFree } from '../util/write.ts';
 
 export interface Entry { path: string; size: number; dir?: boolean; link?: string; encrypted?: boolean; method?: string; mode?: number; mtime?: number; read: () => Buffer }
 export interface Archive { type: string; entries: Entry[]; notes: string[]; meta?: any }
@@ -582,11 +583,10 @@ export function extractTo(a: Archive, out: string, opts: { filter?: RegExp; maxF
     if (e.link !== undefined) { skipped++; continue; } // links are never created
     const clean = e.path.replace(/\\/g, '/').split('/').filter((x) => x && x !== '.' && x !== '..').map((x) => x.replace(/[<>:"|?*\u0000-\u001f]/g, '_').replace(/(?<![. ])[. ]+$/, '_')).map((x) => (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(x) ? '_' + x : x)).join(sep);
     if (!clean) { unnamed++; continue; }
-    let full = resolve(join(root, clean));
+    const full = resolve(join(root, clean));
     if (!full.startsWith(root + sep)) { errors.push(`dangerous path ignored: ${e.path}`); continue; }
     if (files >= maxF || bytes + e.size > maxB) { errors.push(`bound reached (${plural(maxF, 'file')}, ${human(maxB)}): ${rest(k)} not extracted`); break; }
-    if (existsSync(full)) { const x = extname(full), stem = full.slice(0, full.length - x.length); let n = 2; while (existsSync(`${stem}~${n}${x}`)) n++; full = `${stem}~${n}${x}`; renamed++; }
-    try { const d = e.read(); mkdirSync(dirname(full), { recursive: true }); writeFileSync(full, d, { flag: 'wx' }); files++; bytes += d.length; if (bytes > maxB) { errors.push(`size bound reached (${human(maxB)}): ${rest(k + 1)} not extracted`); break; } } catch (x: any) { if (++failed <= 50) errors.push(`${e.path}: ${x.message}`); }
+    try { const d = e.read(); mkdirSync(dirname(full), { recursive: true }); if (writeFree(full, d) !== full) renamed++; files++; bytes += d.length; if (bytes > maxB) { errors.push(`size bound reached (${human(maxB)}): ${rest(k + 1)} not extracted`); break; } } catch (x: any) { if (++failed <= 50) errors.push(`${e.path}: ${x.message}`); }
   }
   if (failed > 50) errors.push(`${plural(failed - 50, 'more entry', 'more entries')} not written (the first 50 are named above)`);
   if (unnamed) errors.push(`${plural(unnamed, 'entry', 'entries')} without a usable name (only dots or separators): not extracted`);

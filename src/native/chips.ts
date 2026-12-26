@@ -30,7 +30,7 @@ function registers(i: number): Register[] {
     if (!l) continue;
     const p = l.split(' '), many = /^(\d*)\*([0-9a-z]+)\+([0-9a-z]+)(?:#(\d+))?$/.exec(p[2] ?? ''), off = p[1] ? N(p[1]) : at, size = many ? Number(many[1] || 4) : Number(p[2] || 4), fields: Field[] = []; let bit = 0;
     for (const f of p.slice(3)) { const m = /^(.*?)(?:@(\d+))?(?::(\d+))?$/.exec(f)!, lsb = m[2] ? Number(m[2]) : bit, width = Number(m[3] || 1); fields.push({ name: m[1], lsb, width }); bit = lsb + width; }
-    if (many) for (let k = 0, n = N(many[2]), step = N(many[3]), from = Number(many[4] || 0); k < n; k++) out.push({ name: p[0].replace('%', String(from + k)), off: off + k * step, size, fields });
+    if (many) for (let k = 0, n = N(many[2]), step = N(many[3]), from = Number(many[4] || 0); k < n; k++) out.push({ name: p[0].replaceAll('%', String(from + k)), off: off + k * step, size, fields });
     else out.push({ name: p[0], off, size, fields });
     at = off + size;
   }

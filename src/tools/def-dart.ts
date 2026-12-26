@@ -1,5 +1,5 @@
 // Dart and Flutter: what a compiled application tells about itself, and the source code that a debug build carries.
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { t, InputError } from '../core/schema.ts';
 import type { Tool } from '../core/registry.ts';
@@ -10,6 +10,7 @@ import { openArchive } from '../archive/archive.ts';
 import { identify } from '../formats/identify.ts';
 import { dartKernel, dartNames, dartPackages, dartSnapshots, dartStrings, dartVersion, isKernel, type DartKernel, type Snapshot } from '../managed/dart.ts';
 import { cutText, plural } from '../util/cut.ts';
+import { writeFree } from '../util/write.ts';
 
 const rx = (s?: string) => { if (!s) return null; try { return new RegExp(s, 'i'); } catch { throw new InputError(`Invalid regular expression: ${s}`); } };
 interface Part { path: string; size: number; read: () => Buffer }
@@ -50,7 +51,7 @@ export const dartTools: Tool[] = [{
       const l = d.kernel?.sources.filter((s) => s.text) ?? []; if (!l.length) return { data: d.kernel ? 'This kernel file carries no source text.' : 'Compiled for release: the source code is not in the application. A debug build (kernel_blob.bin) would carry it.', limits: where, next: ['dart view=classes', 'functions'] };
       if (a.out) {
         c.session.need('write', 'writing the sources'); const dir = c.session.path(a.out); if (existsSync(dir)) throw new InputError(`“${dir}” already exists: choose another folder.`); let n = 0;
-        for (const s of l) { if (f && !f.test(s.uri)) continue; const rel = s.uri.replace(/^[a-z+.-]+:\/*/i, (m) => `${m.replace(/[:/]+/g, '')}/`).split(/[\\/]+/).map((q) => q.replace(/[<>:"|?*\0-\x1f]/g, '_').replace(/^\.+$/, '_')).filter(Boolean).join('/') || 'unnamed.dart', to = join(dir, rel); mkdirSync(dirname(to), { recursive: true }); writeFileSync(existsSync(to) ? `${to}.${n}` : to, s.text); n++; }
+        for (const s of l) { if (f && !f.test(s.uri)) continue; const rel = s.uri.replace(/^[a-z+.-]+:\/*/i, (m) => `${m.replace(/[:/]+/g, '')}/`).split(/[\\/]+/).map((q) => q.replace(/[<>:"|?*\0-\x1f]/g, '_').replace(/^\.+$/, '_')).filter(Boolean).join('/') || 'unnamed.dart', to = join(dir, rel); mkdirSync(dirname(to), { recursive: true }); writeFree(to, s.text); n++; }
         return { data: { folder: dir, files: n }, limits: where };
       }
       if (a.name) { const hit = l.find((s) => s.uri === a.name) ?? l.find((s) => s.uri.endsWith(`/${a.name}`)) ?? l.find((s) => s.uri.toLowerCase().includes(String(a.name).toLowerCase())); if (!hit) throw new InputError(`No source file “${a.name}” (view=source lists them).`); return { text: hit.text, data: { file: hit.uri, source: hit.text }, limits: where }; }

@@ -85,7 +85,7 @@ function vectors(p: Program, an: Analysis, n: Names, a: any, f: RegExp | null): 
 }
 
 /** Handlers whose address the program gives the processor itself: VBAR, mtvec, IDTR, VTOR… */
-const HANDLERS = /^(VBAR\w*|vbar_el\d|VBAR_EL\d|HVBAR|MVBAR|[smu]?tvec|IDTR|IVPR|IVOR\d+|BTV|BIV|EBase|VECBASE|EENTRY|TLBRENTRY|LSTAR|CSTAR|STAR|SYSENTER_EIP|VBR|evpc|INTBASE)\b|LSTAR|SYSENTER_EIP/i;
+const HANDLERS = /^(?:(?:VBAR\w*|vbar_el\d|VBAR_EL\d|HVBAR|MVBAR|[smu]?tvec|IDTR|IVPR|IVOR\d+|BTV|BIV|EBase|VECBASE|EENTRY|TLBRENTRY|LSTAR|CSTAR|STAR|SYSENTER_EIP|VBR|evpc|INTBASE)\b|.*(?:LSTAR|SYSENTER_EIP))/i;
 function installed(p: Program, an: Analysis, n: Names | null, s: Scan): any[] {
   const rows: any[] = [], row = (what: string, at: number, fn: number, v?: bigint) => { const h = v === undefined ? undefined : p.toOff(v), known = h !== undefined && p.mapped(h); rows.push({ register: what, handler: v === undefined ? 'computed at run time' : X(v), function: known ? nameFn(an, h) : '', set_by: nameFn(an, fn), at: p.fmt(at) }); };
   for (const z of s.special) if (z.dir === 'write' && HANDLERS.test(z.key)) { const m = /^(0x[0-9a-f]+)/i.exec(z.value ?? ''); row(z.key, z.at, z.fn, m ? BigInt(m[1]) : undefined); }

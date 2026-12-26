@@ -41,7 +41,7 @@ export function gateOf(r: { status: number; headers: [string, string][]; body: B
   const h = (k: string) => head(r, k) ?? '', t = r.body ? r.body.toString('utf8', 0, 300_000) : '', title = /<title[^>]*>([^<]{0,200})/i.exec(t)?.[1]?.trim() ?? '', st = r.status, no = st === 401 || st === 403 || st === 405 || st === 406 || st === 429 || st === 503 || st === 202, cf = (what: string, evidence: string, kind: Gate['kind'] = 'bot protection'): Gate => ({ kind, what, evidence });
   if (/challenge/.test(h('cf-mitigated')) || (no && /\/cdn-cgi\/challenge-platform\/|_cf_chl_opt/.test(t))) return cf('Cloudflare asks for a browser check', h('cf-mitigated') ? `header cf-mitigated: ${h('cf-mitigated')}` : `status ${st}, title “${title}”`);
   if (no && /Attention Required! \| Cloudflare|error code: 10\d\d|cf-error-details/.test(t)) return cf('Cloudflare refuses this visit', `status ${st}, “${title || cutText(t, 60)}”`);
-  if (no && (h('x-datadome') || h('x-dd-b') || /captcha-delivery\.com/.test(t))) return cf('DataDome asks for a check', `status ${st}, ${h('x-datadome') ? 'header x-datadome' : 'captcha-delivery.com in the page'}`);
+  if (no && (h('x-datadome') || h('x-dd-b') || /\bcaptcha-delivery\b/.test(t))) return cf('DataDome asks for a check', `status ${st}, ${h('x-datadome') ? 'header x-datadome' : 'captcha-delivery.com in the page'}`);
   if (/_Incapsula_Resource/.test(t) && t.length < 5000) return cf('Imperva asks for a check', `status ${st}, _Incapsula_Resource in the page`);
   if (no && /px-captcha|_pxAppId|perimeterx/i.test(t)) return cf('HUMAN (PerimeterX) asks for a check', `status ${st}, PerimeterX script in the page`);
   if (h('x-amzn-waf-action')) return cf('AWS WAF asks for a check', `header x-amzn-waf-action: ${h('x-amzn-waf-action')}`);

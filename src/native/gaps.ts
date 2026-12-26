@@ -41,7 +41,7 @@ export function stackDelta(l: Lifted, sp: { space: number; off: number; size: nu
 
 /** Looks in what no function covers. */
 export function searchGaps(g: Ground): void {
-  const p = g.prog, segs = p.execSegs.filter((s) => s.data.length >= 16 && s.data.length <= 1 << 23 && !/^\.plt|stubs/.test(s.name)), al = Math.max(1, g.align);
+  const p = g.prog, segs = p.execSegs.filter((s) => s.data.length >= 16 && s.data.length <= 1 << 23 && !/^(?:\.plt|.*stubs)/.test(s.name)), al = Math.max(1, g.align);
   const moves = new Map<number, number>(), thumb = !!p.context.TMode;
   /** Processors that keep the return address in a register: a function saves it before it calls another. */
   const link = !!g.sp && /^(ARM|AARCH64|RISCV|MIPS|PowerPC|SuperH|Xtensa|sparc|Loongarch|NDS32|pa-risc)/i.test(p.arch.lang);

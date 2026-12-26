@@ -1649,7 +1649,7 @@ export class Analysis {
   #scanGaps(opts: AnalysisOptions) {
     const p = this.prog, x86 = p.arch.cpu === 'x86' || p.arch.cpu === 'x64';
     for (const s of p.execSegs) {
-      if (/^\.plt|stubs/.test(s.name)) continue;
+      if (/^(?:\.plt|.*stubs)/.test(s.name)) continue;
       const c = this.#cov(s.start)![0];
       let afterPad = true;
       /** A few instructions may come before the frame; the function then starts where the previous one ends, constants included. */
@@ -1711,7 +1711,7 @@ export class Analysis {
           else if (/^sparc/.test(p.arch.lang)) pro = (w & 0xffffe000) >>> 0 === 0x9de3a000;
           else if (/^68000|m68/.test(p.arch.lang)) pro = p.num(a, 2) === 0x4e56;
           else if (/^Xtensa/.test(p.arch.lang)) { const x = p.read(a, 3); pro = !!x && a % 4 === 0 && ((x[0] === 0x36 && (x[1] & 15) === 1 && ((x[1] >> 4) + x[2]) > 0) || (x[0] === 0x12 && x[1] === 0xc1 && x[2] >= 0x80)) && this.#solid(a); }
-          else if (/^tricore|V850|SuperH/.test(p.arch.lang)) pro = false;
+          else if (/^(?:tricore|V850|SuperH)/.test(p.arch.lang)) pro = false;
           if (pro && !c[o] && this.#plausible(a)) { const at = p.context.TMode || this.#inRow() ? s.start + head(o) : a; this.#queue.push({ a: at, src: 'prologue' }); this.#drain(opts); if (c[o]) continue; }
           o += al;
         }

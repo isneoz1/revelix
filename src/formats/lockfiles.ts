@@ -148,7 +148,7 @@ export function lockedComponents(file: string, info: any): { name: string; group
     if (/[\s*<>^~|]/.test(v)) continue; // a range is not a version
     const nm = t === 'pypi' ? d.name.toLowerCase().replace(/[_.]+/g, '-') : d.name, purlName = t === 'maven' ? nm.replace(':', '/') : t === 'swift' ? String(d.scope ?? '').replace(/^https?:\/\//, '').replace(/\.git$/, '') || nm : nm;
     const [g, a] = t === 'maven' && nm.includes(':') ? nm.split(':') : [undefined, nm];
-    out.push({ name: a ?? nm, ...(g ? { group: g } : {}), version: v, ...(PURL.has(t) ? { purl: `pkg:${t}/${enc(purlName).replace(/^%40/, '%40')}@${encodeURIComponent(v).replace(/%3A/g, ':')}${d.uuid ? `?uuid=${d.uuid}` : ''}` } : {}), registry: t, ...(d.scope && /^(?:development|optional|indirect)$/.test(d.scope) ? { scope: d.scope } : {}) });
+    out.push({ name: a ?? nm, ...(g ? { group: g } : {}), version: v, ...(PURL.has(t) ? { purl: `pkg:${t}/${enc(purlName)}@${encodeURIComponent(v).replace(/%3A/g, ':')}${d.uuid ? `?uuid=${d.uuid}` : ''}` } : {}), registry: t, ...(d.scope && /^(?:development|optional|indirect)$/.test(d.scope) ? { scope: d.scope } : {}) });
   }
   return out;
 }

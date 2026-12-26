@@ -1,5 +1,5 @@
 // Data transformations (decoding, decryption, chained decompression) and indicators of compromise.
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readSync, statSync } from 'node:fs';
 import { gunzipSync, inflateRawSync, inflateSync } from 'node:zlib';
 import { basename, join, relative } from 'node:path';
 import { t, InputError } from '../core/schema.ts';
@@ -18,7 +18,7 @@ import { deobfuscate, type Lang } from '../native/deobf.ts';
 import { Ole } from '../formats/docs.ts';
 import { openArchive } from '../archive/archive.ts';
 import { writeNew } from '../util/write.ts';
-import { walkDir, walkLimits } from '../util/files.ts';
+import { readCapped, walkDir, walkLimits } from '../util/files.ts';
 import { cutList, plural } from '../util/cut.ts';
 import { contents, openCarrier, newLeft, leftNotes, type Left } from '../archive/contents.ts';
 import { isBox, piecesOf, MEDIA } from './inside.ts';
@@ -104,7 +104,7 @@ function* fileStrings(path: string, rel: string, fail: (why: string) => void): G
 /** Files held by a file of the folder, when it is a package, an archive or an installer. */
 function* carried(path: string, rel: string, left: Left, hidden: boolean, notes: string[], signal: AbortSignal): Generator<Source> {
   let b: Buffer;
-  try { if (statSync(path).size > 1 << 30) return; b = readFileSync(path); } catch { return; }
+  try { const r = readCapped(path, 1 << 30); if (!r) return; b = r; } catch { return; }
   const id = identify(b, basename(path));
   let opened;
   try { opened = openCarrier(b, id, basename(path)); } catch (e: any) { left.bad.push(`${rel} (${e.message})`); return; }

@@ -147,7 +147,7 @@ const RULES: [RegExp, (x: Seen, p: Program) => Said][] = [
   [/^SCB\.CCR$/, (x) => (sets(x.a, 0x10000n) || sets(x.a, 0x20000n) ? 'caches enabled' : null)],
   // Debugging
   [/^COREDEBUG\.DHCSR$/i, (x) => (x.a.how === 'write' ? 'processor debugging controlled by the program' : 'looks whether a debugger is connected')],
-  [/^DBGMCU(_NS|_S)?\./, (x) => (x.a.how === 'write' ? 'debug settings changed' : /IDCODE|IDC$/.test(x.q.register) ? 'chip identity read' : null)],
+  [/^DBGMCU(_NS|_S)?\./, (x) => (x.a.how === 'write' ? 'debug settings changed' : /(?:IDCODE.*|IDC)$/.test(x.q.register) ? 'chip identity read' : null)],
   [/^UICR(_S|_NS)?\.(APPROTECT|SECUREAPPROTECT|ERASEPROTECT|RBPCONF|DEBUGCTRL)$/, (x) => (x.a.how === 'write' ? 'debug access protection written' : 'debug access protection read')],
   [/^CTRL_?AP(_NS|_S|_PERI_S)?\./, () => 'debug access port used'],
   // Identity

@@ -2,8 +2,11 @@
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
+import { createServer as createSecure } from 'node:https';
+import * as tls from 'node:tls';
 import { gzipSync, brotliCompressSync, zstdCompressSync } from 'node:zlib';
-import { call, data, put, reg, session, text, zip } from './helpers.ts';
+import { call, data, put, reg, selfSigned, session, text, zip } from './helpers.ts';
+import { alpn, get, hangUp } from '../src/web/net.ts';
 
 const map = JSON.stringify({ version: 3, sources: ['webpack://shop/./src/api/client.ts', 'webpack://shop/./node_modules/react/index.js'], sourcesContent: ['export const load = (id: string) => fetch(`/api/items/${id}`);\n', null], mappings: 'AAAA' });
 const app = `/*! For license information please see app.1a2b3c4d.js.LICENSE.txt */
@@ -89,6 +92,21 @@ test('website: what stops the reading is named, never worked around', async () =
   const b = await data('website', { url: `${base}/denied` }); assert.equal(b.stopped_by.kind, 'login'); assert.match(b.stopped_by.evidence, /staff/);
   const c = await data('website', { url: `${base}/spa` }); assert.match(c.note, /render=true/);
   await assert.rejects(data('website', { url: 'http://127.0.0.1:9/' }), /refused|127\.0\.0\.1/);
+});
+test('website: the certificate is checked first; a site whose certificate is refused is read all the same, and that is said', async () => {
+  const { key, cert } = selfSigned(); let n = 0;
+  const srv = createSecure({ key, cert, ALPNProtocols: ['http/1.1'] }, (_q, r) => { n++; r.writeHead(200, { 'content-type': 'text/html' }); r.end('<title>Signed by itself</title><p>x</p>'); });
+  await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok)); const port = (srv.address() as { port: number }).port, url = `https://127.0.0.1:${port}/`;
+  try {
+    const l = await Promise.all(Array.from({ length: 8 }, () => get(url)));
+    assert.equal(n, 8, 'nothing is asked on a refused connection');
+    for (const r of l) assert.deepEqual([r.status, r.tls?.valid, r.tls?.problem], [200, false, 'DEPTH_ZERO_SELF_SIGNED_CERT']);
+    assert.equal(await alpn('127.0.0.1', port), 'http/1.1');
+    const s = await data('website', { url }); assert.match(JSON.stringify(s), /DEPTH_ZERO_SELF_SIGNED_CERT/);
+    // The same certificate, once this computer trusts it (Node.js 22.19 or 24.5 and later)
+    hangUp(); const { setDefaultCACertificates: trust, getCACertificates: trusted } = tls as any;
+    if (trust && trusted) { const own = trusted('default'); trust([...own, cert]); try { assert.deepEqual([(await get(url)).tls?.valid, await alpn('127.0.0.1', port)], [true, 'http/1.1']); } finally { trust(own); } }
+  } finally { hangUp(); srv.close(); srv.closeAllConnections(); }
 });
 test('website: limits are said', async () => {
   const r = await call('website', { url: base, files: 14, refresh: true }); assert.ok(r.limits!.some((s: string) => /limit of 14 reached/.test(s)), String(r.limits));

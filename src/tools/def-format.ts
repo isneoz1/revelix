@@ -1,12 +1,12 @@
 // Formats, containers, firmware, documents, network, JavaScript and data.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { cutText, plural } from '../util/cut.ts';
 import { t, InputError, closest } from '../core/schema.ts';
 import type { Tool, Ctx } from '../core/registry.ts';
-import { preview } from '../util/files.ts';
+import { preview, readCapped } from '../util/files.ts';
 import { TARGET, identity } from './def-session.ts';
 import type { Target } from '../core/session.ts';
 import { isUpx } from '../archive/upx.ts';
@@ -86,7 +86,7 @@ const bytes = (x: Target): Buffer => x.data;
 /** Next volumes of a split archive, looked up in the same folder. */
 function volumes(x: Target): Buffer[] {
   if (x.virtual) return [];
-  const d = dirname(x.path), n = basename(x.path), out: Buffer[] = [], add = (f: string): boolean => { const p = join(d, f); if (!existsSync(p) || statSync(p).size > 2 ** 31) return false; out.push(readFileSync(p)); return true; };
+  const d = dirname(x.path), n = basename(x.path), out: Buffer[] = [], add = (f: string): boolean => { try { const b = readCapped(join(d, f), 2 ** 31 - 1); if (b) out.push(b); return !!b; } catch (e: any) { if (e?.code === 'ENOENT') return false; throw e; } };
   let m = n.match(/^(.*\.part)(\d+)(\.rar)$/i);
   if (m) { for (let i = Number(m[2]) + 1; i < 1000; i++) if (!add(`${m[1]}${String(i).padStart(m[2].length, '0')}${m[3]}`)) break; return out; }
   m = n.match(/^(.*\.)rar$/i);
@@ -296,7 +296,7 @@ export const formatTools: Tool[] = [
       const mac = list.flatMap((q) => q.ole.vba().map((m) => ({ ...m, document: q.name })));
       if (a.view === 'macros') return { text: mac.length ? mac.map((m) => `' ===== ${m.document} / ${m.module} (${m.stream})${vbaHints(m.code).length ? `\n' points of attention: ${vbaHints(m.code).join(', ')}` : ''}\n${m.code}`).join('\n\n') : 'No VBA macro.' };
       if (a.view === 'streams') return { data: list.flatMap((q) => q.ole.entries.map((e) => ({ document: q.name, path: e.path, type: e.type === 1 ? 'storage' : 'stream', size: e.size, modified: e.mtime?.toISOString() ?? '' }))) };
-      const ext = oox?.entries.filter((e) => /externalLinks|\.rels$/.test(e.path)).flatMap((e) => externalTargets(e.read().toString('utf8'))) ?? [];
+      const ext = oox?.entries.filter((e) => /(?:externalLinks.*|\.rels)$/.test(e.path)).flatMap((e) => externalTargets(e.read().toString('utf8'))) ?? [];
       // Document properties: docProps/core.xml, app.xml and custom.xml of an OOXML document, the property sets of an OLE one
       const part = (p: string) => { const e = oox?.entries.find((q) => q.path.toLowerCase() === p); return e ? e.read().toString('utf8') : undefined; };
       const props = oox ? ooxmlProperties(part('docprops/core.xml'), part('docprops/app.xml'), part('docprops/custom.xml')) : list[0]?.ole.summary();

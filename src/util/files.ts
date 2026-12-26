@@ -1,5 +1,5 @@
 // Small shared readers: text, lenient gzip, XML or binary plist, file read under a cap, folder walk.
-import { openSync, fstatSync, readFileSync, closeSync, readdirSync, statSync } from 'node:fs';
+import { openSync, fstatSync, readFileSync, readSync, closeSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { identify } from '../formats/identify.ts';
 import { inflateTolerant } from '../archive/codecs.ts';
@@ -10,11 +10,16 @@ import { InputError } from '../core/schema.ts';
 export const gunzipTolerant = (b: Buffer): Buffer => inflateTolerant(b, 'gzip');
 /**
  * Content of a file read through its descriptor: the checked size and the bytes read belong to the same file (no
- * race between check and read); null if it exceeds “max” bytes.
+ * race between check and read); null if it exceeds “max” bytes, or if “max”, a function given the size, says no.
  */
-export function readCapped(path: string, max: number): Buffer | null {
+export function readCapped(path: string, max: number | ((size: number) => boolean)): Buffer | null {
   const fd = openSync(path, 'r');
-  try { return fstatSync(fd).size > max ? null : readFileSync(fd); } finally { closeSync(fd); }
+  try { const n = fstatSync(fd).size; return (typeof max === 'number' ? n <= max : max(n)) ? readFileSync(fd) : null; } finally { closeSync(fd); }
+}
+/** The first “n” bytes of a file and its whole size, from one opening. */
+export function readHead(path: string, n: number): { data: Buffer; size: number } {
+  const fd = openSync(path, 'r');
+  try { const size = fstatSync(fd).size, b = Buffer.alloc(Math.min(size, n)); return { data: b.subarray(0, readSync(fd, b, 0, b.length, 0)), size }; } finally { closeSync(fd); }
 }
 /**
  * Text of a file the user named, read in one step (no existence check before the read, so nothing can change in

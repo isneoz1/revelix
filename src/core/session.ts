@@ -1,5 +1,5 @@
 // Session: open targets, on-demand analyses, annotations, execution policy.
-import { readFileSync, statSync, existsSync, writeFileSync, openSync, readSync, closeSync } from 'node:fs';
+import { readFileSync, statSync, fstatSync, existsSync, writeFileSync, openSync, closeSync } from 'node:fs';
 import { basename, join, resolve, isAbsolute, sep } from 'node:path';
 import { totalmem } from 'node:os';
 import { Db } from './db.ts';
@@ -53,6 +53,8 @@ export class PolicyError extends Error {
 }
 
 export interface LoadOpts { lang?: string; base?: number; entry?: number; arch?: string; compiler?: string; context?: Record<string, number> }
+/** Content of a file, or nothing if it is no longer there. */
+const readIfThere = (f: string): Buffer | undefined => { try { return readFileSync(f); } catch (e: any) { if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') return undefined; throw e; } };
 const maxFile = () => Number(process.env.OPSIS_MAX_FILE) || 2 ** 31 - 1;
 
 export class Target {
@@ -90,7 +92,7 @@ export class Target {
     if (i < 0 || !p.exports.some((e) => e.name?.startsWith('Java_'))) return;
     const parent = this.path.slice(0, i);
     try {
-      const data = [...this.session.targets.values()].find((t) => t.path === parent)?.data ?? (existsSync(parent) ? readFileSync(parent) : undefined);
+      const data = [...this.session.targets.values()].find((t) => t.path === parent)?.data ?? readIfThere(parent);
       if (!data || identify(data, parent).type !== 'apk') return;
       const key = `${parent}:${data.length}`;
       let protos = APK_PROTOS.get(key);
@@ -222,12 +224,14 @@ export class Session {
     return full;
   }
   readFile(p: string): Buffer {
-    const full = this.path(p);
-    if (!existsSync(full)) throw new InputError(`File not found: ${full}`);
-    const st = statSync(full);
-    if (st.isDirectory()) throw new InputError(`“${full}” is a folder: use “identify” (path), “app” or “batch”.`);
-    if (st.size > maxFile()) { const b = Buffer.alloc(64 << 20), fd = openSync(full, 'r'); try { readSync(fd, b, 0, b.length, 0); } finally { closeSync(fd); } throw new InputError(`File too large (${plural(st.size, 'byte')}, limit ${maxFile()}).`); }
-    return readFileSync(full);
+    const full = this.path(p); let fd: number;
+    try { fd = openSync(full, 'r'); } catch (e: any) { if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') throw new InputError(`File not found: ${full}`); throw e; }
+    try { // measured and read through the same descriptor
+      const st = fstatSync(fd);
+      if (st.isDirectory()) throw new InputError(`“${full}” is a folder: use “identify” (path), “app” or “batch”.`);
+      if (st.size > maxFile()) throw new InputError(`File too large (${plural(st.size, 'byte')}, limit ${maxFile()}).`);
+      return readFileSync(fd);
+    } finally { closeSync(fd); }
   }
   open(path: string, load: LoadOpts = {}): Target {
     const full = this.path(path);

@@ -82,6 +82,10 @@ It also reads **Windows forensic artifacts** — the NTFS master file table, the
 - PE: the last fields of the load configuration (XFG, CastGuard, exception continuations) were read at wrong offsets.
 - Installation: installing the repository globally in one command, advised until now, could not work — npm leaves the build tool out of a repository it installs globally; the documents give the released package instead, and the build says so to those who still try.
 - An ELF program that names Linux as its system in its header is no longer taken for bare-metal code when it has no interpreter.
+- `website` checks the certificate of a site before it asks for anything; a site whose certificate is refused (expired, signed by itself, another name) is read all the same on a second connection, and the answer says what is wrong with it. Until now the check was made after the fact.
+- `deobfuscate`: a JavaScript string that held an escaped quote was left as it was, and `\\x41` — a backslash, then x41 — was read as a character code; escapes are now read in one pass, as the language defines them.
+- Files are measured and read from one opening (`identify`, `app`, `website`, `iocs`, split archives…), and written under a name that is reserved at the same time: a file that changes in between can no longer be read or overwritten by mistake. `identify` on a folder counts the files it could not open instead of stopping.
+- Tables: a value with a backslash before a vertical bar no longer looks like two cells.
 - Calls inside big-endian PowerPC64 objects, constants of SPARC objects reached through the table of addresses, SuperH and MIPS n32 relocations of objects.
 - `explain` never reported a missing PIE or RELRO: the values it looked for were not the ones `hardening` returns; `exposure` never reported a missing RELRO, for the same reason.
 - Entropy: `open`, `identify` and `report` measured it on the first 8, 16 or 32 MiB of larger files, and `report` on the first 4 MiB of each section, without saying so; it now covers the whole file and each whole section.

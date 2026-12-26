@@ -282,15 +282,22 @@ function batchPass(s: string, layers: (kind: string, text: string) => void): str
 }
 
 // ───── Simple JavaScript (the rest: js tool) ─────
+const ESC: Record<string, string> = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v', '\n': '', '\u2028': '', '\u2029': '' };
+/** Text of a JavaScript string literal: its escapes read in one pass, as the language defines them (“\\x41” is a backslash and x41, not A). */
+export const jsText = (body: string): string => body.replace(/\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|u\{([0-9a-fA-F]{1,6})\}|([0-3][0-7]{0,2}|[4-7][0-7]?)|(\r\n)|([^]))/g, (m, x, u, p, o, nl, c) => {
+  if (nl) return ''; if (o !== undefined) return String.fromCharCode(parseInt(o, 8));
+  if (c !== undefined) return c === 'x' || c === 'u' ? m : ESC[c] ?? c; // an incomplete \x or \u is left as it is
+  const n = parseInt(x ?? u ?? p, 16); return n > 0x10ffff ? m : String.fromCodePoint(n);
+});
 function jsPass(s: string, layers: (kind: string, text: string) => void): string {
   let t = s;
   const jq = (v: string) => JSON.stringify(v);
   t = t.replace(/String\.fromCharCode\(\s*((?:(?:0x[0-9a-f]+|\d+)\s*,\s*)*(?:0x[0-9a-f]+|\d+))\s*\)/gi, (_m, l) => jq(l.split(',').map((n: string) => String.fromCharCode(numv(n))).join('')));
-  t = eachQuoted(t, (m, body) => { if (!/\\[xu]/.test(body)) return m; try { return jq(JSON.parse(`"${body.replace(/\\x([0-9a-f]{2})/gi, '\\u00$1').replace(/\\'/g, "'").replace(/"/g, '\\"')}"`)); } catch { return m; } });
+  t = eachQuoted(t, (m, body) => (/\\[xu0-7]/.test(body) ? jq(jsText(body)) : m));
   for (let k = 0; k < 4; k++) t = joinAdjacent(t);
   t = t.replace(/\b(?:unescape|decodeURIComponent)\(\s*"([^"]*)"\s*\)/g, (m, v) => { try { return jq(decodeURIComponent(v.replace(/%u([0-9a-f]{4})/gi, (_z: string, h: string) => String.fromCharCode(parseInt(h, 16))))); } catch { return m; } });
   t = t.replace(/\batob\(\s*"([A-Za-z0-9+/=]{8,})"\s*\)/g, (m, v) => { const b = Buffer.from(v, 'base64'); const x = asText(b); if (x === null) return m; layers('atob', x); return jq(x); });
-  t.replace(/\beval\s*\(\s*"((?:\\.|[^"\\]){8,})"\s*\)/g, (m, v) => { try { layers('eval', JSON.parse(`"${v}"`)); } catch { /* */ } return m; });
+  t.replace(/\beval\s*\(\s*"((?:\\.|[^"\\]){8,})"\s*\)/g, (m, v) => { layers('eval', jsText(v)); return m; });
   return t;
 }
 

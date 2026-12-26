@@ -1,5 +1,5 @@
 // Hashes (cryptographic and fuzzy), unique byte signatures and generated-then-verified YARA rules.
-import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { crc32 } from 'node:zlib';
 import { basename, join, relative } from 'node:path';
@@ -10,7 +10,7 @@ import type { Func } from '../native/analyze.ts';
 import type { Program } from '../native/program.ts';
 import { TARGET } from './def-session.ts';
 import { yaraScan } from './def-triage.ts';
-import { walkDir, walkLimits } from '../util/files.ts';
+import { readCapped, walkDir, walkLimits } from '../util/files.ts';
 import { ssdeep, ssdeepCompare, tlsh, tlshDiff, richHash, isSsdeep, isTlsh, SsdeepStream, TlshStream } from '../native/fuzzy.ts';
 import { maskedCode, prefix, fixedCount, findMasked, trimWild, sigFormats, yaraHex, parseSig, type MaskMode, type Masked } from '../native/sigs.ts';
 import { authentihash, peChecksum } from '../formats/pe.ts';
@@ -25,7 +25,7 @@ const MODES = ['strict', 'normal', 'loose'] as const;
 const MODE = t.oneOf(MODES, 'wildcards: strict (addresses and far calls), normal (+ all jumps), loose (+ all constants)', { def: 'normal' });
 const hash = (alg: string, b: Uint8Array) => createHash(alg).update(b).digest('hex');
 const MAX_FILE = 512 << 20;
-function readSome(f: string): Buffer | null { try { const st = statSync(f); return st.size > MAX_FILE ? null : readFileSync(f); } catch { return null; } }
+function readSome(f: string): Buffer | null { try { return readCapped(f, MAX_FILE); } catch { return null; } }
 
 // ───────────── Hashes ─────────────
 function digests(b: Uint8Array) {
@@ -286,7 +286,7 @@ function streamDigests(f: string): { size: number; sha256: string; ssdeep: strin
   let fd: number;
   try { fd = openSync(f, 'r'); } catch { return null; }
   try {
-    const size = statSync(f).size, sha = createHash('sha256'), sd = new SsdeepStream(size), tl = new TlshStream(), buf = Buffer.allocUnsafe(4 << 20);
+    const size = fstatSync(fd).size, sha = createHash('sha256'), sd = new SsdeepStream(size), tl = new TlshStream(), buf = Buffer.allocUnsafe(4 << 20);
     for (let n = readSync(fd, buf, 0, buf.length, null); n > 0; n = readSync(fd, buf, 0, buf.length, null)) { const part = buf.subarray(0, n); sha.update(part); sd.update(part); tl.update(part); }
     return { size: size, sha256: sha.digest('hex'), ssdeep: sd.digest(), tlsh: tl.digest() };
   } catch { return null; } finally { closeSync(fd); }

@@ -1,6 +1,6 @@
 // Websites: what a site serves, read without a login and without getting around anything. Same views whatever the
 // source: a live address, the same page opened in the installed browser, a HAR, a saved page, a WARC, a folder, a ZIP.
-import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { t, InputError } from '../core/schema.ts';
@@ -11,7 +11,7 @@ import { isBox, piecesOf } from './inside.ts';
 import { newLeft, leftNotes } from '../archive/contents.ts';
 import { openArchive } from '../archive/archive.ts';
 import { mitmSaved, sazSaved } from '../formats/captures.ts';
-import { parsePlistAny, walkDir } from '../util/files.ts';
+import { parsePlistAny, readCapped, walkDir } from '../util/files.ts';
 import { bundler, safeSource } from '../web/js.ts';
 import { jsFacts, type JsFacts } from '../web/api.ts';
 import { dated, libraries, techCount, technologies, type Lib, type Seen, type Tech } from '../web/tech.ts';
@@ -57,7 +57,7 @@ function beside(path: string): { path: string; data: Buffer }[] {
   const stem = path.slice(0, path.length - extname(path).length), out: { path: string; data: Buffer }[] = [];
   for (const s of ['_files', '.files', '_fichiers', '-Dateien', '_archivos', '_bestanden', '_file', '_arquivos']) {
     const d = stem + s; if (!existsSync(d) || !statSync(d).isDirectory()) continue;
-    for (const f of walkDir(d, 5000).files) if (statSync(f).size < 64 << 20) out.push({ path: relative(dirname(path), f).replace(/\\/g, '/'), data: readFileSync(f) });
+    for (const f of walkDir(d, 5000).files) { const data = readCapped(f, (64 << 20) - 1); if (data) out.push({ path: relative(dirname(path), f).replace(/\\/g, '/'), data }); }
   }
   return out;
 }
@@ -121,7 +121,8 @@ function folder(a: any, c: Ctx): Target {
   const old = a.refresh ? undefined : [...c.session.targets.values()].reverse().find((q) => (q.slots.get('site') as Site | undefined)?.asked === d); if (old) { c.session.current = old; return old; }
   const skip = { big: 0, dep: 0, over: 0 }, max = a.files > 400 ? a.files : 20_000, files: { path: string; data: Buffer }[] = []; let total = 0;
   const w = walkDir(d, max, (f) => { if (/[\\/](?:node_modules|\.git)[\\/]/.test(f.slice(d.length))) { skip.dep++; return false; } return true; });
-  for (const f of w.files) { const n = statSync(f).size; if (n > 128 << 20) { skip.big++; continue; } if (total + n > a.mb * 4 * 2 ** 20) { skip.over++; continue; } total += n; files.push({ path: relative(d, f), data: readFileSync(f) }); }
+  const fits = (n: number): boolean => { if (n > 128 << 20) { skip.big++; return false; } if (total + n > a.mb * 4 * 2 ** 20) { skip.over++; return false; } total += n; return true; };
+  for (const f of w.files) { const data = readCapped(f, fits); if (data) files.push({ path: relative(d, f), data }); }
   const s = wrap(() => fromFiles(files, d, 'folder')); s.asked = d;
   s.limits.push(...[w.capped && `${plural(w.files.length, 'file')} read, there are more (raise “files”)`, w.deep && `${plural(w.deep, 'folder')} beyond 16 levels not walked`, w.unreadable && plural(w.unreadable, 'unreadable entry', 'unreadable entries'), skip.dep && `${plural(skip.dep, 'file')} of node_modules and .git not read`, skip.big && `${plural(skip.big, 'file')} over 128 MB not read`, skip.over && `${plural(skip.over, 'file')} beyond ${a.mb * 4} MB in total not read (raise “mb”)`].filter((v): v is string => !!v));
   const x = c.session.add(`${basename(d)}.har`, toHar(s), {}, true); x.slot('site', () => s); return x;

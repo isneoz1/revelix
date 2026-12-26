@@ -4,7 +4,7 @@
 // typing, scrolling, tools run from the interface, then a terminal where the commands are typed.
 // No local path appears: a fake home folder is given to the interface and every path is erased
 // from the screen before each frame.
-//   node scripts/media.ts --apk termux.apk --rust rollup.node --go esbuild [--image debian.tar] [--ovmf OVMF_VARS_4M.ms.fd] [--pkg munkitools.pkg] [--autoit WhyNotWin11.exe] [--bun opencode.exe] [--only '11-cli-mcp|social-preview'] [--out docs/media] [--no-stills] [--no-video]
+//   node scripts/media.ts --apk termux.apk --rust rollup.node --go esbuild [--image debian.tar] [--ovmf OVMF_VARS_4M.ms.fd] [--pkg munkitools.pkg] [--autoit WhyNotWin11.exe] [--bun opencode.exe] [--only 11-cli-mcp,social-preview] [--out docs/media] [--no-stills] [--no-video]
 // --ovmf: UEFI variable store (Debian ovmf package, BSD); --pkg: signed macOS installer package (Munki, Apache-2.0).
 // --autoit: compiled AutoIt application (WhyNotWin11, LGPL-3.0); --bun: Bun --compile executable (opencode, MIT).
 // --image: container image (docker save) for a system inventory; the vulnerability search then queries
@@ -29,8 +29,8 @@ const { browsers, socialPreview } = await import(new URL('./social.ts', import.m
 
 const arg = (k: string, d = '') => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
 const flag = (k: string) => process.argv.includes('--' + k);
-// --only <regular expression>: takes again these pictures only (the animation and the film are left out)
-const only = arg('only') ? new RegExp(arg('only')) : null, wanted = (name: string) => !only || only.test(name);
+// --only <names, separated by commas>: takes again these pictures only (the animation and the film are left out)
+const only = arg('only') ? new Set(arg('only').split(',')) : null, wanted = (name: string) => !only || only.has(name);
 const APK = resolve(arg('apk')), RUST = resolve(arg('rust')), GO = resolve(arg('go')), OUT = resolve(arg('out', join(ROOT, 'docs', 'media'))), IMAGE = arg('image') ? resolve(arg('image')) : '', OVMF = arg('ovmf') ? resolve(arg('ovmf')) : '', PKG = arg('pkg') ? resolve(arg('pkg')) : '', AU3 = arg('autoit') ? resolve(arg('autoit')) : '', BUN = arg('bun') ? resolve(arg('bun')) : '';
 for (const f of [APK, RUST, GO, ...(IMAGE ? [IMAGE] : []), ...(OVMF ? [OVMF] : []), ...(PKG ? [PKG] : [])]) if (!existsSync(f)) { console.error('Missing file:', f); process.exit(2); }
 // Tool counts read from the registry (never written by hand)

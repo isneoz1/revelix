@@ -28,6 +28,7 @@
 // control register instead of its name.
 import { kit, type Bits, type Grammar, type Op, type Pat } from './fixarm.ts';
 import { loongCsr } from '../../native/hwregs.ts';
+import { escapeRegExp } from '../../util/bin.ts';
 
 const bytes = (v: number): number[] => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, v >>> 24];
 const pattern = (mask: number, value: number): Pat => ({ ctx: { m: [], v: [] }, ins: { m: bytes(mask), v: bytes((value & mask) >>> 0) } as Bits });
@@ -38,7 +39,7 @@ const RRR = 0xffff8000, RR = 0xfffffc00;
 export function loongFixes(g: Grammar): string[] {
   const done: string[] = [], { find, fix, P, K, T, H, place, builds } = kit(g, done);
   const xl = g.registerPlace('a0')?.size ?? 8, f8 = (g.registerPlace('fa0')?.size ?? 8) >= 8;
-  const only = (m: string): number => find(new RegExp(`^${m.replace(/\./g, '\\.')}(?= |$)`))[0] ?? -1, all = (re: RegExp) => find(re), mn = (c: number) => g.text(c).split(' ')[0];
+  const only = (m: string): number => find(new RegExp(`^${escapeRegExp(m)}(?= |$)`))[0] ?? -1, all = (re: RegExp) => find(re), mn = (c: number) => g.text(c).split(' ')[0];
   const note = (s: string) => { if (!done.includes(`loong: ${s}`)) done.push(`loong: ${s}`); };
   const set = (c: number, ops: Op[]) => g.setOps(c, [...builds(c), ...ops]);
   const ext = (out: unknown, v: unknown, size: number, signed = true): Op => P(size === xl ? 'COPY' : signed ? 'INT_SEXT' : 'INT_ZEXT', out, v);
