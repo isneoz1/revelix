@@ -71,16 +71,16 @@
   "dependencies": {
     "@run-slicer/vf": "0.7.0-1.12.0",
     "@virustotal/yara-x": "1.25.0",
-    "acorn": "^8.15.0",
+    "acorn": "^8.19.2",
     "astring": "^1.9.0",
-    "evmole": "0.10.1",
+    "evmole": "0.10.2",
     "iced-x86": "1.22.0",
-    "z3-solver": "5.4.1"
+    "z3-solver": "5.5.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
-    "fast-check": "^4.11.0",
-    "typescript": "^7.0.2"
+    "fast-check": "^5.0.1",
+    "typescript": "^7.1.2"
   }
 }
